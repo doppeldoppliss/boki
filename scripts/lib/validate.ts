@@ -427,12 +427,6 @@ export function validateData(input: ValidateInput): Issue[] {
               `貸借が一致しない（借方 ${yen(totals.debit)} ／ 貸方 ${yen(totals.credit)}）`,
             )
           }
-          for (const account of accountsBySide.debit) {
-            if (accountsBySide.credit.has(account)) {
-              warn(`「${account}」が借方と貸方の両方にある（相殺しなくてよいか確認）`)
-            }
-          }
-
           for (const account of new Set([...answerAccounts, ...choices])) {
             if (accountByName.has(account)) continue
             const canonical = aliasOf.get(account)

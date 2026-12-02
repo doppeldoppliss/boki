@@ -1,0 +1,49 @@
+[
+  {
+    "id": "I-STD-001",
+    "type": "journal",
+    "field": "industrial",
+    "topic": "standard",
+    "examSection": [4],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 2,
+    "question": "標準原価計算を採用し、シングル・プランにより記帳している。当月の直接材料費について、標準消費額は2,000円、実際消費額は2,200円であった。材料の消費に関する仕訳を答えなさい。なお、差異は原価差異勘定で処理する。",
+    "choices": ["仕掛品", "材料", "原価差異", "製品", "製造間接費", "買掛金"],
+    "answer": {
+      "debit": [
+        { "account": "仕掛品", "amount": 2000 },
+        { "account": "原価差異", "amount": 200 }
+      ],
+      "credit": [
+        { "account": "材料", "amount": 2200 }
+      ]
+    },
+    "explanation": "シングル・プランでは、仕掛品勘定の借方に標準原価で記入します。そのため仕掛品は標準消費額の2,000円です。一方、実際になくなった材料は2,200円なので、材料の貸方には2,200円を記入します。差額の200円は、標準より多く消費した不利な差異として、原価差異の借方に記入します。",
+    "note": "パーシャル・プランでは、仕掛品勘定の借方に実際原価で記入し、差異は仕掛品勘定で把握する。直接材料費の差異は、価格差異と数量差異に分けて分析する。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  },
+  {
+    "id": "I-STD-002",
+    "type": "journal",
+    "field": "industrial",
+    "topic": "standard",
+    "examSection": [4],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 1,
+    "question": "標準原価計算を採用している。製品1個あたりの標準原価は50円で、当月は40個が完成した。完成品の原価を振り替える。",
+    "choices": ["製品", "仕掛品", "原価差異", "売上原価", "材料", "製造間接費"],
+    "answer": {
+      "debit": [
+        { "account": "製品", "amount": 2000 }
+      ],
+      "credit": [
+        { "account": "仕掛品", "amount": 2000 }
+      ]
+    },
+    "explanation": "標準原価計算では、完成品の原価を実際にかかった金額ではなく、標準原価で計算します。完成品の原価は50円×40個＝2,000円です。完成したので、仕掛品を貸方に2,000円記入して減らします。同時に、製品を借方に2,000円記入して増やします。",
+    "note": "シングル・プランでもパーシャル・プランでも、完成品と月末仕掛品は標準原価で計算する。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  }
+]

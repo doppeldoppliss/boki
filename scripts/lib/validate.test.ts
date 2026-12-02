@@ -319,7 +319,7 @@ describe('仕訳問題', () => {
     expectError({ ...industrial, choices: [...(industrial.choices as string[]), '売上', '売掛金'] }, 'choices が8個')
   })
 
-  it('同じ側に同じ科目が2回あるとエラー、借方と貸方の両方にあると警告', () => {
+  it('同じ側に同じ科目が2回あるとエラー', () => {
     expectError(
       journal({
         answer: {
@@ -334,7 +334,10 @@ describe('仕訳問題', () => {
       }),
       '「未収入金」が2回',
     )
-    expectWarning(
+  })
+
+  it('同じ科目が借方と貸方の両方にあるのは認める（売上原価の算定、固定資産の買換えなど）', () => {
+    const issues = check(
       journal({
         answer: {
           debit: [
@@ -346,8 +349,9 @@ describe('仕訳問題', () => {
           credit: [{ account: '備品', amount: 1200000 }],
         },
       }),
-      '借方と貸方の両方',
     )
+    expect(errors(issues)).toEqual([])
+    expect(warnings(issues).some((m) => m.includes('両方'))).toBe(false)
   })
 
   it('正解の金額や科目が解説に出てこないと警告（正解と解説の食い違い）', () => {

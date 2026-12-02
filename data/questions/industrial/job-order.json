@@ -1,0 +1,50 @@
+[
+  {
+    "id": "I-JOB-001",
+    "type": "journal",
+    "field": "industrial",
+    "topic": "job-order",
+    "examSection": [4],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 1,
+    "question": "製造指図書#101の製品が完成した。この指図書に集計された製造原価は6,000円である。",
+    "choices": ["製品", "仕掛品", "売上原価", "製造間接費", "材料", "売上"],
+    "answer": {
+      "debit": [
+        { "account": "製品", "amount": 6000 }
+      ],
+      "credit": [
+        { "account": "仕掛品", "amount": 6000 }
+      ]
+    },
+    "explanation": "製造途中のものは仕掛品勘定に、完成したものは製品勘定に記録します。完成したので、仕掛品を貸方に6,000円記入して減らします。同時に、製品という資産を借方に6,000円記入して増やします。個別原価計算では、製造指図書ごとに集計した原価が、そのまま完成品の原価になります。",
+    "note": "月末にまだ完成していない指図書の原価は、仕掛品勘定に残って月末仕掛品原価になる。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  },
+  {
+    "id": "I-JOB-002",
+    "type": "journal",
+    "field": "industrial",
+    "topic": "job-order",
+    "examSection": [4],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 1,
+    "question": "製品（製造原価6,000円）を9,000円で販売し、代金は掛けとした。あわせて売上原価を計上する。",
+    "choices": ["売掛金", "売上", "売上原価", "製品", "仕掛品", "現金"],
+    "answer": {
+      "debit": [
+        { "account": "売掛金", "amount": 9000 },
+        { "account": "売上原価", "amount": 6000 }
+      ],
+      "credit": [
+        { "account": "売上", "amount": 9000 },
+        { "account": "製品", "amount": 6000 }
+      ]
+    },
+    "explanation": "販売したので、売上という収益を貸方に9,000円、後で受け取る代金を売掛金として借方に9,000円記入します。同時に、手元の製品がなくなったので、製品を貸方に6,000円記入して減らします。減らした製品の原価は、売上に対応する費用として売上原価の借方に6,000円記入します。工業簿記では、このように販売のつど製品勘定から売上原価勘定へ振り替えます。",
+    "note": "売上9,000円と売上原価6,000円の差額3,000円が売上総利益。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  }
+]

@@ -1,0 +1,48 @@
+[
+  {
+    "id": "I-FAC-001",
+    "type": "journal",
+    "field": "industrial",
+    "topic": "factory",
+    "examSection": [4],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 2,
+    "question": "当社は工場会計を本社会計から独立させている。本社が掛けで仕入れた材料3,000円が、仕入先から工場の倉庫に直接納入された。工場側の仕訳を答えなさい。なお、買掛金勘定は本社の帳簿にだけ設けている。",
+    "choices": ["材料", "本社", "工場", "買掛金", "仕掛品", "製造間接費"],
+    "answer": {
+      "debit": [
+        { "account": "材料", "amount": 3000 }
+      ],
+      "credit": [
+        { "account": "本社", "amount": 3000 }
+      ]
+    },
+    "explanation": "工場は材料を受け取ったので、材料という資産を借方に3,000円記入します。しかし買掛金勘定は工場の帳簿にないので、貸方に買掛金は使えません。工場の帳簿にない勘定が相手になるときは、本社に対する貸し借りを表す本社勘定を使います。そのため貸方は本社3,000円になります。",
+    "note": "同じ取引を本社側では「（借）工場 3,000／（貸）買掛金 3,000」と記帳する。本社勘定と工場勘定の残高は、貸借が逆で必ず一致する。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  },
+  {
+    "id": "I-FAC-002",
+    "type": "journal",
+    "field": "industrial",
+    "topic": "factory",
+    "examSection": [4],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 2,
+    "question": "当社は工場会計を本社会計から独立させている。工場で製品5,000円が完成し、ただちに本社の倉庫へ納入した。工場側の仕訳を答えなさい。なお、製品勘定は本社の帳簿にだけ設けている。",
+    "choices": ["本社", "仕掛品", "製品", "工場", "材料", "売上原価"],
+    "answer": {
+      "debit": [
+        { "account": "本社", "amount": 5000 }
+      ],
+      "credit": [
+        { "account": "仕掛品", "amount": 5000 }
+      ]
+    },
+    "explanation": "製品が完成したので、工場の仕掛品を貸方に5,000円記入して減らします。通常なら借方は製品ですが、製品勘定は工場の帳簿にありません。工場の帳簿にない勘定が相手になるときは、本社勘定を使います。そのため借方は本社5,000円になります。",
+    "note": "本社側では「（借）製品 5,000／（貸）工場 5,000」と記帳する。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  }
+]

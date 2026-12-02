@@ -1,0 +1,286 @@
+[
+  {
+    "id": "C-BASIC-001",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "basics",
+    "examSection": [1],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 1,
+    "question": "商品800円を仕入れ、代金は掛けとした。商品売買は三分法で記帳している。",
+    "choices": ["仕入", "買掛金", "売掛金", "売上", "現金", "未払金", "商品", "繰越商品"],
+    "answer": {
+      "debit": [
+        { "account": "仕入", "amount": 800 }
+      ],
+      "credit": [
+        { "account": "買掛金", "amount": 800 }
+      ]
+    },
+    "explanation": "三分法では、商品を仕入れたときに仕入という費用の勘定を使います。費用が増えたので、仕入を借方に800円記入します。代金は後で支払う約束なので、買掛金という負債が増え、貸方に800円記入します。同じ後払いでも、商品以外の物を買ったときは未払金を使うので区別しましょう。",
+    "note": "三分法は仕入・売上・繰越商品の3つの勘定で商品売買を記帳する方法。2級では、販売のつど売上原価を計上する売上原価対立法も出題される。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  },
+  {
+    "id": "C-BASIC-002",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "basics",
+    "examSection": [1],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 1,
+    "question": "商品を1,500円で売り上げ、代金は掛けとした。また、当社が負担する発送費100円を現金で支払った。",
+    "choices": ["売掛金", "売上", "発送費", "現金", "買掛金", "仕入", "未収入金", "立替金"],
+    "answer": {
+      "debit": [
+        { "account": "売掛金", "amount": 1500 },
+        { "account": "発送費", "amount": 100 }
+      ],
+      "credit": [
+        { "account": "売上", "amount": 1500 },
+        { "account": "現金", "amount": 100 }
+      ]
+    },
+    "explanation": "商品を売り上げたので、売上という収益を貸方に1,500円記入します。代金は後で受け取るので、売掛金という資産を借方に1,500円記入します。発送費は当社が負担するので、発送費という費用として借方に100円記入し、支払った現金を貸方に100円記入します。先方が負担する発送費を立て替えた場合は、立替金または売掛金に含めて処理します。",
+    "note": "商品の代金の後受けは売掛金、商品以外の代金の後受けは未収入金。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  },
+  {
+    "id": "C-BASIC-003",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "basics",
+    "examSection": [1],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 1,
+    "question": "金庫の現金を数えたところ、実際の有高は帳簿残高より300円少なかった。原因は調査中である。",
+    "choices": ["現金過不足", "現金", "雑損", "雑益", "仮払金", "未払金", "当座預金", "通信費"],
+    "answer": {
+      "debit": [
+        { "account": "現金過不足", "amount": 300 }
+      ],
+      "credit": [
+        { "account": "現金", "amount": 300 }
+      ]
+    },
+    "explanation": "帳簿より実際の現金が少ないので、帳簿の現金を実際に合わせて300円減らします。現金は資産なので、減らすときは貸方に300円記入します。原因が分かるまでは、相手の勘定として現金過不足を借方に300円記入しておきます。現金過不足は、原因が判明するまでの一時的な置き場所として使う勘定です。",
+    "note": "実際のほうが多い場合は逆に、借方が現金、貸方が現金過不足になる。決算まで原因が分からなければ、雑損または雑益に振り替える。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  },
+  {
+    "id": "C-BASIC-004",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "basics",
+    "examSection": [3],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 1,
+    "question": "決算にあたり、現金過不足勘定の借方残高300円の原因を調べたところ、200円は通信費の記入漏れと判明した。残りは原因が分からなかった。",
+    "choices": ["現金過不足", "現金", "雑損", "雑益", "通信費", "仮払金", "未払金", "消耗品費"],
+    "answer": {
+      "debit": [
+        { "account": "通信費", "amount": 200 },
+        { "account": "雑損", "amount": 100 }
+      ],
+      "credit": [
+        { "account": "現金過不足", "amount": 300 }
+      ]
+    },
+    "explanation": "現金過不足は一時的な勘定なので、決算では残高をゼロにします。借方に300円残っているので、貸方に現金過不足300円を記入して消します。原因が分かった200円は、本来の勘定である通信費を借方に記入します。残りの100円は原因不明の現金の不足なので、雑損という費用として借方に記入します。",
+    "note": "現金過不足が貸方残高（現金が多かった）で原因不明なら雑益になる。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  },
+  {
+    "id": "C-BASIC-005",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "basics",
+    "examSection": [1],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 1,
+    "question": "事務用の机を2,000円で購入し、引取運賃100円とあわせて、代金は翌月末に支払うこととした。",
+    "choices": ["備品", "未払金", "買掛金", "発送費", "消耗品費", "現金", "仕入", "未収入金"],
+    "answer": {
+      "debit": [
+        { "account": "備品", "amount": 2100 }
+      ],
+      "credit": [
+        { "account": "未払金", "amount": 2100 }
+      ]
+    },
+    "explanation": "机は長く使う物なので、備品という資産で処理します。固定資産を買うときにかかった引取運賃などの付随費用は、取得原価に含めます。そのため備品は2,000円＋100円＝2,100円となり、借方に記入します。商品以外の物を後払いで買ったので、貸方は買掛金ではなく未払金2,100円です。",
+    "note": "付随費用には引取運賃、据付費、登記料、仲介手数料などがある。商品の仕入でも、引取運賃は仕入の金額に含める。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  },
+  {
+    "id": "C-BASIC-006",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "basics",
+    "examSection": [1],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 1,
+    "question": "給料総額5,000円から、所得税の源泉徴収額400円と従業員が負担する社会保険料600円を差し引き、残額を普通預金口座から振り込んだ。",
+    "choices": ["給料", "所得税預り金", "社会保険料預り金", "普通預金", "法定福利費", "現金", "立替金", "未払金"],
+    "answer": {
+      "debit": [
+        { "account": "給料", "amount": 5000 }
+      ],
+      "credit": [
+        { "account": "所得税預り金", "amount": 400 },
+        { "account": "社会保険料預り金", "amount": 600 },
+        { "account": "普通預金", "amount": 4000 }
+      ]
+    },
+    "explanation": "給料という費用は、手取り額ではなく総額の5,000円を借方に記入します。差し引いた所得税400円と社会保険料600円は、会社が従業員から預かって後で納めるお金です。預かったお金は負債なので、所得税預り金400円と社会保険料預り金600円を貸方に記入します。実際に振り込んだ5,000円−400円−600円＝4,000円は、普通預金の減少として貸方に記入します。",
+    "note": "社会保険料の会社負担分は、納付するときに法定福利費（費用）で処理する。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  },
+  {
+    "id": "C-BASIC-007",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "basics",
+    "examSection": [1],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 1,
+    "question": "得意先が倒産し、前期の売上から生じた売掛金700円が回収できなくなった。貸倒引当金の残高は500円である。",
+    "choices": ["貸倒引当金", "貸倒損失", "売掛金", "貸倒引当金繰入", "償却債権取立益", "売上", "現金", "貸倒引当金戻入"],
+    "answer": {
+      "debit": [
+        { "account": "貸倒引当金", "amount": 500 },
+        { "account": "貸倒損失", "amount": 200 }
+      ],
+      "credit": [
+        { "account": "売掛金", "amount": 700 }
+      ]
+    },
+    "explanation": "回収できなくなった売掛金700円は、資産の減少として貸方に記入します。前期以前に生じた売掛金の貸倒れには、あらかじめ用意しておいた貸倒引当金を先に使います。貸倒引当金の残高は500円なので、借方に貸倒引当金500円を記入して取り崩します。足りない700円−500円＝200円は、貸倒損失という当期の費用として借方に記入します。",
+    "note": "当期の売上から生じた売掛金が貸し倒れた場合は、貸倒引当金を使わず、全額を貸倒損失にする。前期以前に貸倒処理した債権を回収したときは償却債権取立益。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  },
+  {
+    "id": "C-BASIC-008",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "basics",
+    "examSection": [3],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 1,
+    "question": "決算にあたり、売掛金の期末残高9,000円に対して5％の貸倒引当金を差額補充法により設定する。貸倒引当金の決算整理前の残高は150円である。",
+    "choices": ["貸倒引当金繰入", "貸倒引当金", "貸倒損失", "売掛金", "貸倒引当金戻入", "雑損", "現金", "売上"],
+    "answer": {
+      "debit": [
+        { "account": "貸倒引当金繰入", "amount": 300 }
+      ],
+      "credit": [
+        { "account": "貸倒引当金", "amount": 300 }
+      ]
+    },
+    "explanation": "まず、必要な貸倒引当金の額を計算すると、9,000円×5％＝450円です。すでに150円の残高があるので、差額補充法では不足する450円−150円＝300円だけを追加します。貸倒引当金を増やすので、貸方に貸倒引当金300円を記入します。相手は貸倒引当金繰入という費用で、借方に300円記入します。",
+    "note": "残高のほうが多い場合は、差額を貸倒引当金戻入（収益）にする。2級では、債権を一括評価と個別評価に分けて設定する問題も出る。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  },
+  {
+    "id": "C-BASIC-009",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "basics",
+    "examSection": [3],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 1,
+    "question": "決算にあたり、当期首に取得して使い始めた備品（取得原価4,000円、耐用年数5年、残存価額ゼロ）について、定額法により減価償却を行う。記帳方法は間接法である。",
+    "choices": ["減価償却費", "備品減価償却累計額", "備品", "建物減価償却累計額", "修繕費", "未払金", "固定資産売却損", "消耗品費"],
+    "answer": {
+      "debit": [
+        { "account": "減価償却費", "amount": 800 }
+      ],
+      "credit": [
+        { "account": "備品減価償却累計額", "amount": 800 }
+      ]
+    },
+    "explanation": "定額法は、取得原価から残存価額を引いた金額を、耐用年数で均等に費用にする方法です。1年分は（4,000円−0円）÷5年＝800円なので、減価償却費という費用を借方に800円記入します。間接法では備品勘定を直接減らさず、備品減価償却累計額という勘定に価値の減少分を積み上げます。そのため貸方は備品ではなく、備品減価償却累計額800円になります。",
+    "note": "期中に取得した場合は、使った月数ぶんだけ月割で計算する。2級では定率法と生産高比例法も出題される。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  },
+  {
+    "id": "C-BASIC-010",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "basics",
+    "examSection": [3],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 2,
+    "question": "決算にあたり、仕入勘定で売上原価を算定する。期首商品棚卸高は600円、期末商品棚卸高は900円である。商品売買は三分法で記帳している。",
+    "choices": ["仕入", "繰越商品", "売上原価", "商品", "売上", "棚卸減耗損", "買掛金", "損益"],
+    "answer": {
+      "debit": [
+        { "account": "仕入", "amount": 600 },
+        { "account": "繰越商品", "amount": 900 }
+      ],
+      "credit": [
+        { "account": "繰越商品", "amount": 600 },
+        { "account": "仕入", "amount": 900 }
+      ]
+    },
+    "explanation": "売上原価は「期首の在庫＋当期の仕入−期末の在庫」で求めます。まず期首の在庫600円を繰越商品から仕入に移すので、借方に仕入600円、貸方に繰越商品600円を記入します。次に、売れ残った期末の在庫900円を仕入から繰越商品に戻すので、借方に繰越商品900円、貸方に仕入900円を記入します。この2つの仕訳で、仕入勘定の残高が売上原価を表すようになります。",
+    "note": "売上原価勘定で算定する方法では、期首商品と当期の仕入高を売上原価勘定に振り替え、期末商品を売上原価勘定から繰越商品に戻す。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  },
+  {
+    "id": "C-BASIC-011",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "basics",
+    "examSection": [3],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 2,
+    "question": "決算日（3月31日）にあたり、当期の11月1日に向こう1年分の保険料1,200円を支払い、全額を保険料として処理していたので、前払分を月割で繰り延べる。",
+    "choices": ["前払保険料", "保険料", "未払費用", "前受収益", "未収収益", "現金", "支払手数料", "租税公課"],
+    "answer": {
+      "debit": [
+        { "account": "前払保険料", "amount": 700 }
+      ],
+      "credit": [
+        { "account": "保険料", "amount": 700 }
+      ]
+    },
+    "explanation": "支払った1,200円は12か月分なので、1か月あたり100円です。当期に属するのは11月から3月までの5か月分で、残りの7か月分700円は次期の費用です。そこで当期の費用から除くため、保険料を貸方に700円記入して減らします。相手は前払保険料という資産で、借方に700円記入して次期に繰り越します。",
+    "note": "次期の期首には、逆の仕訳（再振替仕訳）をして費用に戻す。費用の未払い、収益の前受け・未収も同じ考え方で処理する。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  },
+  {
+    "id": "C-BASIC-012",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "basics",
+    "examSection": [3],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 2,
+    "question": "決算日（3月31日）にあたり、借入金8,000円（年利率6％、利息は6月末と12月末に半年分を後払い）について、当期の1月から3月までの利息を月割で計上する。",
+    "choices": ["支払利息", "未払利息", "前払利息", "受取利息", "借入金", "未収利息", "現金", "未払金"],
+    "answer": {
+      "debit": [
+        { "account": "支払利息", "amount": 120 }
+      ],
+      "credit": [
+        { "account": "未払利息", "amount": 120 }
+      ]
+    },
+    "explanation": "1年分の利息は8,000円×6％＝480円なので、1か月あたり40円です。1月から3月までの3か月分120円は、まだ支払っていなくても当期の費用です。そこで支払利息という費用を借方に120円記入します。相手は、後で支払う義務を表す未払利息という負債で、貸方に120円記入します。",
+    "note": "費用の未払いは「未払○○」（負債）、費用の前払いは「前払○○」（資産）。未払金は固定資産の購入代金など、すでに確定した債務に使う。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  }
+]
