@@ -1,0 +1,41 @@
+import { NavLink, Outlet } from 'react-router'
+
+const tabs = [
+  { to: '/', label: 'ホーム', end: true },
+  { to: '/setup', label: '出題', end: false },
+  { to: '/records', label: '記録', end: false },
+]
+
+export function Layout() {
+  return (
+    <div className="mx-auto flex min-h-dvh max-w-3xl flex-col">
+      <header className="sticky top-0 z-10 bg-brand-700 px-4 pt-[env(safe-area-inset-top)] text-white">
+        <h1 className="py-3 text-base font-bold">簿記2級 一問一答</h1>
+      </header>
+
+      <main className="flex-1 px-4 py-4 pb-24">
+        <Outlet />
+      </main>
+
+      <nav className="fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)]">
+        <ul className="mx-auto flex max-w-3xl">
+          {tabs.map((t) => (
+            <li key={t.to} className="flex-1">
+              <NavLink
+                to={t.to}
+                end={t.end}
+                className={({ isActive }) =>
+                  `block py-3 text-center text-sm ${
+                    isActive ? 'font-bold text-brand-700' : 'text-slate-500'
+                  }`
+                }
+              >
+                {t.label}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    </div>
+  )
+}
