@@ -1,0 +1,598 @@
+import { describe, expect, it } from 'vitest'
+import { numbersInText, validateAgainstBaseline, validateData } from './validate'
+import type { Issue } from './validate'
+
+const accounts = [
+  { name: '現金', category: 'asset' },
+  { name: '当座預金', category: 'asset' },
+  { name: '売掛金', category: 'asset' },
+  { name: '受取手形', category: 'asset', revision2027: 'removed2027' },
+  { name: '未収入金', category: 'asset' },
+  { name: '前払金', category: 'asset', aliases: ['前渡金'] },
+  { name: '備品', category: 'asset' },
+  { name: '備品減価償却累計額', category: 'contra-asset' },
+  { name: '買掛金', category: 'liability' },
+  { name: '売上', category: 'revenue' },
+  { name: '固定資産売却損', category: 'expense' },
+  { name: '固定資産売却益', category: 'revenue' },
+  { name: '減価償却費', category: 'expense' },
+  { name: '支払家賃', category: 'expense', revision2027: 'changed2027' },
+  { name: '材料', category: 'cost' },
+  { name: '材料副費', category: 'cost' },
+  { name: '仕掛品', category: 'cost' },
+  { name: '製造間接費', category: 'cost' },
+]
+
+const topics = [
+  { id: 'fixed-assets', field: 'commercial', name: '固定資産', group: 'g', examSections: [1, 2] },
+  { id: 'receivables', field: 'commercial', name: '手形', group: 'g', examSections: [1] },
+  { id: 'materials', field: 'industrial', name: '材料費', group: 'g', examSections: [4] },
+  { id: 'direct-cvp', field: 'industrial', name: 'CVP', group: 'g', examSections: [5] },
+]
+
+type Json = Record<string, unknown>
+
+function journal(overrides: Json = {}): Json {
+  return {
+    id: 'C-FIXED-001',
+    type: 'journal',
+    field: 'commercial',
+    topic: 'fixed-assets',
+    examSection: [1],
+    revision2027: null,
+    status: 'draft',
+    difficulty: 1,
+    question:
+      '備品（取得原価600,000円、減価償却累計額360,000円）を200,000円で売却し、代金は月末に受け取ることとした。',
+    choices: [
+      '備品',
+      '備品減価償却累計額',
+      '未収入金',
+      '売掛金',
+      '固定資産売却損',
+      '固定資産売却益',
+      '減価償却費',
+      '現金',
+    ],
+    answer: {
+      debit: [
+        { account: '備品減価償却累計額', amount: 360000 },
+        { account: '未収入金', amount: 200000 },
+        { account: '固定資産売却損', amount: 40000 },
+      ],
+      credit: [{ account: '備品', amount: 600000 }],
+    },
+    explanation:
+      '備品を貸方に600,000円、備品減価償却累計額を借方に360,000円記入します。帳簿価額は240,000円です。200,000円で売ったので差額40,000円が固定資産売却損です。代金は未収入金で処理します。',
+    note: '期中売却は月割の減価償却費を先に計上する。',
+    meta: { createdAt: '2026-12-02', updatedAt: '2026-12-02', rev: 1, author: 'claude' },
+    ...overrides,
+  }
+}
+
+function numeric(overrides: Json = {}): Json {
+  return {
+    id: 'I-CVP-001',
+    type: 'numeric',
+    field: 'industrial',
+    topic: 'direct-cvp',
+    examSection: [5],
+    revision2027: null,
+    status: 'draft',
+    difficulty: 1,
+    question:
+      '販売単価は2,000円、1個あたりの変動費は1,200円、固定費は月800,000円である。損益分岐点の販売量を求めなさい。',
+    choices: [],
+    answer: {
+      values: [
+        { label: '損益分岐点の販売量', value: 1000, unit: '個', formula: '800000/(2000-1200)' },
+      ],
+    },
+    explanation:
+      '1個売ると800円が残ります。これを貢献利益といいます。固定費800,000円を800円で割ると1,000個です。',
+    note: '売上高で問われたら貢献利益率で割る。',
+    meta: { createdAt: '2026-12-02', updatedAt: '2026-12-02', rev: 1, author: 'claude' },
+    ...overrides,
+  }
+}
+
+function choice(overrides: Json = {}): Json {
+  return {
+    id: 'C-FIXED-002',
+    type: 'choice',
+    field: 'commercial',
+    topic: 'fixed-assets',
+    examSection: [1],
+    revision2027: null,
+    status: 'draft',
+    difficulty: 1,
+    question: '毎期同じ額の減価償却費を計上する方法はどれか。',
+    choices: ['定額法', '定率法', '生産高比例法', '級数法'],
+    answer: { choice: '定額法' },
+    explanation: '定額法は毎期同じ額です。定率法は初めが多くなります。生産高比例法は利用量に比例します。',
+    note: '定率法の償却率。',
+    meta: { createdAt: '2026-12-02', updatedAt: '2026-12-02', rev: 1, author: 'claude' },
+    ...overrides,
+  }
+}
+
+const PATHS: Record<string, string> = {
+  'fixed-assets': 'data/questions/commercial/fixed-assets.json',
+  receivables: 'data/questions/commercial/receivables.json',
+  materials: 'data/questions/industrial/materials.json',
+  'direct-cvp': 'data/questions/industrial/direct-cvp.json',
+}
+
+/** 問題1問を、その論点のファイルに入れて検証する */
+function check(question: Json): Issue[] {
+  const path = PATHS[String(question.topic)] ?? 'data/questions/commercial/fixed-assets.json'
+  return validateData({ accounts, topics, files: [{ path, data: [question] }] })
+}
+
+function errors(issues: Issue[]): string[] {
+  return issues.filter((i) => i.level === 'error').map((i) => i.message)
+}
+
+function warnings(issues: Issue[]): string[] {
+  return issues.filter((i) => i.level === 'warning').map((i) => i.message)
+}
+
+function expectError(question: Json, part: string): void {
+  const found = errors(check(question))
+  expect(found.some((m) => m.includes(part)), `「${part}」を含むエラー。実際：${found.join(' / ')}`).toBe(true)
+}
+
+function expectWarning(question: Json, part: string): void {
+  const found = warnings(check(question))
+  expect(found.some((m) => m.includes(part)), `「${part}」を含む警告。実際：${found.join(' / ')}`).toBe(true)
+}
+
+describe('正しい問題', () => {
+  it('3形式とも、エラーも警告も出ない', () => {
+    expect(check(journal())).toEqual([])
+    expect(check(numeric())).toEqual([])
+    expect(check(choice())).toEqual([])
+  })
+})
+
+describe('共通項目', () => {
+  it('必須項目が欠けているとエラー', () => {
+    for (const k of ['type', 'field', 'status', 'difficulty', 'examSection', 'question', 'explanation', 'note', 'meta', 'topic', 'revision2027']) {
+      const q = journal()
+      delete q[k]
+      expect(errors(check(q)).length, `${k} を消したとき`).toBeGreaterThan(0)
+    }
+  })
+
+  it('知らない項目（打ち間違い）はエラー', () => {
+    expectError(journal({ explaination: '…' }), '知らない項目「explaination」')
+  })
+
+  it('id の形・分野との対応', () => {
+    expectError(journal({ id: 'FIXED-1' }), 'id の形')
+    expectError(journal({ id: 'I-FIXED-001' }), 'C- で始める')
+    expectError(numeric({ id: 'C-CVP-001' }), 'I- で始める')
+  })
+
+  it('id の重複はエラー', () => {
+    const issues = validateData({
+      accounts,
+      topics,
+      files: [{ path: PATHS['fixed-assets'] as string, data: [journal(), choice({ id: 'C-FIXED-001' })] }],
+    })
+    expect(errors(issues).some((m) => m.includes('重複'))).toBe(true)
+  })
+
+  it('論点がマスタにない・分野が違う・置き場所と違うとエラー', () => {
+    expectError(journal({ topic: 'nothing' }), 'data/topics.json にない')
+    expectError(journal({ topic: 'materials' }), 'industrial の論点')
+    const issues = validateData({
+      accounts,
+      topics,
+      files: [{ path: PATHS.receivables as string, data: [journal()] }],
+    })
+    expect(errors(issues).some((m) => m.includes('置き場所（receivables.json）'))).toBe(true)
+  })
+
+  it('status・difficulty・examSection・revision2027 の値', () => {
+    expectError(journal({ status: 'done' }), 'status が正しくない')
+    expectError(journal({ difficulty: 4 }), 'difficulty')
+    expectError(journal({ examSection: [] }), 'examSection')
+    expectError(journal({ examSection: [6] }), 'examSection')
+    expectError(journal({ examSection: [1, 1] }), 'examSection')
+    expectError(journal({ revision2027: 'removed' }), 'revision2027 が正しくない')
+  })
+
+  it('解説が3〜5文でなければ警告、note が空なら警告', () => {
+    expectWarning(choice({ explanation: '定額法は毎期同じ額です。' }), '解説が1文')
+    expectWarning(choice({ note: '' }), 'note')
+  })
+})
+
+describe('meta', () => {
+  const meta = (m: Json) => ({ meta: { createdAt: '2026-12-02', updatedAt: '2026-12-02', rev: 1, author: 'claude', ...m } })
+
+  it('日付・rev・author の形', () => {
+    expectError(journal(meta({ createdAt: '2026/12/02' })), 'createdAt')
+    expectError(journal(meta({ updatedAt: '2026-02-30' })), 'updatedAt')
+    expectError(journal(meta({ rev: 0 })), 'rev')
+    expectError(journal(meta({ rev: 1.5 })), 'rev')
+    expectError(journal(meta({ author: 'gpt' })), 'author')
+    expectError(journal(meta({ verifiedby: 'x' })), '知らない項目「verifiedby」')
+  })
+
+  it('修正日が作成日より前、rev 1 なのに修正日が違う、はエラー', () => {
+    expectError(journal(meta({ updatedAt: '2026-12-01' })), 'createdAt より前')
+    expectError(journal(meta({ updatedAt: '2026-12-05' })), 'rev を +1')
+    expect(check(journal(meta({ updatedAt: '2026-12-05', rev: 2 })))).toEqual([])
+  })
+
+  it('verified には検証者と検証日が要る', () => {
+    expectError(journal({ status: 'verified' }), 'verifiedBy / verifiedAt がない')
+    expect(
+      check(journal({ status: 'verified', ...meta({ verifiedBy: 'claude-blind', verifiedAt: '2026-12-03' }) })),
+    ).toEqual([])
+  })
+
+  it('修正のあとに検証されていない verified はエラー', () => {
+    expectError(
+      journal({
+        status: 'verified',
+        ...meta({ updatedAt: '2026-12-10', rev: 2, verifiedBy: 'claude-blind', verifiedAt: '2026-12-03' }),
+      }),
+      'あとに検証されていない',
+    )
+  })
+
+  it('draft に検証情報が残っているとエラー', () => {
+    expectError(journal(meta({ verifiedBy: 'claude-blind', verifiedAt: '2026-12-03' })), '残っている')
+  })
+})
+
+describe('仕訳問題', () => {
+  it('貸借が一致しないとエラー', () => {
+    expectError(
+      journal({
+        answer: {
+          debit: [
+            { account: '備品減価償却累計額', amount: 360000 },
+            { account: '未収入金', amount: 200000 },
+            { account: '固定資産売却損', amount: 4000 },
+          ],
+          credit: [{ account: '備品', amount: 600000 }],
+        },
+      }),
+      '貸借が一致しない',
+    )
+  })
+
+  it('片側が空・金額が整数でない・0以下はエラー', () => {
+    const base = journal().answer as { debit: unknown[]; credit: unknown[] }
+    expectError(journal({ answer: { debit: base.debit, credit: [] } }), '貸方が空')
+    expectError(journal({ answer: { debit: base.debit, credit: [{ account: '備品', amount: 600000.5 }] } }), '正の整数でない')
+    expectError(journal({ answer: { debit: base.debit, credit: [{ account: '備品', amount: '600000' }] } }), 'そろっていない')
+    expectError(
+      journal({ answer: { debit: [...base.debit, { account: '現金', amount: 0 }], credit: base.credit } }),
+      '正の整数でない',
+    )
+  })
+
+  it('マスタにない科目はエラー（正解でもダミーでも）', () => {
+    const q = journal()
+    const choices = [...(q.choices as string[])]
+    choices[7] = '現金預金'
+    expectError(journal({ choices }), '「現金預金」が勘定科目マスタ')
+  })
+
+  it('別名を使うと、正式な科目名を示してエラー', () => {
+    const choices = [...(journal().choices as string[])]
+    choices[7] = '前渡金'
+    expectError(journal({ choices }), '正式な科目名「前払金」')
+  })
+
+  it('正解の科目が choices にないとエラー', () => {
+    const choices = (journal().choices as string[]).map((c) => (c === '未収入金' ? '当座預金' : c))
+    expectError(journal({ choices }), '正解の科目「未収入金」が choices にない')
+  })
+
+  it('choices の数は商業8・工業6、重複はエラー', () => {
+    const choices = journal().choices as string[]
+    expectError(journal({ choices: choices.slice(0, 6) }), 'choices が6個')
+    expectError(journal({ choices: [...choices.slice(0, 7), '備品'] }), '同じ科目が2回')
+    const industrial = journal({
+      id: 'I-MAT-001',
+      field: 'industrial',
+      topic: 'materials',
+      examSection: [4],
+      question: '素材を掛けで購入した。購入代価は1,000,000円、材料副費の予定配賦額は50,000円である。',
+      choices: ['材料', '買掛金', '材料副費', '仕掛品', '製造間接費', '現金'],
+      answer: {
+        debit: [{ account: '材料', amount: 1050000 }],
+        credit: [
+          { account: '買掛金', amount: 1000000 },
+          { account: '材料副費', amount: 50000 },
+        ],
+      },
+      explanation: '材料は1,050,000円です。買掛金は1,000,000円です。材料副費は50,000円です。',
+    })
+    expect(check(industrial)).toEqual([])
+    expectError({ ...industrial, choices: [...(industrial.choices as string[]), '売上', '売掛金'] }, 'choices が8個')
+  })
+
+  it('同じ側に同じ科目が2回あるとエラー、借方と貸方の両方にあると警告', () => {
+    expectError(
+      journal({
+        answer: {
+          debit: [
+            { account: '備品減価償却累計額', amount: 360000 },
+            { account: '未収入金', amount: 100000 },
+            { account: '未収入金', amount: 100000 },
+            { account: '固定資産売却損', amount: 40000 },
+          ],
+          credit: [{ account: '備品', amount: 600000 }],
+        },
+      }),
+      '「未収入金」が2回',
+    )
+    expectWarning(
+      journal({
+        answer: {
+          debit: [
+            { account: '備品減価償却累計額', amount: 360000 },
+            { account: '未収入金', amount: 200000 },
+            { account: '固定資産売却損', amount: 40000 },
+            { account: '備品', amount: 600000 },
+          ],
+          credit: [{ account: '備品', amount: 1200000 }],
+        },
+      }),
+      '借方と貸方の両方',
+    )
+  })
+
+  it('正解の金額や科目が解説に出てこないと警告（正解と解説の食い違い）', () => {
+    expectWarning(
+      journal({
+        answer: {
+          debit: [
+            { account: '備品減価償却累計額', amount: 360000 },
+            { account: '未収入金', amount: 200000 },
+            { account: '固定資産売却損', amount: 45000 },
+          ],
+          credit: [{ account: '備品', amount: 605000 }],
+        },
+      }),
+      '正解の数字 45,000',
+    )
+    expectWarning(
+      journal({
+        explanation:
+          '備品を貸方に600,000円、備品減価償却累計額を借方に360,000円記入します。帳簿価額は240,000円です。200,000円で売ったので差額40,000円が固定資産売却損です。',
+      }),
+      '正解の科目「未収入金」が解説に出てこない',
+    )
+  })
+
+  it('5行以上は警告', () => {
+    expectWarning(
+      journal({
+        answer: {
+          debit: [
+            { account: '備品減価償却累計額', amount: 360000 },
+            { account: '未収入金', amount: 100000 },
+            { account: '現金', amount: 50000 },
+            { account: '売掛金', amount: 50000 },
+            { account: '固定資産売却損', amount: 40000 },
+          ],
+          credit: [{ account: '備品', amount: 600000 }],
+        },
+      }),
+      '借方が5行',
+    )
+  })
+})
+
+describe('数値問題', () => {
+  const values = (v: Json) => ({ answer: { values: [{ label: '損益分岐点の販売量', value: 1000, unit: '個', formula: '800000/(2000-1200)', ...v }] } })
+
+  it('formula の計算結果と value が違うとエラー', () => {
+    expectError(numeric(values({ value: 1100 })), 'formula の計算結果（1000）と違う')
+    expectError(numeric(values({ formula: '800000/(2000-1300)' })), '割り切れない')
+  })
+
+  it('formula が計算できないとエラー', () => {
+    expectError(numeric(values({ formula: '800,000/(2000-1200)' })), '計算できない')
+    expectError(numeric(values({ formula: '800000/(2000-2000)' })), '0で割っている')
+  })
+
+  it('formula の数字が問題文にないと警告（写し間違い）', () => {
+    expectWarning(numeric(values({ formula: '880000/(2000-1120)' })), '数字 880000 が問題文に出てこない')
+  })
+
+  it('formula の ％ は割合として、12以下の整数は月数などとして認める', () => {
+    const q = numeric({
+      question: '取得原価1,200,000円の備品を、残存価額は取得原価の10％、耐用年数5年の定額法で償却する。半年分の減価償却費を求めなさい。',
+      answer: { values: [{ label: '減価償却費', value: 108000, unit: '円', formula: '1200000*(1-0.1)/5*6/12' }] },
+      explanation: '1年分は216,000円です。半年分はその半分です。答えは108,000円です。',
+    })
+    expect(check(q)).toEqual([])
+  })
+
+  it('value は0以上の整数、label は重複なし、direction は決まった値', () => {
+    expectError(numeric(values({ value: -1000, formula: undefined })), '0以上の整数でない')
+    expectError(numeric(values({ value: 1000.5, formula: undefined })), '0以上の整数でない')
+    expectError(numeric(values({ direction: '有利' })), 'direction が正しくない')
+    expectError(
+      numeric({
+        answer: {
+          values: [
+            { label: '販売量', value: 1000 },
+            { label: '販売量', value: 1000 },
+          ],
+        },
+      }),
+      '重複',
+    )
+  })
+
+  it('choices は空、values は1つ以上', () => {
+    expectError(numeric({ choices: ['a'] }), '空配列')
+    expectError(numeric({ answer: { values: [] } }), 'answer.values がない')
+  })
+})
+
+describe('択一問題', () => {
+  it('正解が choices にない・選択肢が1つ・重複はエラー', () => {
+    expectError(choice({ answer: { choice: '定額法　' } }), 'どれとも一致しない')
+    expectError(choice({ choices: ['定額法'] }), '2つ以上')
+    expectError(choice({ choices: ['定額法', '定額法', '定率法'] }), '同じ選択肢が2回')
+  })
+})
+
+describe('2027年改定ラベル', () => {
+  const noteQuestion = (overrides: Json = {}): Json =>
+    journal({
+      id: 'C-RECV-001',
+      topic: 'receivables',
+      question: '商品100,000円を売り上げ、代金は得意先振出の約束手形で受け取った。',
+      choices: ['受取手形', '売掛金', '売上', '現金', '当座預金', '買掛金', '未収入金', '備品'],
+      answer: {
+        debit: [{ account: '受取手形', amount: 100000 }],
+        credit: [{ account: '売上', amount: 100000 }],
+      },
+      explanation: '手形を受け取ったので受取手形です。金額は100,000円です。貸方は売上です。',
+      revision2027: 'removed2027',
+      ...overrides,
+    })
+
+  it('正しくラベルが付いていれば何も出ない', () => {
+    expect(check(noteQuestion())).toEqual([])
+  })
+
+  it('正解に廃止・変更される科目があるのにラベルがないとエラー', () => {
+    expectError(noteQuestion({ revision2027: null }), '"removed2027" にする')
+    expectError(noteQuestion({ revision2027: 'changed2027' }), '"removed2027" にする')
+  })
+
+  it('問題文に手形・小切手・リースなどがあるのにラベルがないと警告', () => {
+    expectWarning(
+      journal({ question: '備品（取得原価600,000円、減価償却累計額360,000円）を200,000円で売却し、代金は小切手で受け取る約束をした。' }),
+      '「小切手」',
+    )
+    expectWarning(choice({ question: 'リース取引の処理として正しいものはどれか。' }), '「リース」')
+    expectWarning(choice({ choices: ['定額法', '定率法', '生産高比例法', '手形の割引'] }), '「手形」')
+  })
+
+  it('家賃・地代は商業簿記だけ警告する', () => {
+    expectWarning(choice({ question: '店舗の家賃を支払ったときの処理はどれか。' }), '「家賃」')
+    expect(warnings(check(numeric({ note: '工場の家賃は固定費。' })))).toEqual([])
+  })
+
+  it('理由が見当たらないラベルは警告', () => {
+    expectWarning(journal({ revision2027: 'changed2027' }), '理由になる科目や言葉が見当たらない')
+  })
+})
+
+describe('マスタ', () => {
+  it('勘定科目の重複・区分の誤りはエラー', () => {
+    const issues = validateData({
+      accounts: [...accounts, { name: '現金', category: 'asset' }, { name: '謎', category: 'unknown' }],
+      topics,
+      files: [],
+    })
+    expect(errors(issues).some((m) => m.includes('「現金」が重複'))).toBe(true)
+    expect(errors(issues).some((m) => m.includes('category'))).toBe(true)
+  })
+
+  it('別名が他の科目名と重なるとエラー', () => {
+    const issues = validateData({
+      accounts: [{ name: '前払金', category: 'asset', aliases: ['売掛金'] }, { name: '売掛金', category: 'asset' }],
+      topics,
+      files: [],
+    })
+    expect(errors(issues).length).toBeGreaterThan(0)
+  })
+
+  it('論点の重複はエラー', () => {
+    const issues = validateData({ accounts, topics: [...topics, topics[0]], files: [] })
+    expect(errors(issues).some((m) => m.includes('重複'))).toBe(true)
+  })
+})
+
+describe('ファイル', () => {
+  it('置き場所が決まりと違う・配列でないとエラー', () => {
+    expect(
+      errors(validateData({ accounts, topics, files: [{ path: 'data/questions/fixed.json', data: [] }] })).length,
+    ).toBe(1)
+    expect(
+      errors(validateData({ accounts, topics, files: [{ path: PATHS['fixed-assets'] as string, data: {} }] })).length,
+    ).toBe(1)
+  })
+
+  it('IDの略号が論点の中でそろっていないと警告', () => {
+    const issues = validateData({
+      accounts,
+      topics,
+      files: [{ path: PATHS['fixed-assets'] as string, data: [journal(), choice({ id: 'C-ASSET-002' })] }],
+    })
+    expect(warnings(issues).some((m) => m.includes('略号がそろっていない'))).toBe(true)
+  })
+})
+
+describe('numbersInText', () => {
+  it('カンマ区切り・全角数字・％を読む', () => {
+    const found = numbersInText('取得原価１，２００，０００円、年利率3.5％、1,450時間')
+    expect(found.has('1200000/1')).toBe(true)
+    expect(found.has('7/2')).toBe(true) // 3.5
+    expect(found.has('7/200')).toBe(true) // 3.5％ = 0.035
+    expect(found.has('1450/1')).toBe(true)
+  })
+})
+
+describe('validateAgainstBaseline（前回コミットとの比較）', () => {
+  const file = (questions: Json[]) => [{ path: PATHS['fixed-assets'] as string, data: questions }]
+  const verified = (overrides: Json = {}, meta: Json = {}): Json =>
+    journal({
+      status: 'verified',
+      meta: {
+        createdAt: '2026-12-02',
+        updatedAt: '2026-12-02',
+        rev: 1,
+        author: 'claude',
+        verifiedBy: 'claude-blind',
+        verifiedAt: '2026-12-03',
+        ...meta,
+      },
+      ...overrides,
+    })
+
+  it('変更がなければ何も出ない', () => {
+    expect(validateAgainstBaseline(file([verified()]), file([verified()]))).toEqual([])
+  })
+
+  it('draft は自由に直せる・消せる', () => {
+    expect(validateAgainstBaseline(file([journal({ question: '直した' })]), file([journal()]))).toEqual([])
+    expect(validateAgainstBaseline(file([]), file([journal()]))).toEqual([])
+  })
+
+  it('draft を verified にするだけなら問題なし', () => {
+    expect(validateAgainstBaseline(file([verified()]), file([journal()]))).toEqual([])
+  })
+
+  it('出題済みの問題の中身を rev を上げずに変えるとエラー', () => {
+    const issues = validateAgainstBaseline(file([verified({ question: 'こっそり直した' })]), file([verified()]))
+    expect(errors(issues).some((m) => m.includes('meta.rev が上がっていない'))).toBe(true)
+  })
+
+  it('rev を上げていれば変えてよい', () => {
+    const after = verified({ question: '直した', status: 'draft' }, { rev: 2, updatedAt: '2026-12-10' })
+    expect(validateAgainstBaseline(file([after]), file([verified()]))).toEqual([])
+  })
+
+  it('出題済みの問題を消すとエラー、rev を下げるとエラー', () => {
+    expect(errors(validateAgainstBaseline(file([]), file([verified()])))[0]).toContain('消えている')
+    expect(
+      errors(validateAgainstBaseline(file([verified()]), file([verified({}, { rev: 3 })])))[0],
+    ).toContain('下がっている')
+  })
+})

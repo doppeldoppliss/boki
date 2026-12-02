@@ -1,0 +1,4 @@
+# 改行はLFにそろえる（スクリプトが問題ファイルを書き換えても差分が出ないように）
+* text=auto eol=lf
+*.png binary
+*.ico binary
