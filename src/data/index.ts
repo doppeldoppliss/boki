@@ -11,15 +11,12 @@ const questionModules = import.meta.glob<Question[]>('../../data/questions/**/*.
 
 export const allQuestions: Question[] = Object.values(questionModules).flat()
 
+export const questionById = new Map(allQuestions.map((q) => [q.id, q]))
+
 export const accounts = accountsJson as Account[]
 
 export const topics = topicsJson as Topic[]
 
 export const topicById = new Map(topics.map((t) => [t.id, t]))
 
-/** 出題してよい問題（verified のみ） */
-export function playableQuestions(includeDraft = false): Question[] {
-  return allQuestions.filter(
-    (q) => q.status === 'verified' || (includeDraft && q.status === 'draft'),
-  )
-}
+export const FIELD_NAMES = { commercial: '商業簿記', industrial: '工業簿記' } as const
