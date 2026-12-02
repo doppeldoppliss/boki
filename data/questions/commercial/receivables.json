@@ -1,0 +1,72 @@
+[
+  {
+    "id": "C-RECV-001",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "receivables",
+    "examSection": [1],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 1,
+    "question": "得意先に対する売掛金800円について、取引銀行を通じて発生記録の請求を行い、電子記録債権が発生した。",
+    "choices": ["電子記録債権", "売掛金", "電子記録債務", "買掛金", "売上", "当座預金", "未収入金", "営業外電子記録債権"],
+    "answer": {
+      "debit": [
+        { "account": "電子記録債権", "amount": 800 }
+      ],
+      "credit": [
+        { "account": "売掛金", "amount": 800 }
+      ]
+    },
+    "explanation": "電子記録債権は、売掛金などの債権を電子的に記録して、期日に自動で決済できるようにしたものです。発生記録をすると、売掛金が電子記録債権という別の資産に変わります。そこで売掛金を貸方に800円記入して減らします。同時に、電子記録債権を借方に800円記入して増やします。",
+    "note": "債務者の側では「（借）買掛金／（貸）電子記録債務」と記帳する。備品の売却代金など商品売買以外の取引で生じた場合は、営業外電子記録債権を使う。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  },
+  {
+    "id": "C-RECV-002",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "receivables",
+    "examSection": [1],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 1,
+    "question": "仕入先に対する買掛金700円を支払うため、保有している電子記録債権700円について、取引銀行を通じて譲渡記録の請求を行った。",
+    "choices": ["買掛金", "電子記録債権", "電子記録債務", "売掛金", "当座預金", "仕入", "電子記録債権売却損", "未払金"],
+    "answer": {
+      "debit": [
+        { "account": "買掛金", "amount": 700 }
+      ],
+      "credit": [
+        { "account": "電子記録債権", "amount": 700 }
+      ]
+    },
+    "explanation": "電子記録債権は、期日前でもほかの会社に譲り渡すことができます。仕入先に譲渡したことで買掛金を支払ったことになるので、買掛金を借方に700円記入して減らします。手元の電子記録債権はなくなるので、貸方に700円記入します。自分の債務が新しく生じたわけではないので、電子記録債務は使いません。",
+    "note": "電子記録債務は、自分が債務者として発生記録をしたときに使う。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  },
+  {
+    "id": "C-RECV-003",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "receivables",
+    "examSection": [1],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 2,
+    "question": "保有している電子記録債権1,000円を、期日前に取引銀行へ譲渡した。割引料100円を差し引いた残額が当座預金口座に入金された。",
+    "choices": ["当座預金", "電子記録債権売却損", "電子記録債権", "支払利息", "支払手数料", "売掛金", "電子記録債務", "現金"],
+    "answer": {
+      "debit": [
+        { "account": "当座預金", "amount": 900 },
+        { "account": "電子記録債権売却損", "amount": 100 }
+      ],
+      "credit": [
+        { "account": "電子記録債権", "amount": 1000 }
+      ]
+    },
+    "explanation": "銀行に譲渡したので、電子記録債権を貸方に1,000円記入して減らします。期日より早く現金化する代わりに、割引料100円を差し引かれます。この割引料は、債権を額面より安く売ったことによる損として、電子記録債権売却損の借方に100円記入します。実際に入金された1,000円−100円＝900円は、当座預金の借方に記入します。",
+    "note": "割引料を支払利息や支払手数料にしないこと。",
+    "meta": { "createdAt": "2026-12-03", "updatedAt": "2026-12-03", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-03" }
+  }
+]
