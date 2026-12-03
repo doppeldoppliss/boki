@@ -1,0 +1,117 @@
+[
+  {
+    "id": "C-BRANCH-001",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "branch",
+    "examSection": [1, 3],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 2,
+    "question": "本店は、支店の仕入先に対する買掛金800円を、支店に代わって普通預金口座から支払った。支店側の仕訳を答えなさい。",
+    "choices": ["買掛金", "本店", "支店", "普通預金", "現金", "仕入", "未払金", "売掛金"],
+    "answer": {
+      "debit": [
+        { "account": "買掛金", "amount": 800 }
+      ],
+      "credit": [
+        { "account": "本店", "amount": 800 }
+      ]
+    },
+    "explanation": "支店の買掛金を、本店が代わりに支払った取引です。支店から見ると、買掛金がなくなったので、借方に買掛金800円を記入して減らします。支店は自分の預金を使っておらず、本店に立て替えてもらったので、普通預金は使えません。本店に対する貸し借りを表す本店勘定の貸方に800円を記入します。",
+    "note": "同じ取引を本店側では「（借）支店 800／（貸）普通預金 800」と記帳する。支店勘定と本店勘定の残高は、貸借が逆で必ず一致する。",
+    "meta": { "createdAt": "2026-12-04", "updatedAt": "2026-12-04", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-04" }
+  },
+  {
+    "id": "C-BRANCH-002",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "branch",
+    "examSection": [1, 3],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 2,
+    "question": "本店は、商品（原価600円）を支店へ発送した。本店側の仕訳を答えなさい。なお、本店と支店はどちらも三分法で記帳しており、支店へは原価のまま発送している。",
+    "choices": ["支店", "仕入", "本店", "売上", "繰越商品", "売掛金", "買掛金", "発送費"],
+    "answer": {
+      "debit": [
+        { "account": "支店", "amount": 600 }
+      ],
+      "credit": [
+        { "account": "仕入", "amount": 600 }
+      ]
+    },
+    "explanation": "会社の中で商品を移しただけで、外部に売ったわけではありません。本店では、仕入れた商品が減ったので、仕入の貸方に600円を記入して減らします。相手は支店なので、支店に対する貸し借りを表す支店勘定の借方に600円を記入します。貸方を売上にするのが、よくあるまちがいです。",
+    "note": "支店側は「（借）仕入 600／（貸）本店 600」と記帳する。",
+    "meta": { "createdAt": "2026-12-04", "updatedAt": "2026-12-04", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-04" }
+  },
+  {
+    "id": "C-BRANCH-003",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "branch",
+    "examSection": [1, 3],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 3,
+    "question": "当社は、支店どうしの取引を、本店を通じて行ったものとして記帳する方法（本店集中計算制度）を採用している。A支店は、B支店に現金500円を送付した。A支店側の仕訳を答えなさい。",
+    "choices": ["本店", "現金", "支店", "普通預金", "仮払金", "立替金", "未収入金", "仮受金"],
+    "answer": {
+      "debit": [
+        { "account": "本店", "amount": 500 }
+      ],
+      "credit": [
+        { "account": "現金", "amount": 500 }
+      ]
+    },
+    "explanation": "本店集中計算制度では、支店どうしの取引も、いったん本店を通したものとして記帳します。A支店は、現金を本店に送ったと考えるので、相手の勘定はB支店ではなく本店です。現金が減ったので、現金の貸方に500円を記入します。借方には、本店に対する貸し借りを表す本店勘定を500円記入します。",
+    "note": "B支店側は「（借）現金 500／（貸）本店 500」。本店は「（借）B支店 500／（貸）A支店 500」と記帳する。",
+    "meta": { "createdAt": "2026-12-04", "updatedAt": "2026-12-04", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-04" }
+  },
+  {
+    "id": "C-BRANCH-004",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "branch",
+    "examSection": [1, 3],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 2,
+    "question": "決算にあたり、支店の当期純利益700円が本店に報告された。本店側の仕訳を答えなさい。",
+    "choices": ["支店", "損益", "本店", "繰越利益剰余金", "売上", "現金", "資本金", "雑益"],
+    "answer": {
+      "debit": [
+        { "account": "支店", "amount": 700 }
+      ],
+      "credit": [
+        { "account": "損益", "amount": 700 }
+      ]
+    },
+    "explanation": "会社全体の利益を計算するために、支店のもうけを本店の損益勘定に集める取引です。支店の利益は、本店の損益勘定の貸方に700円を記入して加えます。現金を受け取ったわけではないので、相手は支店に対する貸し借りを表す支店勘定で、借方に700円を記入します。繰越利益剰余金への振替は、会社全体の利益を計算したあとに行うので、ここでは使いません。",
+    "note": "支店側は「（借）損益 700／（貸）本店 700」と記帳する。",
+    "meta": { "createdAt": "2026-12-04", "updatedAt": "2026-12-04", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-04" }
+  },
+  {
+    "id": "C-BRANCH-005",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "branch",
+    "examSection": [1, 3],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 2,
+    "question": "支店は、本店が負担する広告宣伝費400円を、本店に代わって現金で支払った。本店側の仕訳を答えなさい。",
+    "choices": ["広告宣伝費", "支店", "本店", "現金", "未払金", "立替金", "支払手数料", "普通預金"],
+    "answer": {
+      "debit": [
+        { "account": "広告宣伝費", "amount": 400 }
+      ],
+      "credit": [
+        { "account": "支店", "amount": 400 }
+      ]
+    },
+    "explanation": "本店の費用を、支店が代わりに支払った取引です。費用を負担するのは本店なので、本店の帳簿で広告宣伝費の借方に400円を記入します。本店は自分の現金を使っておらず、支店に立て替えてもらったので、現金は使えません。支店に対する貸し借りを表す支店勘定の貸方に400円を記入します。",
+    "note": "支店側は「（借）本店 400／（貸）現金 400」と記帳する。",
+    "meta": { "createdAt": "2026-12-04", "updatedAt": "2026-12-04", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-04" }
+  }
+]
