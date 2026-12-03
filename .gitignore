@@ -9,3 +9,7 @@ Thumbs.db
 
 # ブラインド解き直しの作業ファイル（npm run blind-export / blind-compare）
 blind/
+
+# 調査の作業ファイル（deep research）
+research_notes/
+reports/
