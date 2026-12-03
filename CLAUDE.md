@@ -58,3 +58,9 @@
 - `src/hooks/`：記録をまとめて読み込むフック
 - `src/screens/`、`src/components/`：画面
 - `scripts/`：validate・blind-export・blind-compare（中身のロジックは `scripts/lib/` の純粋関数＋テスト）
+- `.github/workflows/deploy.yml`：main への push で GitHub Pages へ自動公開（テスト → build → 公開）
+
+## 公開（GitHub Pages）
+
+- URLはサブフォルダ（`/<リポジトリ名>/`）になる。置き場所は `vite.config.ts` の `base`（環境変数 `BASE_PATH`、なければ `/`）で決まり、ルーターとPWAの設定もそれに従う。画面のリンクやファイルの参照に、`/` から始まる絶対パスを直接書かない（ルーターの `Link` / `navigate` を使う）。
+- リポジトリは公開設定。メールアドレス・本名などの個人情報、秘密の値をコミットに入れない（作者のメールは GitHub の noreply アドレスを使う）。

@@ -4,7 +4,17 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
+// アプリを置く場所。GitHub Pages では https://<ユーザー名>.github.io/<リポジトリ名>/ のサブフォルダになるので、
+// 公開時のビルドで BASE_PATH（例：/boki）を渡す。指定がなければURL直下（/）。
+function basePath(value: string | undefined): string {
+  const trimmed = (value ?? '').replace(/^\/+|\/+$/g, '')
+  return trimmed === '' ? '/' : `/${trimmed}/`
+}
+
+const base = basePath(process.env.BASE_PATH)
+
 export default defineConfig({
+  base,
   plugins: [
     react(),
     tailwindcss(),
@@ -20,7 +30,8 @@ export default defineConfig({
         theme_color: '#0f766e',
         background_color: '#ffffff',
         display: 'standalone',
-        start_url: '/',
+        start_url: base,
+        scope: base,
       },
       workbox: {
         // 問題データはJSに同梱されるので、JS/CSS/HTMLをまとめてキャッシュすればオフラインで全問解ける
