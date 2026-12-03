@@ -543,6 +543,42 @@ describe('ファイル', () => {
   })
 })
 
+describe('共通の資料を使うグループ（groupId / context）', () => {
+  const inGroup = (questions: Json[]) =>
+    validateData({ accounts, topics, files: [{ path: PATHS['fixed-assets'] as string, data: questions }] })
+  const group = { groupId: 'G-FIXED-001', context: '［資料］備品の取得原価は600,000円である。' }
+
+  it('同じ groupId で資料が同じなら何も出ない', () => {
+    expect(inGroup([journal(group), choice(group)])).toEqual([])
+  })
+
+  it('資料がそろっていないとエラー', () => {
+    const issues = inGroup([journal(group), choice({ ...group, context: '［資料］別の資料。' })])
+    expect(errors(issues).some((m) => m.includes('そろっていない'))).toBe(true)
+  })
+
+  it('groupId があるのに context がないとエラー', () => {
+    const issues = inGroup([journal({ groupId: 'G-FIXED-001' })])
+    expect(errors(issues).some((m) => m.includes('context（共通の資料）がない'))).toBe(true)
+  })
+
+  it('別の論点にまたがるとエラー', () => {
+    const issues = validateData({
+      accounts,
+      topics,
+      files: [
+        { path: PATHS['fixed-assets'] as string, data: [journal(group)] },
+        { path: PATHS['direct-cvp'] as string, data: [numeric(group)] },
+      ],
+    })
+    expect(errors(issues).some((m) => m.includes('複数の論点にまたがっている'))).toBe(true)
+  })
+
+  it('1問しかないグループは警告', () => {
+    expect(warnings(inGroup([journal(group)])).some((m) => m.includes('1問しかない'))).toBe(true)
+  })
+})
+
 describe('numbersInText', () => {
   it('カンマ区切り・全角数字・％を読む', () => {
     const found = numbersInText('取得原価１，２００，０００円、年利率3.5％、1,450時間')

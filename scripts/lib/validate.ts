@@ -245,6 +245,8 @@ export function validateData(input: ValidateInput): Issue[] {
   const topicsByAbbr = new Map<string, Set<string>>()
   /** 論点 → 使っている略号 */
   const abbrsByTopic = new Map<string, Set<string>>()
+  /** groupId → そのグループで最初に出てきた問題の資料と論点、問題数 */
+  const groups = new Map<string, { context: string; topic: string; file: string; count: number }>()
 
   for (const file of input.files) {
     const pathMatch = FILE_PATTERN.exec(file.path)
@@ -328,6 +330,25 @@ export function validateData(input: ValidateInput): Issue[] {
       else if (q.note.trim() === '') warn('note（関連論点のメモ）が空')
       if (q.groupId !== undefined && !isNonEmptyString(q.groupId)) error('groupId が空')
       if (q.context !== undefined && !isNonEmptyString(q.context)) error('context が空')
+      // --- 共通の資料を使うグループ：どの順で出題されても解けるよう、資料は全問で同じにする ---
+      if (isNonEmptyString(q.groupId)) {
+        if (!isNonEmptyString(q.context)) {
+          error('groupId があるのに context（共通の資料）がない')
+        } else {
+          const group = groups.get(q.groupId)
+          if (!group) {
+            groups.set(q.groupId, { context: q.context, topic: String(q.topic), file: file.path, count: 1 })
+          } else {
+            group.count += 1
+            if (group.context !== q.context) {
+              error(`グループ ${q.groupId} の中で context（共通の資料）がそろっていない`)
+            }
+            if (group.topic !== String(q.topic)) {
+              error(`グループ ${q.groupId} が複数の論点にまたがっている`)
+            }
+          }
+        }
+      }
       if (!Array.isArray(q.choices) || !q.choices.every(isNonEmptyString)) {
         error('choices は文字列の配列にする')
       }
@@ -577,6 +598,15 @@ export function validateData(input: ValidateInput): Issue[] {
     })
   }
 
+  for (const [groupId, group] of groups) {
+    if (group.count === 1) {
+      issues.push({
+        level: 'warning',
+        file: group.file,
+        message: `グループ ${groupId} の問題が1問しかない（groupId の打ち間違いでないか確認）`,
+      })
+    }
+  }
   for (const [abbr, topics] of topicsByAbbr) {
     if (topics.size > 1) {
       issues.push({
