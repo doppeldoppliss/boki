@@ -3,12 +3,11 @@ import { useNavigate } from 'react-router'
 import { FIELD_NAMES, allQuestions, topics } from '../data'
 import { studyDay } from '../domain/leitner'
 import type { SessionState, SetupOptions } from '../domain/records'
-import { matchSetup, pickForSetup, playable } from '../domain/session'
+import { matchSetup, pickNext, playable } from '../domain/session'
 import type { Field } from '../domain/types'
 import { useStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
 
-const COUNTS = [10, 20, 50]
 const FIELDS: Field[] = ['commercial', 'industrial']
 
 export function SetupScreen() {
@@ -24,8 +23,8 @@ export function SetupScreen() {
     const last = data.settings.lastSetup
     setOptions(
       last
-        ? { ...last, topics: last.topics.filter((t) => available.has(t)) }
-        : { topics: [...available], count: 10, excludeRevised: false },
+        ? { topics: last.topics.filter((t) => available.has(t)), excludeRevised: last.excludeRevised }
+        : { topics: [...available], excludeRevised: false },
     )
   }, [data, options])
 
@@ -58,14 +57,16 @@ export function SetupScreen() {
   }
 
   const start = async () => {
-    const picked = pickForSetup(pool, data.cards, options, studyDay(new Date()))
-    if (picked.length === 0) return
+    // 問数は決めない。最初の1問だけ選び、あとは1問解くたびに次の問題を選び足す
+    const first = pickNext(pool, data.cards, options, studyDay(new Date()), [])
+    if (!first) return
     const session: SessionState = {
       mode: 'custom',
-      questionIds: picked.map((q) => q.id),
+      questionIds: [first.id],
       index: 0,
       results: [],
       startedAt: new Date().toISOString(),
+      setup: options,
     }
     await repo.saveSettings({ ...data.settings, lastSetup: options })
     await repo.saveSession(session)
@@ -114,24 +115,11 @@ export function SetupScreen() {
       })}
 
       <section className="rounded-xl bg-white p-4 shadow-sm">
-        <h2 className="mb-2 font-bold">出題数</h2>
-        <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="出題数">
-          {COUNTS.map((count) => (
-            <button
-              key={count}
-              type="button"
-              role="radio"
-              aria-checked={options.count === count}
-              onClick={() => setOptions({ ...options, count })}
-              className={`h-12 rounded-lg border ${
-                options.count === count ? 'border-brand-700 bg-brand-50 font-bold text-brand-800' : 'border-slate-300 bg-white'
-              }`}
-            >
-              {count}問
-            </button>
-          ))}
-        </div>
-        <label className="mt-4 flex min-h-12 items-center gap-3 text-sm">
+        <h2 className="mb-2 font-bold">出題のしかた</h2>
+        <p className="text-sm leading-relaxed text-slate-600">
+          問数は決めません。「終わる」を押すまで、選んだ範囲から1問ずつ出し続けます。全問を一巡したら2周目に入り、間違えた問題から出します。
+        </p>
+        <label className="mt-2 flex min-h-12 items-center gap-3 text-sm">
           <input
             type="checkbox"
             className="h-5 w-5 shrink-0 accent-brand-700"
@@ -146,7 +134,6 @@ export function SetupScreen() {
         <div className="mx-auto flex max-w-3xl items-center gap-3">
           <p className="flex-1 text-sm text-slate-600">
             該当 <b>{matched}</b> 問
-            {matched > 0 && <span className="text-slate-500">（{Math.min(matched, options.count)}問を出題）</span>}
           </p>
           <button
             type="button"

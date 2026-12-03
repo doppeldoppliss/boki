@@ -61,7 +61,7 @@ export function HomeScreen() {
         <div className="mt-4 space-y-2">
           {session && (
             <Link to="/play" className="block rounded-lg bg-brand-700 py-3 text-center font-bold text-white">
-              続きから（{session.index + 1} / {session.questionIds.length} 問目）
+              {session.setup ? `続きから（${session.index + 1}問目）` : `続きから（${session.index + 1} / ${session.questionIds.length} 問目）`}
             </Link>
           )}
           <div className="grid grid-cols-2 gap-2">

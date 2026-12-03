@@ -32,7 +32,6 @@ export interface Flag {
 export interface SetupOptions {
   /** 選んだ論点の id */
   topics: string[]
-  count: number
   /** 2027年改定で廃止・変更の問題を除く */
   excludeRevised: boolean
 }
@@ -40,11 +39,17 @@ export interface SetupOptions {
 /** 解いている途中の出題（「続きから」用） */
 export interface SessionState {
   mode: 'review' | 'custom'
+  /** 出題した問題を順に並べたもの。問数を決めない出題では、次の1問を決めるたびに末尾へ足す */
   questionIds: string[]
   /** 次に解く問題の位置。questionIds.length と同じなら解き終わり */
   index: number
   results: AttemptResult[]
   startedAt: string
+  /**
+   * 問数を決めない出題（「問題を選ぶ」）の出題設定。これがあると、1問解くたびに次の問題を選び足す。
+   * ないとき（今日の復習）は、questionIds を解き終えたら終わり。
+   */
+  setup?: SetupOptions
 }
 
 export interface StudySettings {

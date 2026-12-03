@@ -4,13 +4,13 @@ import { CorrectAnswer, GivenAnswer, RevisionBadge } from '../components/AnswerV
 import { ChoiceInput } from '../components/ChoiceInput'
 import { EMPTY_JOURNAL, JournalInput } from '../components/JournalInput'
 import { NumericInput } from '../components/NumericInput'
-import { FIELD_NAMES, questionById, topicById } from '../data'
+import { FIELD_NAMES, allQuestions, questionById, topicById } from '../data'
 import { BOX_INTERVAL_DAYS, applyAnswer, daysBetween, studyDay } from '../domain/leitner'
 import type { CardState } from '../domain/leitner'
-import type { Attempt, AttemptResult, SessionState } from '../domain/records'
+import type { Attempt, AttemptResult, SessionState, StudySettings } from '../domain/records'
 import { aggregateSide, scoreQuestion } from '../domain/scoring'
 import type { JournalResponse, NumericInput as NumericInputValue, QuestionResponse, ScoreResult } from '../domain/scoring'
-import { shuffle } from '../domain/session'
+import { lapNumber, matchSetup, pickNext, playable, shuffle } from '../domain/session'
 import type { Question } from '../domain/types'
 import { repo } from '../storage'
 
@@ -30,18 +30,23 @@ export function PlayScreen() {
   const navigate = useNavigate()
   // undefined＝読み込み中、null＝解いている途中の出題がない
   const [session, setSession] = useState<SessionState | null | undefined>(undefined)
+  const [settings, setSettings] = useState<StudySettings | null>(null)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
+  // 「終わる」を押して、今回の成績を見ているところか
+  const [ending, setEnding] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    repo
-      .getSession()
-      .then(setSession)
+    Promise.all([repo.getSession(), repo.getSettings()])
+      .then(([loadedSession, loadedSettings]) => {
+        setSettings(loadedSettings)
+        setSession(loadedSession)
+      })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
   }, [])
 
   if (error) return <Notice>記録の保存領域が使えません（{error}）。ブラウザの設定を確認してください。</Notice>
-  if (session === undefined) return <Notice>読み込み中…</Notice>
+  if (session === undefined || settings === null) return <Notice>読み込み中…</Notice>
   if (session === null) {
     return (
       <Notice>
@@ -53,11 +58,29 @@ export function PlayScreen() {
     )
   }
 
+  const show = (next: SessionState) => {
+    setOutcome(null)
+    setSession(next)
+    window.scrollTo(0, 0)
+  }
+
+  // 解説を見ているあいだは、その問題を解き終えたあとの状態で数える
+  const current = outcome ? outcome.next : session
+  const endless = session.setup !== undefined
   const total = session.questionIds.length
-  if (session.index >= total) {
+  if (ending || session.index >= total) {
     return (
       <Summary
-        session={session}
+        session={current}
+        endless={endless}
+        onContinue={
+          current.index < current.questionIds.length
+            ? () => {
+                setEnding(false)
+                if (outcome) show(outcome.next)
+              }
+            : null
+        }
         onClose={() => {
           void repo.clearSession().then(() => navigate('/'))
         }}
@@ -67,17 +90,26 @@ export function PlayScreen() {
 
   const question = questionById.get(session.questionIds[session.index] ?? '')
 
-  const show = (next: SessionState) => {
-    setOutcome(null)
-    setSession(next)
-    window.scrollTo(0, 0)
+  /**
+   * いまの問題を解き終えたあとの出題の状態を作る。
+   * 問数を決めない出題では、ここで次の1問を選んで末尾に足す（解いた直後の復習箱の状態で選ぶ）。
+   */
+  const advance = async (result: AttemptResult, now: Date): Promise<SessionState> => {
+    let questionIds = session.questionIds
+    if (session.setup) {
+      const cards = new Map((await repo.getCards()).map((c) => [c.questionId, c]))
+      const pool = playable(allQuestions, settings.includeDraft)
+      const nextQuestion = pickNext(pool, cards, session.setup, studyDay(now), questionIds)
+      if (nextQuestion) questionIds = [...questionIds, nextQuestion.id]
+    }
+    const next: SessionState = { ...session, questionIds, index: session.index + 1, results: [...session.results, result] }
+    await repo.saveSession(next)
+    return next
   }
 
   /** 出題できなくなった問題を飛ばす */
   const skip = async () => {
-    const next: SessionState = { ...session, index: session.index + 1, results: [...session.results, 'unknown'] }
-    await repo.saveSession(next)
-    show(next)
+    show(await advance('unknown', new Date()))
   }
 
   if (!question) {
@@ -110,8 +142,7 @@ export function PlayScreen() {
       }
       await repo.recordAnswer(attempt, card)
       // 解答した時点で「次の問題から」に進めて保存する（解説を読んでいる途中で中断しても、同じ問題が二重に記録されない）
-      const next: SessionState = { ...session, index: session.index + 1, results: [...session.results, result] }
-      await repo.saveSession(next)
+      const next = await advance(result, now)
       setOutcome({ result, response, score, card, next })
       window.scrollTo(0, 0)
     } catch (e) {
@@ -121,17 +152,31 @@ export function PlayScreen() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between text-sm text-slate-500">
-        <span>
-          {session.mode === 'review' ? '今日の復習' : '出題'}　{session.index + 1} / {total}
-        </span>
-        <Link to="/" className="px-2 py-1 text-brand-700">
-          中断する
-        </Link>
-      </div>
-      <div className="h-1.5 overflow-hidden rounded bg-slate-200">
-        <div className="h-full bg-brand-600" style={{ width: `${((session.index + (outcome ? 1 : 0)) / total) * 100}%` }} />
-      </div>
+      {session.setup ? (
+        <EndlessHeader
+          session={session}
+          current={current}
+          matched={matchSetup(playable(allQuestions, settings.includeDraft), session.setup).length}
+          onEnd={() => {
+            setEnding(true)
+            window.scrollTo(0, 0)
+          }}
+        />
+      ) : (
+        <>
+          <div className="flex items-center justify-between text-sm text-slate-500">
+            <span>
+              {session.mode === 'review' ? '今日の復習' : '出題'}　{session.index + 1} / {total}
+            </span>
+            <Link to="/" className="px-2 py-1 text-brand-700">
+              中断する
+            </Link>
+          </div>
+          <div className="h-1.5 overflow-hidden rounded bg-slate-200">
+            <div className="h-full bg-brand-600" style={{ width: `${((session.index + (outcome ? 1 : 0)) / total) * 100}%` }} />
+          </div>
+        </>
+      )}
 
       <QuestionCard question={question} />
 
@@ -139,12 +184,49 @@ export function PlayScreen() {
         <ResultPanel
           question={question}
           outcome={outcome}
-          isLast={session.index + 1 >= total}
+          isLast={outcome.next.index >= outcome.next.questionIds.length}
           onNext={() => show(outcome.next)}
         />
       ) : (
         <AnswerForm key={`${question.id}-${session.index}`} question={question} onSubmit={(r) => void submit(r)} />
       )}
+    </div>
+  )
+}
+
+/** 問数を決めない出題の見出し：何問目か、ここまでの正解数と正答率、「終わる」 */
+function EndlessHeader({
+  session,
+  current,
+  matched,
+  onEnd,
+}: {
+  /** いま表示している問題の位置を持つ状態 */
+  session: SessionState
+  /** 成績を数える状態（解説を見ているあいだは、その問題も含む） */
+  current: SessionState
+  matched: number
+  onEnd: () => void
+}) {
+  const answered = current.results.length
+  const correct = current.results.filter((r) => r === 'correct').length
+  const lap = lapNumber(session.questionIds, session.index)
+  return (
+    <div className="flex items-center justify-between gap-2 text-sm text-slate-500">
+      <div>
+        <p>
+          <b className="text-base text-slate-800">{session.index + 1}</b> 問目
+          <span className="ml-2 text-xs">
+            （範囲 {matched} 問{lap > 1 && `・${lap}周目`}）
+          </span>
+        </p>
+        <p className="text-xs tabular-nums">
+          正解 {correct} / {answered} 問{answered > 0 && `　正答率 ${Math.round((correct / answered) * 100)}％`}
+        </p>
+      </div>
+      <button type="button" onClick={onEnd} className="h-10 shrink-0 rounded-lg border border-slate-300 bg-white px-4 text-brand-700">
+        終わる
+      </button>
     </div>
   )
 }
@@ -319,22 +401,37 @@ const RESULT_MARKS: Record<AttemptResult, { mark: string; style: string }> = {
   unknown: { mark: '？', style: 'text-slate-500' },
 }
 
-function Summary({ session, onClose }: { session: SessionState; onClose: () => void }) {
+function Summary({
+  session,
+  endless,
+  onContinue,
+  onClose,
+}: {
+  session: SessionState
+  /** 問数を決めない出題か */
+  endless: boolean
+  /** まだ続きがあるとき、出題に戻る */
+  onContinue: (() => void) | null
+  onClose: () => void
+}) {
   const correct = session.results.filter((r) => r === 'correct').length
   const answered = session.results.length
   return (
     <div className="space-y-4">
       <section className="rounded-xl bg-white p-4 text-center shadow-sm">
-        <h2 className="text-sm text-slate-500">おつかれさまでした</h2>
+        <h2 className="text-sm text-slate-500">{endless ? '今回の成績' : 'おつかれさまでした'}</h2>
         <p className="mt-2 text-3xl font-bold">
           {correct}
           <span className="mx-1 text-base font-normal">/</span>
           {answered}
           <span className="ml-1 text-base font-normal">問 正解</span>
         </p>
-        <p className="mt-2 text-sm text-slate-500">間違えた問題と「わからない」の問題は、明日の復習に出ます。</p>
+        {answered > 0 && <p className="mt-1 text-sm text-slate-600">正答率 {Math.round((correct / answered) * 100)}％（合格ラインは70％）</p>}
+        <p className="mt-2 text-sm text-slate-500">
+          {answered > 0 ? '間違えた問題と「わからない」の問題は、明日の復習に出ます。' : 'まだ1問も解いていません。'}
+        </p>
       </section>
-      <section className="rounded-xl bg-white p-4 shadow-sm">
+      <section className={`rounded-xl bg-white p-4 shadow-sm ${answered === 0 ? 'hidden' : ''}`}>
         <ul className="divide-y divide-slate-100 text-sm">
           {session.results.map((result, i) => {
             const q = questionById.get(session.questionIds[i] ?? '')
@@ -349,8 +446,13 @@ function Summary({ session, onClose }: { session: SessionState; onClose: () => v
         </ul>
       </section>
       <ActionBar>
+        {onContinue && (
+          <button type="button" onClick={onContinue} className="h-12 flex-1 rounded-lg border border-slate-300 bg-white text-sm text-slate-700">
+            続きを解く
+          </button>
+        )}
         <button type="button" onClick={onClose} className="h-12 flex-1 rounded-lg bg-brand-700 font-bold text-white">
-          ホームへ
+          {onContinue ? '終えてホームへ' : 'ホームへ'}
         </button>
       </ActionBar>
     </div>
