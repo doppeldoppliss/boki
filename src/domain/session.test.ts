@@ -276,7 +276,8 @@ describe('initialSetup（出題設定の初期値）', () => {
 
 describe('startEndless（問数を決めない出題を始める）', () => {
   const pool = [makeQuestion('A', { topic: 'fixed-assets' }), makeQuestion('B', { topic: 'lease' }), makeQuestion('C', { topic: 'lease' })]
-  const now = new Date('2026-12-10T09:00:00+09:00')
+  // 端末の時刻で 2026-12-10 の朝9時（どの時刻帯で動かしても、学習日は today と同じ 2026-12-10 になる）
+  const now = new Date(2026, 11, 10, 9, 0)
 
   it('最初の1問だけを選び、出題設定を持たせる', () => {
     const options = { topics: ['lease'], excludeRevised: false }
