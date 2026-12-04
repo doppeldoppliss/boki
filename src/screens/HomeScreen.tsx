@@ -2,7 +2,7 @@ import { Link, useNavigate } from 'react-router'
 import { FIELD_NAMES, allQuestions, questionById, topics } from '../data'
 import { daysBetween, studyDay } from '../domain/leitner'
 import type { SessionState } from '../domain/records'
-import { pickForReview, playable } from '../domain/session'
+import { initialSetup, matchSetup, pickForReview, playable, startEndless } from '../domain/session'
 import { accuracyByField, rate, summarizeBoxes } from '../domain/stats'
 import { useStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
@@ -31,10 +31,21 @@ export function HomeScreen() {
   const pool = playable(allQuestions, data.settings.includeDraft)
   const boxes = summarizeBoxes(pool, data.cards, today)
   const byField = accuracyByField(data.attempts, questionById)
-  const session = data.session && data.session.index < data.session.questionIds.length ? data.session : null
+  // 「すぐ始める」の範囲：前回「範囲を選ぶ」で選んだ範囲。初めてならすべての論点
+  const setup = initialSetup(pool, data.settings.lastSetup)
+  const matched = matchSetup(pool, setup).length
+  const allTopics = setup.topics.length === new Set(pool.map((q) => q.topic)).size
   const daysLeft = daysBetween(today, EXAM_DAY)
   const draft = allQuestions.filter((q) => q.status === 'draft').length
   const verified = allQuestions.filter((q) => q.status === 'verified').length
+
+  /** 範囲を選び直さずに、問数を決めない出題をすぐ始める */
+  const startNow = async () => {
+    const next = startEndless(pool, data.cards, setup, new Date())
+    if (!next) return
+    await repo.saveSession(next)
+    navigate('/play')
+  }
 
   const startReview = async () => {
     const picked = pickForReview(pool, data.cards, today)
@@ -59,28 +70,31 @@ export function HomeScreen() {
           <span className="ml-1 text-base font-normal">問</span>
         </p>
         <div className="mt-4 space-y-2">
-          {session && (
-            <Link to="/play" className="block rounded-lg bg-brand-700 py-3 text-center font-bold text-white">
-              {session.setup ? `続きから（${session.index + 1}問目）` : `続きから（${session.index + 1} / ${session.questionIds.length} 問目）`}
-            </Link>
-          )}
-          <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => void startNow()}
+            disabled={matched === 0}
+            className="block w-full rounded-lg bg-brand-700 py-4 text-center text-lg font-bold text-white disabled:bg-slate-200 disabled:text-slate-400"
+          >
+            すぐ始める
+          </button>
+          <p className="text-sm text-slate-500">
+            範囲：{allTopics ? 'すべての論点' : `前回選んだ${setup.topics.length}論点`}（{matched}問{setup.excludeRevised && '・2027年改定の問題を除く'}）。{'復習の期日が来た問題から先に出ます。'}
+          </p>
+          <div className="grid grid-cols-2 gap-2 pt-1">
             <button
               type="button"
               onClick={() => void startReview()}
               disabled={boxes.due === 0}
-              className={`rounded-lg py-3 text-center font-bold ${
-                session ? 'border border-brand-700 text-brand-700' : 'bg-brand-700 text-white'
-              } disabled:border-0 disabled:bg-slate-200 disabled:text-slate-400`}
+              className="rounded-lg border border-brand-700 py-3 text-center font-bold text-brand-700 disabled:border-0 disabled:bg-slate-200 disabled:text-slate-400"
             >
-              今日の復習
+              今日の復習だけ
             </button>
             <Link to="/setup" className="rounded-lg border border-brand-700 py-3 text-center font-bold text-brand-700">
-              問題を選ぶ
+              範囲を選ぶ
             </Link>
           </div>
         </div>
-        {boxes.due === 0 && <p className="mt-3 text-sm text-slate-500">今日の復習はありません。「問題を選ぶ」から新しい問題を解きましょう。</p>}
       </section>
 
       <section className="rounded-xl bg-white p-4 shadow-sm">

@@ -1,7 +1,7 @@
 // 出題する問題を選ぶ純粋ロジック。乱数は外から渡す（テストで結果を固定できるように）。
-import { isDue } from './leitner'
+import { isDue, studyDay } from './leitner'
 import type { CardState } from './leitner'
-import type { SetupOptions } from './records'
+import type { SessionState, SetupOptions } from './records'
 import type { Question } from './types'
 
 /** 1回の「今日の復習」で出す上限 */
@@ -80,7 +80,38 @@ export function matchSetup(pool: readonly Question[], options: SetupOptions): Qu
 }
 
 /**
- * 「問題を選ぶ」（問数を決めない出題）：設定に合う問題から、次に出す1問を選ぶ。
+ * 出題設定の初期値。前回の設定を引き継ぐ（出題できる問題がなくなった論点は外す）。
+ * 前回の設定がないとき・前回の設定に合う問題が1問もないときは、問題のある論点をすべて選ぶ。
+ * ホームの「すぐ始める」はこの設定でそのまま出題し、「範囲を選ぶ」画面はこの設定から選び直す。
+ */
+export function initialSetup(pool: readonly Question[], last?: SetupOptions): SetupOptions {
+  const available = [...new Set(pool.map((q) => q.topic))]
+  if (last) {
+    const has = new Set(available)
+    const options: SetupOptions = { topics: last.topics.filter((t) => has.has(t)), excludeRevised: last.excludeRevised }
+    if (matchSetup(pool, options).length > 0) return options
+  }
+  return { topics: available, excludeRevised: last?.excludeRevised ?? false }
+}
+
+/**
+ * 問数を決めない出題を新しく始める。最初の1問だけ選び、あとは1問解くたびに pickNext で選び足す。
+ * 設定に合う問題が1問もなければ null。
+ */
+export function startEndless(
+  pool: readonly Question[],
+  cards: ReadonlyMap<string, CardState>,
+  options: SetupOptions,
+  now: Date,
+  random: () => number = Math.random,
+): SessionState | null {
+  const first = pickNext(pool, cards, options, studyDay(now), [], random)
+  if (!first) return null
+  return { mode: 'custom', questionIds: [first.id], index: 0, results: [], startedAt: now.toISOString(), setup: options }
+}
+
+/**
+ * 「範囲を選ぶ」「すぐ始める」（問数を決めない出題）：設定に合う問題から、次に出す1問を選ぶ。
  * - この出題の中で出した回数が少ない問題を先に出す（全問を一巡してから2周目に入る）
  * - 回数が同じなら、次の優先順で選ぶ：
  *   1) 復習の期日が来た問題  2) まだ解いていない問題  3) 期日前の問題（箱が小さい順）  4) 習得した問題

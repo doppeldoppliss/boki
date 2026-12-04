@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { CardState } from './leitner'
 import {
   dueQuestions,
+  initialSetup,
   keepGroupsTogether,
   lapNumber,
   matchSetup,
@@ -10,6 +11,7 @@ import {
   playable,
   REVIEW_LIMIT,
   shuffle,
+  startEndless,
 } from './session'
 import { makeCard, makeQuestion, seededRandom } from './testing'
 
@@ -252,5 +254,45 @@ describe('lapNumber', () => {
     expect(ids.map((_, i) => lapNumber(ids, i))).toEqual([1, 1, 1, 2, 2, 3])
     expect(lapNumber(ids, 10)).toBe(1)
     expect(lapNumber([], 0)).toBe(1)
+  })
+})
+
+describe('initialSetup（出題設定の初期値）', () => {
+  const pool = [makeQuestion('A', { topic: 'fixed-assets' }), makeQuestion('B', { topic: 'lease', revision2027: 'changed2027' }), makeQuestion('C', { topic: 'lease' })]
+
+  it('前回の設定がなければ、問題のある論点をすべて選ぶ', () => {
+    expect(initialSetup(pool)).toEqual({ topics: ['fixed-assets', 'lease'], excludeRevised: false })
+  })
+
+  it('前回の設定を引き継ぎ、出題できる問題がなくなった論点は外す', () => {
+    expect(initialSetup(pool, { topics: ['lease', 'gone'], excludeRevised: true })).toEqual({ topics: ['lease'], excludeRevised: true })
+  })
+
+  it('前回の設定に合う問題が1問もなければ、すべての論点に戻す', () => {
+    expect(initialSetup(pool, { topics: ['gone'], excludeRevised: false })).toEqual({ topics: ['fixed-assets', 'lease'], excludeRevised: false })
+    expect(initialSetup([], { topics: ['lease'], excludeRevised: false })).toEqual({ topics: [], excludeRevised: false })
+  })
+})
+
+describe('startEndless（問数を決めない出題を始める）', () => {
+  const pool = [makeQuestion('A', { topic: 'fixed-assets' }), makeQuestion('B', { topic: 'lease' }), makeQuestion('C', { topic: 'lease' })]
+  const now = new Date('2026-12-10T09:00:00+09:00')
+
+  it('最初の1問だけを選び、出題設定を持たせる', () => {
+    const options = { topics: ['lease'], excludeRevised: false }
+    const session = startEndless(pool, new Map(), options, now, seededRandom(1))
+    expect(session).toMatchObject({ mode: 'custom', index: 0, results: [], setup: options, startedAt: now.toISOString() })
+    expect(session?.questionIds).toHaveLength(1)
+    expect(['B', 'C']).toContain(session?.questionIds[0])
+  })
+
+  it('復習の期日が来た問題から始める', () => {
+    const cards = cardsOf(makeCard('C', { box: 1, dueDay: today }))
+    const session = startEndless(pool, cards, { topics: ['fixed-assets', 'lease'], excludeRevised: false }, now, seededRandom(1))
+    expect(session?.questionIds).toEqual(['C'])
+  })
+
+  it('設定に合う問題がなければ null', () => {
+    expect(startEndless(pool, new Map(), { topics: [], excludeRevised: false }, now)).toBeNull()
   })
 })

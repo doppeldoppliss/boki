@@ -51,8 +51,8 @@ export function PlayScreen() {
     return (
       <Notice>
         解いている途中の問題はありません。
-        <Link to="/setup" className="mt-3 block rounded-lg bg-brand-700 py-3 text-center font-bold text-white">
-          問題を選ぶ
+        <Link to="/" className="mt-3 block rounded-lg bg-brand-700 py-3 text-center font-bold text-white">
+          ホームへ
         </Link>
       </Notice>
     )

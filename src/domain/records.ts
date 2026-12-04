@@ -28,7 +28,7 @@ export interface Flag {
   flaggedAt: string
 }
 
-/** 出題設定（「問題を選ぶ」画面） */
+/** 出題設定（「範囲を選ぶ」画面） */
 export interface SetupOptions {
   /** 選んだ論点の id */
   topics: string[]
@@ -36,7 +36,7 @@ export interface SetupOptions {
   excludeRevised: boolean
 }
 
-/** 解いている途中の出題（「続きから」用） */
+/** 解いている途中の出題（解いている画面を読み込み直しても続きから出せるように保存する。ホームに「続きから」は出さない） */
 export interface SessionState {
   mode: 'review' | 'custom'
   /** 出題した問題を順に並べたもの。問数を決めない出題では、次の1問を決めるたびに末尾へ足す */
@@ -46,7 +46,7 @@ export interface SessionState {
   results: AttemptResult[]
   startedAt: string
   /**
-   * 問数を決めない出題（「問題を選ぶ」）の出題設定。これがあると、1問解くたびに次の問題を選び足す。
+   * 問数を決めない出題（「すぐ始める」「範囲を選ぶ」）の出題設定。これがあると、1問解くたびに次の問題を選び足す。
    * ないとき（今日の復習）は、questionIds を解き終えたら終わり。
    */
   setup?: SetupOptions

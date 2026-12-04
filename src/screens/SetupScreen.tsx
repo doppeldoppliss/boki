@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { FIELD_NAMES, allQuestions, topics } from '../data'
-import { studyDay } from '../domain/leitner'
-import type { SessionState, SetupOptions } from '../domain/records'
-import { matchSetup, pickNext, playable } from '../domain/session'
+import type { SetupOptions } from '../domain/records'
+import { initialSetup, matchSetup, playable, startEndless } from '../domain/session'
 import type { Field } from '../domain/types'
 import { useStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
@@ -18,14 +17,7 @@ export function SetupScreen() {
   // 前回の設定を引き継ぐ。初めてなら、問題のある論点をすべて選んだ状態にする
   useEffect(() => {
     if (!data || options) return
-    const pool = playable(allQuestions, data.settings.includeDraft)
-    const available = new Set(pool.map((q) => q.topic))
-    const last = data.settings.lastSetup
-    setOptions(
-      last
-        ? { topics: last.topics.filter((t) => available.has(t)), excludeRevised: last.excludeRevised }
-        : { topics: [...available], excludeRevised: false },
-    )
+    setOptions(initialSetup(playable(allQuestions, data.settings.includeDraft), data.settings.lastSetup))
   }, [data, options])
 
   if (error) return <div className="rounded-xl bg-white p-4 text-slate-600 shadow-sm">記録の保存領域が使えません（{error}）。</div>
@@ -57,17 +49,8 @@ export function SetupScreen() {
   }
 
   const start = async () => {
-    // 問数は決めない。最初の1問だけ選び、あとは1問解くたびに次の問題を選び足す
-    const first = pickNext(pool, data.cards, options, studyDay(new Date()), [])
-    if (!first) return
-    const session: SessionState = {
-      mode: 'custom',
-      questionIds: [first.id],
-      index: 0,
-      results: [],
-      startedAt: new Date().toISOString(),
-      setup: options,
-    }
+    const session = startEndless(pool, data.cards, options, new Date())
+    if (!session) return
     await repo.saveSettings({ ...data.settings, lastSetup: options })
     await repo.saveSession(session)
     navigate('/play')
