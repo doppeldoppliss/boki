@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import type { CardState } from './leitner'
-import { dueQuestions, lapNumber, matchSetup, pickForReview, pickNext, playable, REVIEW_LIMIT, shuffle } from './session'
+import {
+  dueQuestions,
+  keepGroupsTogether,
+  lapNumber,
+  matchSetup,
+  pickForReview,
+  pickNext,
+  playable,
+  REVIEW_LIMIT,
+  shuffle,
+} from './session'
 import { makeCard, makeQuestion, seededRandom } from './testing'
 
 const today = '2026-12-10'
@@ -148,6 +158,91 @@ describe('matchSetup / pickNext', () => {
   it('同じ優先度の中では順番が混ざる', () => {
     const orders = new Set([1, 2, 3, 4, 5, 6, 7, 8].map((seed) => run(new Map(), fixed, 4, seed).join('')))
     expect(orders.size).toBeGreaterThan(1)
+  })
+})
+
+describe('同じ資料（groupId）の問いを続けて出す', () => {
+  const g = (id: string, groupId: string) => makeQuestion(id, { groupId, context: '資料' })
+  const pool = [
+    makeQuestion('A'),
+    g('G1', 'G-X'),
+    g('G2', 'G-X'),
+    g('G3', 'G-X'),
+    makeQuestion('B'),
+    g('H1', 'G-Y'),
+    g('H2', 'G-Y'),
+    makeQuestion('C'),
+  ]
+  const all = { topics: ['fixed-assets'], excludeRevised: false }
+  const run = (cards: ReadonlyMap<string, CardState>, questions: typeof pool, n: number, seed: number): string[] => {
+    const random = seededRandom(seed)
+    const asked: string[] = []
+    for (let i = 0; i < n; i++) {
+      const next = pickNext(questions, cards, all, today, asked, random)
+      if (!next) break
+      asked.push(next.id)
+    }
+    return asked
+  }
+  /** 並びの中で、グループの問いが問題データの順に連続しているか */
+  const expectTogether = (asked: string[], ids: string[]) => {
+    const start = asked.indexOf(ids[0] as string)
+    expect(start).toBeGreaterThanOrEqual(0)
+    expect(asked.slice(start, start + ids.length)).toEqual(ids)
+  }
+
+  it('資料の問いは、問題データの順に、ほかの問題をはさまずに出す', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const lap = run(new Map(), pool, pool.length, seed)
+      expect([...lap].sort()).toEqual(pool.map((q) => q.id).sort())
+      expectTogether(lap, ['G1', 'G2', 'G3'])
+      expectTogether(lap, ['H1', 'H2'])
+    }
+  })
+
+  it('資料の途中の問いだけ期日が来ていても、資料の最初の問いから出す', () => {
+    const cards = cardsOf(
+      ...pool.map((q) => makeCard(q.id, { box: 3, dueDay: q.id === 'G3' ? '2026-12-01' : '2026-12-20' })),
+    )
+    for (const seed of [1, 2, 3]) {
+      expect(run(cards, pool, 3, seed)).toEqual(['G1', 'G2', 'G3'])
+    }
+  })
+
+  it('2周目以降も、資料ごとにまとめて出す', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const asked = run(new Map(), pool, pool.length * 3, seed)
+      for (const lap of [0, 1, 2]) {
+        const part = asked.slice(lap * pool.length, (lap + 1) * pool.length)
+        expect([...part].sort()).toEqual(pool.map((q) => q.id).sort())
+        expectTogether(part, ['G1', 'G2', 'G3'])
+        expectTogether(part, ['H1', 'H2'])
+      }
+      for (let i = 1; i < asked.length; i++) expect(asked[i]).not.toBe(asked[i - 1])
+    }
+  })
+
+  it('範囲が1つの資料の問いだけでも、順番に出し続ける', () => {
+    const only = [g('G1', 'G-X'), g('G2', 'G-X'), g('G3', 'G-X')]
+    for (const seed of [1, 2, 3]) {
+      expect(run(new Map(), only, 9, seed)).toEqual(['G1', 'G2', 'G3', 'G1', 'G2', 'G3', 'G1', 'G2', 'G3'])
+    }
+  })
+
+  it('keepGroupsTogether：資料の問いを、最初に出てきた位置にまとめて並べる', () => {
+    const byId = new Map(pool.map((q) => [q.id, q]))
+    const list = ['C', 'G3', 'A', 'H2', 'G1', 'B', 'H1'].map((id) => byId.get(id)!)
+    expect(keepGroupsTogether(list, pool).map((q) => q.id)).toEqual(['C', 'G1', 'G3', 'A', 'H1', 'H2', 'B'])
+  })
+
+  it('今日の復習でも、同じ資料の問いは続けて出す', () => {
+    const cards = cardsOf(...pool.map((q) => makeCard(q.id, { dueDay: '2026-12-01' })))
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const picked = pickForReview(pool, cards, today, seededRandom(seed)).map((q) => q.id)
+      expect(picked.length).toBe(pool.length)
+      expectTogether(picked, ['G1', 'G2', 'G3'])
+      expectTogether(picked, ['H1', 'H2'])
+    }
   })
 })
 

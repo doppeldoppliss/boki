@@ -46,7 +46,29 @@ export function pickForReview(
   const due = dueQuestions(pool, cards, today).sort((a, b) =>
     (cards.get(a.id)?.dueDay ?? '').localeCompare(cards.get(b.id)?.dueDay ?? ''),
   )
-  return shuffle(due.slice(0, REVIEW_LIMIT), random)
+  return keepGroupsTogether(shuffle(due.slice(0, REVIEW_LIMIT), random), pool)
+}
+
+/**
+ * 同じ資料（groupId）の問いが続けて出るように並べ直す。
+ * グループの位置は、その中で最初に出てきた問いの位置。グループの中は order（問題データ）の順。
+ */
+export function keepGroupsTogether(list: readonly Question[], order: readonly Question[]): Question[] {
+  const position = new Map(order.map((q, i) => [q.id, i]))
+  const done = new Set<string>()
+  const result: Question[] = []
+  for (const q of list) {
+    if (q.groupId === undefined) {
+      result.push(q)
+      continue
+    }
+    if (done.has(q.groupId)) continue
+    done.add(q.groupId)
+    const members = list.filter((m) => m.groupId === q.groupId)
+    members.sort((a, b) => (position.get(a.id) ?? 0) - (position.get(b.id) ?? 0))
+    result.push(...members)
+  }
+  return result
 }
 
 /** 出題設定に合う問題 */
@@ -65,6 +87,7 @@ export function matchSetup(pool: readonly Question[], options: SetupOptions): Qu
  *   （2周目以降は、この出題で間違えた問題＝箱1 が先に来る）
  * - 優先度も同じなら、乱数で選ぶ
  * - 直前に出した問題は、ほかに問題があるかぎり続けて出さない
+ * - 同じ資料（groupId）の問いは、問題データの順に続けて出す。資料の問いをすべて出し終えるまで、ほかの問題をはさまない
  * 設定に合う問題が1問もなければ null。
  */
 export function pickNext(
@@ -82,6 +105,17 @@ export function pickNext(
 
   const times = new Map<string, number>()
   for (const id of asked) times.set(id, (times.get(id) ?? 0) + 1)
+  const timesOf = (q: Question): number => times.get(q.id) ?? 0
+
+  // 直前の問題と同じ資料の問いが残っていれば、その続きを出す
+  const lastQuestion = matched.find((q) => q.id === last)
+  if (lastQuestion?.groupId !== undefined) {
+    const rest = matched.find(
+      (q) => q.groupId === lastQuestion.groupId && q.id !== last && timesOf(q) < timesOf(lastQuestion),
+    )
+    if (rest) return rest
+  }
+
   const rank = (q: Question): number => {
     const card = cards.get(q.id)
     if (!card) return 10
@@ -91,9 +125,17 @@ export function pickNext(
   }
 
   const [first] = shuffle(candidates, random)
-    .map((q) => ({ q, times: times.get(q.id) ?? 0, rank: rank(q) }))
+    .map((q) => ({ q, times: timesOf(q), rank: rank(q) }))
     .sort((a, b) => a.times - b.times || a.rank - b.rank)
-  return first?.q ?? null
+  const picked = first?.q ?? null
+
+  // 資料つきの問いが選ばれたら、その資料の最初の問い（まだ出した回数が少ないもの）から始める
+  if (picked?.groupId !== undefined) {
+    const group = matched.filter((q) => q.groupId === picked.groupId)
+    const fewest = Math.min(...group.map(timesOf))
+    return group.find((q) => timesOf(q) === fewest && q.id !== last) ?? picked
+  }
+  return picked
 }
 
 /** いま何周目か（その位置の問題が、この出題の中で何回目の出題か） */
