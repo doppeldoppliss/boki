@@ -113,5 +113,74 @@
     "explanation": "本店の費用を、支店が代わりに支払った取引です。費用を負担するのは本店なので、本店の帳簿で広告宣伝費の借方に400円を記入します。本店は自分の現金を使っておらず、支店に立て替えてもらったので、現金は使えません。支店に対する貸し借りを表す支店勘定の貸方に400円を記入します。",
     "note": "支店側は「（借）本店 400／（貸）現金 400」と記帳する。",
     "meta": { "createdAt": "2026-12-04", "updatedAt": "2026-12-04", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-04" }
+  },
+  {
+    "id": "C-BRANCH-006",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "branch",
+    "examSection": [1],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 2,
+    "question": "支店は、本店の得意先に対する売掛金600円を、本店に代わって現金で回収した。支店側の仕訳を答えなさい。",
+    "choices": ["現金", "本店", "支店", "売掛金", "売上", "買掛金", "損益", "未収入金"],
+    "answer": {
+      "debit": [
+        { "account": "現金", "amount": 600 }
+      ],
+      "credit": [
+        { "account": "本店", "amount": 600 }
+      ]
+    },
+    "explanation": "支店は現金を受け取ったので、現金の借方に600円を記入します。回収した売掛金は本店の帳簿にあるもので、支店の帳簿にはありません。支店の帳簿にない勘定が相手になるときは、本店に対する貸し借りを表す本店勘定を使います。本店のお金を預かった形になるので、本店の貸方に600円を記入します。貸方を売掛金にするのが、よくあるまちがいです。",
+    "note": "本店側は「（借）支店 600／（貸）売掛金 600」と記帳する。",
+    "meta": { "createdAt": "2026-12-04", "updatedAt": "2026-12-04", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-04" }
+  },
+  {
+    "id": "C-BRANCH-007",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "branch",
+    "examSection": [1],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 2,
+    "question": "決算にあたり、支店の当期純損失300円が本店に報告された。本店側の仕訳を答えなさい。",
+    "choices": ["損益", "支店", "本店", "繰越利益剰余金", "雑損", "現金", "資本金", "売上"],
+    "answer": {
+      "debit": [
+        { "account": "損益", "amount": 300 }
+      ],
+      "credit": [
+        { "account": "支店", "amount": 300 }
+      ]
+    },
+    "explanation": "支店の損益は、決算で本店の損益勘定にまとめて、会社全体の損益を計算します。支店の純損失は会社全体の利益を減らすので、損益の借方に300円を記入します。支店に投資している額がその分だけ減ったと考えて、支店の貸方に300円を記入します。純利益のときは左右が逆で、支店の借方と損益の貸方に記入します。",
+    "note": "本店側：支店の純利益 →（借）支店／（貸）損益。支店の純損失 →（借）損益／（貸）支店。",
+    "meta": { "createdAt": "2026-12-04", "updatedAt": "2026-12-04", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-04" }
+  },
+  {
+    "id": "C-BRANCH-008",
+    "type": "journal",
+    "field": "commercial",
+    "topic": "branch",
+    "examSection": [1],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 2,
+    "question": "決算にあたり、支店は、損益勘定で計算された当期純利益700円を本店勘定に振り替えた。支店側の仕訳を答えなさい。",
+    "choices": ["損益", "本店", "支店", "繰越利益剰余金", "資本金", "売上", "現金", "雑益"],
+    "answer": {
+      "debit": [
+        { "account": "損益", "amount": 700 }
+      ],
+      "credit": [
+        { "account": "本店", "amount": 700 }
+      ]
+    },
+    "explanation": "支店には資本金や繰越利益剰余金の勘定がないので、支店のもうけは本店勘定に振り替えます。純利益のとき、損益勘定は貸方に700円の残高があります。これを消すために損益の借方に700円を記入し、本店の貸方に700円を記入します。貸方を繰越利益剰余金にするのがよくあるまちがいで、繰越利益剰余金に振り替えるのは本店が会社全体の損益をまとめたあとです。",
+    "note": "同じ取引を、本店側は「（借）支店 700／（貸）損益 700」と記帳する。",
+    "meta": { "createdAt": "2026-12-04", "updatedAt": "2026-12-04", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-04" }
   }
 ]
