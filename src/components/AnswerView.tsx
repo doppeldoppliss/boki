@@ -1,6 +1,6 @@
 import { formatAmount } from '../domain/amount'
 import { aggregateSide } from '../domain/scoring'
-import type { JournalLineInput, NumericInput, QuestionResponse } from '../domain/scoring'
+import type { JournalLineInput } from '../domain/scoring'
 import type { Question, Revision2027 } from '../domain/types'
 
 /** 2027年改定ラベルのバッジ */
@@ -51,26 +51,19 @@ export function JournalTable({ debit, credit }: { debit: readonly JournalLineInp
   )
 }
 
-function NumericList({ question, given, parts }: { question: Extract<Question, { type: 'numeric' }>; given?: NumericInput[]; parts?: boolean[] }) {
+function NumericList({ question }: { question: Extract<Question, { type: 'numeric' }> }) {
   return (
     <ul className="space-y-1 text-sm">
-      {question.answer.values.map((v, i) => {
-        const g = given?.[i]
-        const shown = given ? g?.value ?? null : v.value
-        const direction = given ? g?.direction ?? null : v.direction ?? null
-        return (
-          <li key={v.label} className="flex flex-wrap items-baseline gap-x-2">
-            {given && parts && (
-              <span className={parts[i] ? 'font-bold text-emerald-700' : 'font-bold text-rose-700'}>{parts[i] ? '○' : '×'}</span>
-            )}
-            <span>{v.label}</span>
-            <span className="ml-auto tabular-nums">
-              {shown === null ? '（未入力）' : `${formatAmount(shown)}${v.unit ?? ''}`}
-              {v.direction !== undefined && `（${direction ?? '向き未選択'}）`}
-            </span>
-          </li>
-        )
-      })}
+      {question.answer.values.map((v) => (
+        <li key={v.label} className="flex flex-wrap items-baseline gap-x-2">
+          <span>{v.label}</span>
+          <span className="ml-auto tabular-nums">
+            {formatAmount(v.value)}
+            {v.unit ?? ''}
+            {v.direction !== undefined && `（${v.direction}）`}
+          </span>
+        </li>
+      ))}
     </ul>
   )
 }
@@ -80,16 +73,4 @@ export function CorrectAnswer({ question }: { question: Question }) {
   if (question.type === 'journal') return <JournalTable debit={question.answer.debit} credit={question.answer.credit} />
   if (question.type === 'numeric') return <NumericList question={question} />
   return <p className="text-sm font-bold">{question.answer.choice}</p>
-}
-
-/** 自分の答えを表示する */
-export function GivenAnswer({ question, response, parts }: { question: Question; response: QuestionResponse; parts?: boolean[] }) {
-  if (question.type === 'journal' && response.type === 'journal') {
-    return <JournalTable debit={response.debit} credit={response.credit} />
-  }
-  if (question.type === 'numeric' && response.type === 'numeric') {
-    return <NumericList question={question} given={response.values} {...(parts ? { parts } : {})} />
-  }
-  if (response.type === 'choice') return <p className="text-sm">{response.choice ?? '（未選択）'}</p>
-  return null
 }

@@ -89,6 +89,109 @@ export function scoreNumeric(correct: NumericAnswer, response: NumericResponse):
   }
 }
 
+/** 入力欄1つの正誤。null は採点の対象にならなかった欄（空欄の行など）で、色を付けない */
+export type Mark = 'ok' | 'wrong' | null
+
+/** 仕訳の入力1行の正誤（科目の欄と金額の欄） */
+export interface JournalLineMark {
+  account: Mark
+  amount: Mark
+}
+
+export interface JournalSideMark {
+  /** 入力した行と同じ順 */
+  lines: JournalLineMark[]
+  /** 正解にあるのに、どの行にも入力されていない科目の数（足りない行数） */
+  missing: number
+}
+
+export interface JournalMarks {
+  debit: JournalSideMark
+  credit: JournalSideMark
+}
+
+function markSide(correctLines: readonly JournalLineInput[], lines: readonly JournalLineInput[]): JournalSideMark {
+  const correct = aggregateSide(correctLines)
+  const given = aggregateSide(lines)
+  // 正解にあるのに入力されていない科目（→その正解の金額）。入力した行に割り当てたら消していく
+  const missing = new Map([...correct].filter(([account]) => !given.has(account)))
+  const marks: JournalLineMark[] = lines.map(() => ({ account: null, amount: null }))
+  /** 科目がまちがい（または未選択）で、足りない科目のどれに当たるかを後で決める行 */
+  const unmatched: number[] = []
+
+  lines.forEach((line, i) => {
+    const account = line.account === null || line.account === '' ? null : line.account
+    const amount = line.amount === null || line.amount === 0 ? null : line.amount
+    if (account !== null && amount !== null) {
+      if (correct.has(account)) {
+        // 同じ科目を何行かに分けて入れたときは、合計で比べる（採点と同じ）
+        marks[i] = { account: 'ok', amount: given.get(account) === correct.get(account) ? 'ok' : 'wrong' }
+      } else {
+        marks[i] = { account: 'wrong', amount: 'wrong' }
+        unmatched.push(i)
+      }
+    } else if (account !== null) {
+      // 科目だけ入れた行：正解の科目で、ほかの行にも入っていなければ「金額が抜けている」
+      if (missing.has(account)) {
+        missing.delete(account)
+        marks[i] = { account: 'ok', amount: 'wrong' }
+      }
+    } else if (amount !== null) {
+      unmatched.push(i)
+    }
+  })
+
+  // 金額が合っている行は金額を正しい扱いにする（科目だけまちがえた行で、金額まで赤くしない）
+  const rest: number[] = []
+  for (const i of unmatched) {
+    const amount = lines[i]?.amount
+    const hit = [...missing].find(([, expected]) => expected === amount)
+    if (hit) {
+      missing.delete(hit[0])
+      marks[i] = { account: 'wrong', amount: 'ok' }
+    } else {
+      rest.push(i)
+    }
+  }
+  // 残りの行は、足りない科目が残っていればその行のまちがいとして数える（足りない行数に二重に数えない）
+  for (const i of rest) {
+    const first = missing.keys().next()
+    if (first.done) continue
+    missing.delete(first.value)
+    marks[i] = { account: 'wrong', amount: 'wrong' }
+  }
+
+  return { lines: marks, missing: missing.size }
+}
+
+/**
+ * 仕訳の入力のうち、どの欄がまちがいかを調べる（画面で色を付けるため）。
+ * scoreJournal が正解のときは 'wrong' が1つもなく missing も 0、不正解のときは必ずどちらかがある。
+ */
+export function markJournal(correct: JournalAnswer, response: JournalResponse): JournalMarks {
+  return {
+    debit: markSide(correct.debit, response.debit),
+    credit: markSide(correct.credit, response.credit),
+  }
+}
+
+/** 数値の入力1つの正誤（数字の欄と、向きのボタン）。向きを問わない値の direction は null */
+export interface NumericMark {
+  value: Exclude<Mark, null>
+  direction: Mark
+}
+
+/** 数値の入力のうち、どの欄がまちがいかを調べる。数字と向きの両方が 'ok'（または null）の値が、scoreNumeric の parts で true になる */
+export function markNumeric(correct: NumericAnswer, response: NumericResponse): NumericMark[] {
+  return correct.values.map((expected, i) => {
+    const given = response.values[i]
+    return {
+      value: given?.value === expected.value ? 'ok' : 'wrong',
+      direction: expected.direction === undefined ? null : given?.direction === expected.direction ? 'ok' : 'wrong',
+    }
+  })
+}
+
 export function scoreChoice(correct: ChoiceAnswer, response: ChoiceResponse): boolean {
   return response.choice !== null && response.choice === correct.choice
 }

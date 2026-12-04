@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { CorrectAnswer, GivenAnswer, RevisionBadge } from '../components/AnswerView'
+import { CorrectAnswer, RevisionBadge } from '../components/AnswerView'
 import { ChoiceInput } from '../components/ChoiceInput'
 import { EMPTY_JOURNAL, JournalInput } from '../components/JournalInput'
 import { NumericInput } from '../components/NumericInput'
@@ -8,7 +8,7 @@ import { FIELD_NAMES, allQuestions, questionById, topicById } from '../data'
 import { BOX_INTERVAL_DAYS, applyAnswer, daysBetween, studyDay } from '../domain/leitner'
 import type { CardState } from '../domain/leitner'
 import type { Attempt, AttemptResult, SessionState, StudySettings } from '../domain/records'
-import { aggregateSide, scoreQuestion } from '../domain/scoring'
+import { aggregateSide, markJournal, markNumeric, scoreQuestion } from '../domain/scoring'
 import type { JournalResponse, NumericInput as NumericInputValue, QuestionResponse, ScoreResult } from '../domain/scoring'
 import { lapNumber, matchSetup, pickNext, playable, shuffle } from '../domain/session'
 import type { Question } from '../domain/types'
@@ -143,8 +143,8 @@ export function PlayScreen() {
       await repo.recordAnswer(attempt, card)
       // 解答した時点で「次の問題から」に進めて保存する（解説を読んでいる途中で中断しても、同じ問題が二重に記録されない）
       const next = await advance(result, now)
+      // 画面は動かさず、入力した答えをその場に残す（見える位置への調整は AnswerForm がする）
       setOutcome({ result, response, score, card, next })
-      window.scrollTo(0, 0)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
@@ -180,15 +180,16 @@ export function PlayScreen() {
 
       <QuestionCard question={question} />
 
-      {outcome ? (
+      {/* 解答したあとも入力欄をそのまま残し、採点結果の色を付ける */}
+      <AnswerForm key={`${question.id}-${session.index}`} question={question} outcome={outcome} onSubmit={(r) => void submit(r)} />
+
+      {outcome && (
         <ResultPanel
           question={question}
           outcome={outcome}
           isLast={outcome.next.index >= outcome.next.questionIds.length}
           onNext={() => show(outcome.next)}
         />
-      ) : (
-        <AnswerForm key={`${question.id}-${session.index}`} question={question} onSubmit={(r) => void submit(r)} />
       )}
     </div>
   )
@@ -259,26 +260,56 @@ function hasInput(response: QuestionResponse): boolean {
   return response.choice !== null
 }
 
-function AnswerForm({ question, onSubmit }: { question: Question; onSubmit: (response: QuestionResponse | null) => void }) {
+const BANNERS: Record<AttemptResult, { text: string; style: string }> = {
+  correct: { text: '正解', style: 'bg-emerald-600' },
+  wrong: { text: '不正解', style: 'bg-rose-600' },
+  unknown: { text: 'わからない', style: 'bg-slate-500' },
+}
+
+/**
+ * 答えの入力欄。解答したあと（outcome あり）は、入力したときの形のまま読み取り専用にして、
+ * 上に正誤の帯を出し、まちがえた欄を赤くする。
+ */
+function AnswerForm({
+  question,
+  outcome,
+  onSubmit,
+}: {
+  question: Question
+  outcome: Outcome | null
+  onSubmit: (response: QuestionResponse | null) => void
+}) {
   // 選択肢は問題を出すたびに並べ替える（位置で覚えてしまうのを防ぐ）
   const choices = useMemo(() => shuffle(question.choices), [question])
   const [journal, setJournal] = useState<JournalResponse>(EMPTY_JOURNAL)
   const [numeric, setNumeric] = useState<NumericInputValue[]>([])
   const [choice, setChoice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const card = useRef<HTMLElement>(null)
+
+  const answered = outcome !== null
+  useEffect(() => {
+    // 採点結果が画面の外にあるときだけ、見えるところまで動かす（見えていれば動かさない）
+    if (answered) card.current?.scrollIntoView({ block: 'nearest' })
+  }, [answered])
+
+  // 採点した答え。「わからない」は採点していないので null（入力欄は出さない）
+  const scored = outcome?.response ?? null
 
   let response: QuestionResponse
   let input: React.ReactNode
   if (question.type === 'journal') {
     response = { type: 'journal', ...journal }
     const maxRows = Math.max(MAX_ROWS, question.answer.debit.length, question.answer.credit.length)
-    input = <JournalInput choices={choices} value={journal} onChange={setJournal} maxRows={maxRows} />
+    const marks = scored?.type === 'journal' ? markJournal(question.answer, scored) : undefined
+    input = <JournalInput choices={choices} value={journal} onChange={setJournal} maxRows={maxRows} {...(marks ? { marks } : {})} />
   } else if (question.type === 'numeric') {
     response = { type: 'numeric', values: question.answer.values.map((_, i) => numeric[i] ?? { value: null }) }
-    input = <NumericInput asks={question.answer.values} value={numeric} onChange={setNumeric} />
+    const marks = scored?.type === 'numeric' ? markNumeric(question.answer, scored) : undefined
+    input = <NumericInput asks={question.answer.values} value={numeric} onChange={setNumeric} {...(marks ? { marks } : {})} />
   } else {
     response = { type: 'choice', choice }
-    input = <ChoiceInput choices={choices} value={choice} onChange={setChoice} />
+    input = <ChoiceInput choices={choices} value={choice} onChange={setChoice} {...(scored ? { correct: question.answer.choice } : {})} />
   }
 
   const send = (r: QuestionResponse | null) => {
@@ -287,22 +318,44 @@ function AnswerForm({ question, onSubmit }: { question: Question; onSubmit: (res
     onSubmit(r)
   }
 
+  const banner = outcome ? BANNERS[outcome.result] : null
+
   return (
     <>
-      <section className="rounded-xl bg-white p-4 shadow-sm">{input}</section>
-      <ActionBar>
-        <button type="button" onClick={() => send(null)} disabled={busy} className="h-12 flex-1 rounded-lg border border-slate-300 bg-white text-sm text-slate-600">
-          わからない
-        </button>
-        <button
-          type="button"
-          onClick={() => send(response)}
-          disabled={busy || !hasInput(response)}
-          className="h-12 flex-[2] rounded-lg bg-brand-700 font-bold text-white disabled:bg-slate-300"
-        >
-          解答する
-        </button>
-      </ActionBar>
+      {/* scroll-m：上の見出しと下の操作ボタンに隠れない位置で止める */}
+      <section ref={card} className="scroll-mt-16 scroll-mb-24 overflow-hidden rounded-xl bg-white shadow-sm">
+        {banner && (
+          <p className={`px-4 py-2 text-lg font-bold text-white ${banner.style}`} role="status">
+            {banner.text}
+          </p>
+        )}
+        {(!outcome || scored) && (
+          <div className="p-4">
+            {outcome && (
+              <h3 className="mb-2 text-xs font-bold text-slate-500">
+                あなたの答え
+                {outcome.result === 'wrong' && question.type !== 'choice' && <span className="ml-1 text-rose-700">（赤い欄がまちがい）</span>}
+              </h3>
+            )}
+            {input}
+          </div>
+        )}
+      </section>
+      {!outcome && (
+        <ActionBar>
+          <button type="button" onClick={() => send(null)} disabled={busy} className="h-12 flex-1 rounded-lg border border-slate-300 bg-white text-sm text-slate-600">
+            わからない
+          </button>
+          <button
+            type="button"
+            onClick={() => send(response)}
+            disabled={busy || !hasInput(response)}
+            className="h-12 flex-[2] rounded-lg bg-brand-700 font-bold text-white disabled:bg-slate-300"
+          >
+            解答する
+          </button>
+        </ActionBar>
+      )}
     </>
   )
 }
@@ -337,30 +390,17 @@ function ResultPanel({ question, outcome, isLast, onNext }: { question: Question
     setFlagged(!flagged)
   }
 
-  const banner =
-    outcome.result === 'correct'
-      ? { text: '正解', style: 'bg-emerald-600' }
-      : outcome.result === 'wrong'
-        ? { text: '不正解', style: 'bg-rose-600' }
-        : { text: 'わからない', style: 'bg-slate-500' }
-
   return (
     <>
-      <section className="overflow-hidden rounded-xl bg-white shadow-sm">
-        <p className={`px-4 py-2 text-lg font-bold text-white ${banner.style}`} role="status">
-          {banner.text}
-        </p>
+      <section className="rounded-xl bg-white shadow-sm">
         <div className="space-y-4 p-4">
-          {outcome.response && outcome.result !== 'correct' && (
+          {/* 正解したときは、上に残っている自分の答えがそのまま正解なので、くり返さない */}
+          {outcome.result !== 'correct' && (
             <div>
-              <h3 className="mb-1 text-xs font-bold text-slate-500">あなたの答え</h3>
-              <GivenAnswer question={question} response={outcome.response} {...(outcome.score.parts ? { parts: outcome.score.parts } : {})} />
+              <h3 className="mb-1 text-xs font-bold text-slate-500">正解</h3>
+              <CorrectAnswer question={question} />
             </div>
           )}
-          <div>
-            <h3 className="mb-1 text-xs font-bold text-slate-500">正解</h3>
-            <CorrectAnswer question={question} />
-          </div>
           <div>
             <h3 className="mb-1 text-xs font-bold text-slate-500">解説</h3>
             <p className="whitespace-pre-wrap text-base leading-relaxed">{question.explanation}</p>

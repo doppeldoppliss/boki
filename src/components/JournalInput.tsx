@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { JournalLineInput, JournalResponse } from '../domain/scoring'
+import type { JournalLineInput, JournalMarks, JournalResponse } from '../domain/scoring'
 import { AccountSheet } from './AccountSheet'
 import { AmountInput } from './AmountInput'
 
@@ -19,13 +19,17 @@ interface Props {
   onChange: (value: JournalResponse) => void
   /** 片側に追加できる行数の上限 */
   maxRows: number
+  /** 採点後の表示。渡すと入力できなくなり、まちがえた欄を赤くする */
+  marks?: JournalMarks
 }
 
 /**
  * 仕訳の入力。スマホの縦画面でも、帳簿と同じく借方を左・貸方を右に並べる。
  * スマホでは1行ぶんを「科目」「金額」の2段に、PC（md以上）では横1列にする。
+ * 採点後（marks あり）は、入力したときの行の並びのまま表示する。
  */
-export function JournalInput({ choices, value, onChange, maxRows }: Props) {
+export function JournalInput({ choices, value, onChange, maxRows, marks }: Props) {
+  const marked = marks !== undefined
   const [picking, setPicking] = useState<{ side: Side; index: number } | null>(null)
 
   const updateLine = (side: Side, index: number, patch: Partial<JournalLineInput>) => {
@@ -52,42 +56,60 @@ export function JournalInput({ choices, value, onChange, maxRows }: Props) {
             {SIDE_NAMES[side]}
           </h3>
           <ul className="space-y-2">
-            {value[side].map((line, index) => (
-              <li
-                key={index}
-                className={`flex flex-col gap-1 rounded-lg p-1.5 md:flex-row md:items-center md:gap-2 ${side === 'debit' ? 'bg-sky-50' : 'bg-amber-50'}`}
-              >
-                {/* 科目名が長くても2行まで折り返して全部見せる。高さは固定して、左右の行の位置をそろえる */}
-                <button
-                  type="button"
-                  onClick={() => setPicking({ side, index })}
-                  aria-label={`${SIDE_NAMES[side]}${index + 1}行目の勘定科目`}
-                  className={`h-12 w-full rounded-lg border px-2 text-left text-sm leading-tight md:min-w-0 md:flex-1 md:px-3 md:text-base ${
-                    line.account ? 'border-slate-300 bg-white' : 'border-dashed border-slate-400 bg-white text-slate-400'
-                  }`}
+            {value[side].map((line, index) => {
+              const mark = marks?.[side].lines[index]
+              const accountWrong = mark?.account === 'wrong'
+              return (
+                <li
+                  key={index}
+                  className={`flex flex-col gap-1 rounded-lg p-1.5 md:flex-row md:items-center md:gap-2 ${side === 'debit' ? 'bg-sky-50' : 'bg-amber-50'}`}
                 >
-                  <span className="line-clamp-2">{line.account ?? '科目を選ぶ'}</span>
-                </button>
-                <div className="flex items-center">
-                  <AmountInput
-                    value={line.amount}
-                    onChange={(amount) => updateLine(side, index, { amount })}
-                    label={`${SIDE_NAMES[side]}${index + 1}行目の金額`}
-                    className="w-0 flex-1 px-2 md:w-28 md:flex-none md:px-3"
-                  />
+                  {/* 科目名が長くても2行まで折り返して全部見せる。高さは固定して、左右の行の位置をそろえる */}
                   <button
                     type="button"
-                    onClick={() => removeLine(side, index)}
-                    aria-label={`${SIDE_NAMES[side]}${index + 1}行目を消す`}
-                    className="h-12 w-8 shrink-0 text-xl text-slate-400"
+                    onClick={() => setPicking({ side, index })}
+                    disabled={marked}
+                    aria-label={`${SIDE_NAMES[side]}${index + 1}行目の勘定科目${accountWrong ? '（まちがい）' : ''}`}
+                    className={`h-12 w-full rounded-lg px-2 text-left text-sm leading-tight md:min-w-0 md:flex-1 md:px-3 md:text-base ${
+                      accountWrong
+                        ? `border-2 border-rose-500 bg-rose-50 ${line.account ? 'font-bold text-rose-800' : 'text-rose-400'}`
+                        : line.account
+                          ? 'border border-slate-300 bg-white'
+                          : 'border border-dashed border-slate-400 bg-white text-slate-400'
+                    }`}
                   >
-                    ×
+                    <span className="line-clamp-2">{line.account ?? (marked ? '未選択' : '科目を選ぶ')}</span>
                   </button>
-                </div>
-              </li>
-            ))}
+                  <div className="flex items-center">
+                    <AmountInput
+                      value={line.amount}
+                      onChange={(amount) => updateLine(side, index, { amount })}
+                      label={`${SIDE_NAMES[side]}${index + 1}行目の金額`}
+                      className="w-0 flex-1 px-2 md:w-28 md:flex-none md:px-3"
+                      readOnly={marked}
+                      mark={mark?.amount ?? null}
+                    />
+                    {/* 採点後も幅を変えないよう、消すボタンの場所は空けたままにする */}
+                    <button
+                      type="button"
+                      onClick={() => removeLine(side, index)}
+                      disabled={marked}
+                      aria-label={`${SIDE_NAMES[side]}${index + 1}行目を消す`}
+                      className={`h-12 w-8 shrink-0 text-xl text-slate-400 ${marked ? 'invisible' : ''}`}
+                    >
+                      ×
+                    </button>
+                  </div>
+                </li>
+              )
+            })}
           </ul>
-          {value[side].length < maxRows && (
+          {marks && marks[side].missing > 0 && (
+            <p className="mt-2 rounded-lg border-2 border-dashed border-rose-500 bg-rose-50 px-2 py-2 text-center text-sm font-bold text-rose-800">
+              あと{marks[side].missing}行 足りない
+            </p>
+          )}
+          {!marked && value[side].length < maxRows && (
             <button type="button" onClick={() => addLine(side)} className="mt-2 h-10 px-1 text-sm font-bold text-brand-700">
               ＋ 行を追加
             </button>

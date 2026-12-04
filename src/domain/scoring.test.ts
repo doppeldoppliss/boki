@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { scoreChoice, scoreJournal, scoreNumeric, scoreQuestion } from './scoring'
+import { markJournal, markNumeric, scoreChoice, scoreJournal, scoreNumeric, scoreQuestion } from './scoring'
+import type { JournalMarks, JournalResponse } from './scoring'
 import type { JournalAnswer, NumericAnswer, Question } from './types'
 
 const sale: JournalAnswer = {
@@ -219,5 +220,152 @@ describe('scoreQuestion', () => {
 
   it('問題と回答の形式が食い違っていたらエラーにする', () => {
     expect(() => scoreQuestion(journal, { type: 'choice', choice: 'a' })).toThrow()
+  })
+})
+
+describe('markJournal（まちがえた欄を調べる）', () => {
+  const cash: JournalAnswer = {
+    debit: [{ account: '現金', amount: 500 }],
+    credit: [{ account: '売上', amount: 500 }],
+  }
+  const ok = { account: 'ok', amount: 'ok' }
+  const none = { account: null, amount: null }
+
+  it('すべて合っていれば、まちがいの欄も足りない行もない', () => {
+    expect(markJournal(cash, { debit: [...cash.debit], credit: [...cash.credit] })).toEqual({
+      debit: { lines: [ok], missing: 0 },
+      credit: { lines: [ok], missing: 0 },
+    })
+  })
+
+  it('科目だけまちがえた行は、科目の欄だけをまちがいにする', () => {
+    const marks = markJournal(cash, { debit: [{ account: '当座預金', amount: 500 }], credit: [...cash.credit] })
+    expect(marks.debit).toEqual({ lines: [{ account: 'wrong', amount: 'ok' }], missing: 0 })
+    expect(marks.credit).toEqual({ lines: [ok], missing: 0 })
+  })
+
+  it('金額だけまちがえた行は、金額の欄だけをまちがいにする', () => {
+    const marks = markJournal(cash, { debit: [{ account: '現金', amount: 400 }], credit: [...cash.credit] })
+    expect(marks.debit).toEqual({ lines: [{ account: 'ok', amount: 'wrong' }], missing: 0 })
+  })
+
+  it('科目も金額もまちがえた行は、両方の欄をまちがいにする（足りない行には二重に数えない）', () => {
+    const marks = markJournal(cash, { debit: [{ account: '当座預金', amount: 400 }], credit: [...cash.credit] })
+    expect(marks.debit).toEqual({ lines: [{ account: 'wrong', amount: 'wrong' }], missing: 0 })
+  })
+
+  it('貸借を逆に入れたときは、両側の科目をまちがいにする', () => {
+    const marks = markJournal(cash, { debit: [{ account: '売上', amount: 500 }], credit: [{ account: '現金', amount: 500 }] })
+    expect(marks.debit.lines).toEqual([{ account: 'wrong', amount: 'ok' }])
+    expect(marks.credit.lines).toEqual([{ account: 'wrong', amount: 'ok' }])
+  })
+
+  it('正解の行が入力されていなければ、足りない行数に数える', () => {
+    const marks = markJournal(sale, {
+      debit: [{ account: '備品減価償却累計額', amount: 360000 }, { account: null, amount: null }],
+      credit: [...sale.credit],
+    })
+    expect(marks.debit).toEqual({ lines: [ok, none], missing: 2 })
+  })
+
+  it('余分な行は、科目も金額もまちがいにする', () => {
+    const marks = markJournal(cash, {
+      debit: [...cash.debit, { account: '仕入', amount: 100 }],
+      credit: [...cash.credit],
+    })
+    expect(marks.debit).toEqual({ lines: [ok, { account: 'wrong', amount: 'wrong' }], missing: 0 })
+  })
+
+  it('同じ科目を2行に分けたときは合計で比べ、合わなければ両方の行の金額をまちがいにする', () => {
+    const split = (a: number, b: number): JournalResponse => ({
+      debit: [...sale.debit],
+      credit: [
+        { account: '備品', amount: a },
+        { account: '備品', amount: b },
+      ],
+    })
+    expect(markJournal(sale, split(400000, 200000)).credit).toEqual({ lines: [ok, ok], missing: 0 })
+    const wrong = { account: 'ok', amount: 'wrong' }
+    expect(markJournal(sale, split(400000, 100000)).credit).toEqual({ lines: [wrong, wrong], missing: 0 })
+  })
+
+  it('科目だけ入れて金額を入れ忘れた行は、金額の欄をまちがいにする', () => {
+    const marks = markJournal(cash, { debit: [{ account: '現金', amount: null }], credit: [...cash.credit] })
+    expect(marks.debit).toEqual({ lines: [{ account: 'ok', amount: 'wrong' }], missing: 0 })
+  })
+
+  it('金額だけ入れて科目を選び忘れた行は、科目の欄をまちがいにする', () => {
+    const marks = markJournal(cash, { debit: [{ account: null, amount: 500 }], credit: [...cash.credit] })
+    expect(marks.debit).toEqual({ lines: [{ account: 'wrong', amount: 'ok' }], missing: 0 })
+  })
+
+  it('採点で無視される行（正解に関係のない書きかけの行）には色を付けない', () => {
+    const marks = markJournal(cash, {
+      debit: [...cash.debit, { account: '仕入', amount: null }, { account: null, amount: 300 }, { account: '現金', amount: 0 }],
+      credit: [...cash.credit],
+    })
+    expect(marks.debit).toEqual({ lines: [ok, none, none, none], missing: 0 })
+  })
+
+  it('採点が正解のときだけ、まちがいの欄と足りない行がなくなる', () => {
+    const clean = (marks: JournalMarks): boolean =>
+      [marks.debit, marks.credit].every((side) => side.missing === 0 && side.lines.every((l) => l.account !== 'wrong' && l.amount !== 'wrong'))
+    const lines = [
+      { account: '現金', amount: 500 },
+      { account: '現金', amount: 200 },
+      { account: '現金', amount: 300 },
+      { account: '現金', amount: null },
+      { account: '売上', amount: 500 },
+      { account: '仕入', amount: 500 },
+      { account: '仕入', amount: null },
+      { account: null, amount: 500 },
+      { account: null, amount: 300 },
+      { account: null, amount: null },
+    ]
+    const sides = [[], ...lines.map((a) => [a]), ...lines.flatMap((a) => lines.map((b) => [a, b]))]
+    for (const debit of sides) {
+      for (const credit of sides) {
+        const response = { debit, credit }
+        expect(clean(markJournal(cash, response)), JSON.stringify(response)).toBe(scoreJournal(cash, response))
+      }
+    }
+  })
+})
+
+describe('markNumeric（まちがえた欄を調べる）', () => {
+  const variance: NumericAnswer = {
+    values: [
+      { label: '価格差異', value: 210, unit: '円', direction: '借方' },
+      { label: '標準原価', value: 4000, unit: '円' },
+    ],
+  }
+
+  it('数字と向きを別々に判定する。向きを問わない値の向きは null', () => {
+    expect(markNumeric(variance, { values: [{ value: 210, direction: '貸方' }, { value: 4000 }] })).toEqual([
+      { value: 'ok', direction: 'wrong' },
+      { value: 'ok', direction: null },
+    ])
+    expect(markNumeric(variance, { values: [{ value: 200, direction: '借方' }, { value: 400 }] })).toEqual([
+      { value: 'wrong', direction: 'ok' },
+      { value: 'wrong', direction: null },
+    ])
+  })
+
+  it('未入力・向きの未選択はまちがいにする', () => {
+    expect(markNumeric(variance, { values: [{ value: null }] })).toEqual([
+      { value: 'wrong', direction: 'wrong' },
+      { value: 'wrong', direction: null },
+    ])
+  })
+
+  it('scoreNumeric の parts と食い違わない', () => {
+    const inputs = [{ value: 210, direction: '借方' as const }, { value: 210, direction: '貸方' as const }, { value: 210 }, { value: 4000 }, { value: null }]
+    for (const a of inputs) {
+      for (const b of inputs) {
+        const response = { values: [a, b] }
+        const parts = markNumeric(variance, response).map((m) => m.value === 'ok' && m.direction !== 'wrong')
+        expect(parts, JSON.stringify(response)).toEqual(scoreNumeric(variance, response).parts)
+      }
+    }
   })
 })
