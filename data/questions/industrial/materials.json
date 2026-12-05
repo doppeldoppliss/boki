@@ -185,5 +185,71 @@
     "explanation": "材料を買うためにかかった運賃などの付随費用を、材料副費といいます。材料の購入原価は、材料そのものの代金に材料副費を加えた金額なので、2,000円＋100円＝2,100円です。材料の借方に2,100円を記入します。貸方には、掛けにした買掛金2,000円と、支払った現金100円を記入します。引取運賃を製造間接費にするのが、よくあるまちがいです。",
     "note": "材料副費を予定配賦する問題では、材料副費勘定を使い、実際の額との差を材料副費差異にする。",
     "meta": { "createdAt": "2026-12-04", "updatedAt": "2026-12-04", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-04" }
+  },
+  {
+    "id": "I-MAT-009",
+    "type": "numeric",
+    "field": "industrial",
+    "topic": "materials",
+    "examSection": [4],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 1,
+    "groupId": "G-MAT-001",
+    "context": "［資料］A材料の当月の受払い\n月初在庫：20kg（1kgあたり50円）\n5日　仕入：80kg（1kgあたり60円）\n10日　払出：70kg\n月末の実地棚卸数量：28kg\n棚卸減耗は正常な範囲である。",
+    "question": "先入先出法で、10日に払い出した70kgの消費額を求めなさい。",
+    "choices": [],
+    "answer": {
+      "values": [
+        { "label": "消費額", "value": 4000, "unit": "円", "formula": "20*50+(70-20)*60" }
+      ]
+    },
+    "explanation": "先入先出法は、先に仕入れた材料から先に使ったとみなして、消費額を計算する方法です。払い出した70kgのうち、まず月初在庫の20kg（1kg50円）を使い、残りの50kgは5日に仕入れた分（1kg60円）から使ったと考えます。消費額は、20kg×50円＋50kg×60円＝1,000円＋3,000円＝4,000円です。70kgすべてに60円を掛けてしまうのが、よくあるまちがいです。",
+    "note": "月末に残る30kgは、すべて後から仕入れた1kg60円の材料になる。",
+    "meta": { "createdAt": "2026-12-05", "updatedAt": "2026-12-05", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-05" }
+  },
+  {
+    "id": "I-MAT-010",
+    "type": "numeric",
+    "field": "industrial",
+    "topic": "materials",
+    "examSection": [4],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 2,
+    "groupId": "G-MAT-001",
+    "context": "［資料］A材料の当月の受払い\n月初在庫：20kg（1kgあたり50円）\n5日　仕入：80kg（1kgあたり60円）\n10日　払出：70kg\n月末の実地棚卸数量：28kg\n棚卸減耗は正常な範囲である。",
+    "question": "平均法（総平均法：月初在庫と当月仕入の合計で、1か月の平均単価を出す方法）で、10日に払い出した70kgの消費額を求めなさい。",
+    "choices": [],
+    "answer": {
+      "values": [
+        { "label": "消費額", "value": 4060, "unit": "円", "formula": "(20*50+80*60)/(20+80)*70" }
+      ]
+    },
+    "explanation": "総平均法は、月初在庫と当月に仕入れた分を合計し、1か月の平均単価を出して消費額を計算する方法です。金額の合計は20kg×50円＋80kg×60円＝5,800円、数量の合計は100kgなので、平均単価は58円です。消費額は、58円×70kg＝4,060円です。50円と60円を単純に平均して55円としてしまうのが、よくあるまちがいです（数量の重みをつけて平均します）。",
+    "note": "同じ払出でも、先入先出法（4,000円）と平均法（4,060円）で消費額が変わる。問題文の指定を必ず確かめる。",
+    "meta": { "createdAt": "2026-12-05", "updatedAt": "2026-12-05", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-05" }
+  },
+  {
+    "id": "I-MAT-011",
+    "type": "numeric",
+    "field": "industrial",
+    "topic": "materials",
+    "examSection": [4],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 2,
+    "groupId": "G-MAT-001",
+    "context": "［資料］A材料の当月の受払い\n月初在庫：20kg（1kgあたり50円）\n5日　仕入：80kg（1kgあたり60円）\n10日　払出：70kg\n月末の実地棚卸数量：28kg\n棚卸減耗は正常な範囲である。",
+    "question": "先入先出法で計算している場合の、月末の棚卸減耗費を求めなさい。",
+    "choices": [],
+    "answer": {
+      "values": [
+        { "label": "棚卸減耗費", "value": 120, "unit": "円", "formula": "(20+80-70-28)*60" }
+      ]
+    },
+    "explanation": "棚卸減耗とは、帳簿のうえで残っているはずの数量より、実際に数えた数量が少ないことです。帳簿の月末在庫は20kg＋80kg−70kg＝30kgですが、実地棚卸数量は28kgなので、2kg足りません。先入先出法では、残っている材料は後から仕入れた1kg60円の分なので、棚卸減耗費は2kg×60円＝120円です。正常な範囲の棚卸減耗費は、間接経費として製造間接費に含めます。",
+    "note": "仕訳は、借方 製造間接費 120／貸方 材料 120。",
+    "meta": { "createdAt": "2026-12-05", "updatedAt": "2026-12-05", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-05" }
   }
 ]
