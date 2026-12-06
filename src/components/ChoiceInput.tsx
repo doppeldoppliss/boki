@@ -37,7 +37,16 @@ export function ChoiceInput({ choices, value, onChange, correct }: Props) {
               onClick={() => onChange(choice)}
               className={`flex min-h-12 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-base leading-snug ${style}`}
             >
-              <span className="flex-1">{choice}</span>
+              <span className="flex-1">
+                {/* 仕訳の形の選択肢（「（借）売掛金 800／（貸）売上 800」）は、借方と貸方を行に分けて、途中で折り返さないようにする */}
+                {choice.startsWith('（借）') && choice.includes('／（貸）')
+                  ? choice.split('／').map((side) => (
+                      <span key={side} className="block">
+                        {side}
+                      </span>
+                    ))
+                  : choice}
+              </span>
               {tag && <span className={`shrink-0 rounded px-1.5 py-0.5 text-xs font-bold text-white ${tag.style}`}>{tag.text}</span>}
             </button>
           </li>

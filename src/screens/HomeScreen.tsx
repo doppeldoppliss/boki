@@ -2,14 +2,17 @@ import { Link, useNavigate } from 'react-router'
 import { FIELD_NAMES, allQuestions, questionById, topics } from '../data'
 import { EXAM_PARTS, normalizeParts, partNames } from '../domain/examPart'
 import { daysBetween, studyDay } from '../domain/leitner'
+import { EXAM_DAY, GOAL_DAY, LAP_DAY, dailyPace } from '../domain/pace'
 import type { SessionState } from '../domain/records'
 import { REVIEW_LIMIT, initialSetup, matchSetup, pickForReview, playable, startEndless } from '../domain/session'
 import { accuracyByField, accuracyByPart, rate, summarizeBoxes } from '../domain/stats'
 import { useStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
 
-/** 目標の期限：2027年3月中の合格（ネット試験は3月4日〜31日。4月からは出題区分表が変わる） */
-const GOAL_DAY = '2027-03-31'
+/** 「2027-02-14」を「2月14日」に */
+function monthDay(day: string): string {
+  return `${Number(day.slice(5, 7))}月${Number(day.slice(8, 10))}日`
+}
 
 /** 切り捨てで出す（69.6％を「70％」と出すと、70％未満の色と食い違うため） */
 export function percent(value: number | null): string {
@@ -45,6 +48,7 @@ export function HomeScreen() {
   const allTopics = setup.topics.length === new Set(pool.map((q) => q.topic)).size
   const setupParts = normalizeParts(setup.parts)
   const daysLeft = daysBetween(today, GOAL_DAY)
+  const pace = dailyPace(pool, data.cards, data.attempts, today)
   const draft = allQuestions.filter((q) => q.status === 'draft').length
   const verified = allQuestions.filter((q) => q.status === 'verified').length
 
@@ -123,6 +127,39 @@ export function HomeScreen() {
           <span className="ml-2 text-sm text-slate-500">（3月31日まで）</span>
         </p>
         <p className="mt-1 text-xs text-slate-500">ネット試験は3月4日〜31日。1回目は3月中旬までに受けると、受け直しができます。</p>
+        {pace && (
+          <div className="mt-3 rounded-lg bg-slate-50 p-3">
+            <h3 className="text-sm font-bold">今日の目安</h3>
+            <dl className="mt-1 grid grid-cols-2 gap-2">
+              <div>
+                <dt className="text-xs text-slate-500">新しく解く問題</dt>
+                <dd>
+                  {pace.newTarget === 0 ? (
+                    <b>全問解き終えました</b>
+                  ) : (
+                    <>
+                      <b className={`text-2xl ${pace.newDone >= pace.newTarget ? 'text-emerald-600' : ''}`}>{pace.newDone}</b>
+                      <span className="text-sm"> ／ {pace.newTarget}問</span>
+                    </>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">復習（残り）</dt>
+                <dd>
+                  <b className={`text-2xl ${boxes.due === 0 ? 'text-emerald-600' : ''}`}>{boxes.due}</b>
+                  <span className="text-sm">問</span>
+                </dd>
+              </div>
+            </dl>
+            <p className="mt-2 text-xs text-slate-500">
+              {pace.deadline === LAP_DAY
+                ? `${monthDay(EXAM_DAY)}に受けるとして、${monthDay(LAP_DAY)}までに全問（あと${pace.unseen}問）を一度解き終えるペースです。そのあとの4週間は復習と仕上げに使います。`
+                : `${monthDay(pace.deadline)}までに、まだ解いていない問題（あと${pace.unseen}問）を一度解き終えるペースです。`}
+              {pace.newTarget > 0 && '「すぐ始める」で、復習のあとに新しい問題が出ます。'}
+            </p>
+          </div>
+        )}
       </section>
 
       <section className="rounded-xl bg-white p-4 shadow-sm">

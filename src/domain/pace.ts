@@ -1,0 +1,58 @@
+// 1日の目安（docs/plan.md 6章 #15）。受験日から逆算して、今日新しく解く問題数を出す。純粋関数。
+import { addDays, daysBetween } from './leitner'
+import type { CardState } from './leitner'
+import type { Attempt } from './records'
+import type { Question } from './types'
+
+/** 目標の期限：2027年3月中の合格（ネット試験は3月4日〜31日。4月からは出題区分表が変わる） */
+export const GOAL_DAY = '2027-03-31'
+/** 仮の受験日。落ちても3月中に受け直せる日 */
+export const EXAM_DAY = '2027-03-14'
+/** 全問を一度解き終える期限。受験日までの4週間は復習と仕上げに使う */
+export const LAP_DAY = addDays(EXAM_DAY, -28)
+
+export interface DailyPace {
+  /** 今日新しく解く問題の目安（一巡し終えていれば 0） */
+  newTarget: number
+  /** 今日初めて解いた問題の数 */
+  newDone: number
+  /** まだ一度も解いていない問題の数 */
+  unseen: number
+  /** 一巡の期限にしている日（2月14日を過ぎたら受験日、それも過ぎたら3月31日） */
+  deadline: string
+}
+
+/** 期限に使う日。3月31日を過ぎたら null */
+export function paceDeadline(today: string): string | null {
+  for (const day of [LAP_DAY, EXAM_DAY, GOAL_DAY]) {
+    if (today <= day) return day
+  }
+  return null
+}
+
+/**
+ * 今日の目安を出す。目安は「今日の始まりの時点で、まだ解いていなかった問題」を期限までの日数（今日と期限の日をふくむ）で割り、切り上げた数。
+ * 今日解いた分で目安が減っていかないように、今日初めて解いた問題は「今日の始まりには未着手だった」として数える。
+ */
+export function dailyPace(
+  pool: readonly Question[],
+  cards: ReadonlyMap<string, CardState>,
+  attempts: readonly Attempt[],
+  today: string,
+): DailyPace | null {
+  const deadline = paceDeadline(today)
+  if (deadline === null) return null
+  const ids = new Set(pool.map((q) => q.id))
+  // 問題ごとに、初めて解いた学習日
+  const firstDay = new Map<string, string>()
+  for (const a of attempts) {
+    if (!ids.has(a.questionId)) continue
+    const known = firstDay.get(a.questionId)
+    if (known === undefined || a.day < known) firstDay.set(a.questionId, a.day)
+  }
+  const unseen = pool.filter((q) => !cards.has(q.id)).length
+  const newDone = [...firstDay.values()].filter((day) => day === today).length
+  const atStart = unseen + newDone
+  const days = daysBetween(today, deadline) + 1
+  return { newTarget: Math.ceil(atStart / days), newDone, unseen, deadline }
+}
