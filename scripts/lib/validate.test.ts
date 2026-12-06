@@ -624,6 +624,17 @@ describe('validateAgainstBaseline（前回コミットとの比較）', () => {
     expect(errors(issues).some((m) => m.includes('meta.rev が上がっていない'))).toBe(true)
   })
 
+  it('解説・補足だけの直しは、rev を上げず verified のままでよい', () => {
+    const after = verified({ explanation: '読みやすく直した解説です。', note: '直した補足' })
+    expect(validateAgainstBaseline(file([after]), file([verified()]))).toEqual([])
+  })
+
+  it('解説と一緒に選択肢や正解を変えたら、rev を上げないとエラー', () => {
+    const after = verified({ explanation: '直した解説です。', choices: ['備品', '現金', '未払金'] })
+    const issues = validateAgainstBaseline(file([after]), file([verified()]))
+    expect(errors(issues).some((m) => m.includes('meta.rev が上がっていない'))).toBe(true)
+  })
+
   it('rev を上げていれば変えてよい', () => {
     const after = verified({ question: '直した', status: 'draft' }, { rev: 2, updatedAt: '2026-12-10' })
     expect(validateAgainstBaseline(file([after]), file([verified()]))).toEqual([])

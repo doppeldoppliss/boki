@@ -684,9 +684,13 @@ function stableStringify(value: unknown): string {
   return JSON.stringify(value) ?? 'null'
 }
 
-/** 学習に影響する中身（status と meta 以外）を文字列にする */
+/**
+ * 解き方に影響する中身を文字列にする。
+ * status・meta のほか、解説（explanation）と補足（note）も除く：解説・補足だけの直しは答えを変えないので、
+ * rev を上げずに（＝復習箱を戻さずに）直してよい（方針書 6章24、2026-12-07）。
+ */
 function contentOf(question: Record<string, unknown>): string {
-  const { status: _status, meta: _meta, ...content } = question
+  const { status: _status, meta: _meta, explanation: _explanation, note: _note, ...content } = question
   return stableStringify(content)
 }
 
@@ -743,7 +747,7 @@ export function validateAgainstBaseline(current: QuestionFile[], baseline: Quest
         file: after.file,
         id,
         message:
-          '出題済みの問題の中身が変わったのに meta.rev が上がっていない（rev を +1、updatedAt を更新、status を draft に戻して再検証）',
+          '出題済みの問題の中身（解説・補足以外）が変わったのに meta.rev が上がっていない（rev を +1、updatedAt を更新、status を draft に戻して再検証）',
       })
     }
   }

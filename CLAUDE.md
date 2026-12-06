@@ -22,7 +22,8 @@
 - 勘定科目は [data/accounts.json](data/accounts.json)（日商の標準・許容勘定科目表に合わせる）にある名前だけを使う。
 - ID は `C-`（商業）/`I-`（工業）＋論点の略号＋連番（例：`C-FIXED-001`、`I-MAT-001`）。一度使ったIDは変えない・再利用しない。出題をやめるときは `status: "retired"`。
 - 新しく作った問題は `status: "draft"`。別コンテキストでのブラインド解き直しで答えが一致したものだけ `verified` にする（下の「ブラインド解き直し」）。`status` を手で `verified` に書き換えない。
-- 修正したら `meta.updatedAt` を更新し、`meta.rev` を +1 する。`verified` だった問題は `status` を `draft` に戻し、`meta.verifiedBy` / `verifiedAt` を消して、解き直しからやり直す（コミット済みの `verified` 問題を rev を上げずに変えると validate がエラーにする）。
+- 問題文・資料・選択肢・正解など、解き方に関わる所を修正したら `meta.updatedAt` を更新し、`meta.rev` を +1 する。`verified` だった問題は `status` を `draft` に戻し、`meta.verifiedBy` / `verifiedAt` を消して、解き直しからやり直す（コミット済みの `verified` 問題を rev を上げずに変えると validate がエラーにする）。
+- **解説（`explanation`）と補足（`note`）だけの修正は、`meta` を変えない**（rev も updatedAt もそのまま、`verified` のまま）。rev を上げると、アプリが習得済みの問題も復習に出し直してしまうため。ブラインド解き直しのかわりに、`npm run validate`（正解の科目・金額が解説に出てくるか）と、別のモデルによる解説の読み直しで確かめる。
 - 問題ファイルの書式は [scripts/lib/format.ts](scripts/lib/format.ts) の形にそろえる（テストで確認している）。
 - 仕訳の勘定科目の選択肢は、第1問向けは8つ、第4問(1)向けは6つ。正解の科目は必ず含める。
 - 「仕訳なし」が正解になる取引は択一問題で作る（スキーマは変えない）。選択肢は「仕訳なし」と「（借）科目 金額／（貸）科目 金額」の形にする（画面で借方・貸方を行に分けて出す）。「仕訳なし」がひっかけで、正解は仕訳がいる問題もまぜる。
