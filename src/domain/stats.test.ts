@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { accuracyByField, accuracyByPart, accuracyByTopic, rate, summarizeBoxes, weakTopics } from './stats'
+import {
+  RECENT_LIMIT,
+  accuracyByField,
+  accuracyByPart,
+  accuracyByTopic,
+  accuracyOf,
+  rate,
+  recentAttempts,
+  summarizeBoxes,
+  weakTopics,
+} from './stats'
 import { makeAttempt, makeCard, makeQuestion } from './testing'
 
 const questions = [
@@ -59,6 +69,45 @@ describe('accuracyByPart（大問ごとの正答率）', () => {
     expect(result.get('4-2')).toEqual({ attempts: 1, correct: 0 })
     expect(result.get('4-1')).toBeUndefined()
     expect(result.get('5')).toBeUndefined()
+  })
+})
+
+describe('recentAttempts（直近の正答率に使う解答）', () => {
+  const at = (questionId: string, result: 'correct' | 'wrong' | 'unknown', day: string, time: string) =>
+    makeAttempt(questionId, result, { day, answeredAt: `${day}T${time}:00.000Z` })
+
+  it('同じ問題を同じ日に2回以上解いたら、その日の1回目だけを数える。別の日なら両方数える', () => {
+    const attempts = [
+      at('F1', 'correct', '2026-12-10', '10:05'), // 同じ日の2回目（解き直し）→ 数えない
+      at('F1', 'wrong', '2026-12-10', '10:00'),
+      at('F1', 'correct', '2026-12-11', '09:00'), // 別の日 → 数える
+      at('F2', 'unknown', '2026-12-10', '10:01'),
+    ]
+    const recent = recentAttempts(attempts, byId)
+    expect(recent.map((a) => [a.questionId, a.result])).toEqual([
+      ['F1', 'wrong'],
+      ['F2', 'unknown'],
+      ['F1', 'correct'],
+    ])
+    expect(accuracyOf(recent)).toEqual({ attempts: 3, correct: 1 })
+  })
+
+  it('新しいほうから limit 回まで。問題がなくなった記録は数えない', () => {
+    const attempts = [
+      at('F1', 'wrong', '2026-12-08', '10:00'),
+      at('F2', 'correct', '2026-12-09', '10:00'),
+      at('GONE', 'correct', '2026-12-09', '11:00'),
+      at('S1', 'correct', '2026-12-10', '10:00'),
+    ]
+    expect(recentAttempts(attempts, byId, 2).map((a) => a.questionId)).toEqual(['F2', 'S1'])
+  })
+
+  it('上限の初期値は200回', () => {
+    expect(RECENT_LIMIT).toBe(200)
+    const many = Array.from({ length: 250 }, (_, i) =>
+      makeAttempt('F1', 'correct', { day: `D${String(i).padStart(3, '0')}`, answeredAt: `2026-12-10T00:00:00.${String(i).padStart(3, '0')}Z` }),
+    )
+    expect(recentAttempts(many, byId)).toHaveLength(200)
   })
 })
 

@@ -72,6 +72,37 @@ export function accuracyByPart(
   return result
 }
 
+/** 直近の正答率に使う解答の回数（1日に新しい問題7問と復習を解いて、およそ1週間分） */
+export const RECENT_LIMIT = 200
+
+/**
+ * 直近の解答を、新しいほうから limit 回まで返す（並びは古い順）。
+ * - 同じ問題を同じ学習日に2回以上解いたときは、その日の1回目だけを数える
+ *   （解説を読んだ直後の解き直しで正答率が高く出ないように）
+ * - 問題がなくなった記録は数えない
+ */
+export function recentAttempts(
+  attempts: readonly Attempt[],
+  questionById: ReadonlyMap<string, Question>,
+  limit: number = RECENT_LIMIT,
+): Attempt[] {
+  const seen = new Set<string>()
+  const firsts: Attempt[] = []
+  for (const a of [...attempts].sort((x, y) => (x.answeredAt < y.answeredAt ? -1 : x.answeredAt > y.answeredAt ? 1 : 0))) {
+    if (!questionById.has(a.questionId)) continue
+    const key = `${a.day}\u0000${a.questionId}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    firsts.push(a)
+  }
+  return firsts.slice(-limit)
+}
+
+/** 全体の正答率（「わからない」も不正解として数える） */
+export function accuracyOf(attempts: readonly Attempt[]): Accuracy {
+  return { attempts: attempts.length, correct: attempts.filter((a) => a.result === 'correct').length }
+}
+
 /** 苦手論点の id を、正答率の低い順に返す */
 export function weakTopics(byTopic: ReadonlyMap<string, Accuracy>): string[] {
   return [...byTopic.entries()]

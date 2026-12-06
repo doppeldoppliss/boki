@@ -5,7 +5,7 @@ import { daysBetween, studyDay } from '../domain/leitner'
 import { EXAM_DAY, GOAL_DAY, LAP_DAY, dailyPace } from '../domain/pace'
 import type { SessionState } from '../domain/records'
 import { REVIEW_LIMIT, initialSetup, matchSetup, pickForReview, playable, startEndless } from '../domain/session'
-import { accuracyByField, accuracyByPart, rate, summarizeBoxes } from '../domain/stats'
+import { RECENT_LIMIT, accuracyByField, accuracyByPart, accuracyOf, rate, recentAttempts, summarizeBoxes } from '../domain/stats'
 import { useStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
 
@@ -35,8 +35,11 @@ export function HomeScreen() {
   const today = studyDay(new Date())
   const pool = playable(allQuestions, data.settings.includeDraft)
   const boxes = summarizeBoxes(pool, data.cards, today)
-  const byField = accuracyByField(data.attempts, questionById)
-  const byPart = accuracyByPart(data.attempts, questionById)
+  // 正答率は直近の解答で出し、通算は小さく添える（はじめのころのまちがいが、いつまでも残らないように）
+  const recent = recentAttempts(data.attempts, questionById)
+  const overall = { recent: accuracyOf(recent), total: accuracyOf(data.attempts.filter((a) => questionById.has(a.questionId))) }
+  const byField = { recent: accuracyByField(recent, questionById), total: accuracyByField(data.attempts, questionById) }
+  const byPart = { recent: accuracyByPart(recent, questionById), total: accuracyByPart(data.attempts, questionById) }
   // 「すぐ始める」の範囲：前回「範囲を選ぶ」で選んだ範囲。初めてならすべての論点
   const setup = initialSetup(pool, data.settings.lastSetup)
   const matchedQuestions = matchSetup(pool, setup)
@@ -163,18 +166,27 @@ export function HomeScreen() {
       </section>
 
       <section className="rounded-xl bg-white p-4 shadow-sm">
-        <h2 className="text-sm text-slate-500">分野別の正答率</h2>
-        <ul className="mt-2 space-y-3">
+        <h2 className="text-sm text-slate-500">正答率（直近{RECENT_LIMIT}回）</h2>
+        <p className="mt-1 flex items-baseline gap-2">
+          <b className="text-3xl">{percent(rate(overall.recent))}</b>
+          <span className="text-sm text-slate-500">
+            {overall.recent.attempts}回・通算 {percent(rate(overall.total))}
+          </span>
+        </p>
+        <ul className="mt-3 space-y-3">
           {(['commercial', 'industrial'] as const).map((field) => {
-            const a = byField.get(field) ?? { attempts: 0, correct: 0 }
+            const a = byField.recent.get(field) ?? { attempts: 0, correct: 0 }
             const r = rate(a)
+            const total = rate(byField.total.get(field) ?? { attempts: 0, correct: 0 })
             return (
               <li key={field}>
                 <div className="flex items-baseline justify-between text-sm">
                   <span className="font-bold">{FIELD_NAMES[field]}</span>
                   <span>
                     <b className="text-base">{percent(r)}</b>
-                    <span className="ml-2 text-slate-500">{a.attempts}回</span>
+                    <span className="ml-2 text-slate-500">
+                      {a.attempts}回・通算 {percent(total)}
+                    </span>
                   </span>
                 </div>
                 <div className="mt-1 h-2 overflow-hidden rounded bg-slate-100">
@@ -184,15 +196,18 @@ export function HomeScreen() {
             )
           })}
         </ul>
-        <p className="mt-2 text-xs text-slate-500">合格ラインは70％です。</p>
+        <p className="mt-2 text-xs text-slate-500">
+          合格ラインは70％です。直近{RECENT_LIMIT}回の解答で出しています（同じ日に同じ問題を解き直した分は、1回目だけを数えます）。復習が多い時期は、前にまちがえた問題が多く出るので低めに出ます。
+        </p>
       </section>
 
       <section className="rounded-xl bg-white p-4 shadow-sm">
-        <h2 className="text-sm text-slate-500">大問別の正答率</h2>
+        <h2 className="text-sm text-slate-500">大問別の正答率（直近{RECENT_LIMIT}回）</h2>
         <ul className="mt-2 space-y-2">
           {EXAM_PARTS.map((part) => {
-            const a = byPart.get(part.id) ?? { attempts: 0, correct: 0 }
+            const a = byPart.recent.get(part.id) ?? { attempts: 0, correct: 0 }
             const r = rate(a)
+            const total = rate(byPart.total.get(part.id) ?? { attempts: 0, correct: 0 })
             return (
               <li key={part.id}>
                 <div className="flex items-baseline justify-between text-sm">
@@ -207,8 +222,11 @@ export function HomeScreen() {
                     <span className="ml-2 inline-block w-10 text-right text-xs text-slate-500">{a.attempts}回</span>
                   </span>
                 </div>
-                <div className="mt-1 h-1.5 overflow-hidden rounded bg-slate-100">
-                  <div className={`h-full ${r !== null && r >= 0.7 ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${(r ?? 0) * 100}%` }} />
+                <div className="mt-1 flex items-center gap-2">
+                  <div className="h-1.5 flex-1 overflow-hidden rounded bg-slate-100">
+                    <div className={`h-full ${r !== null && r >= 0.7 ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${(r ?? 0) * 100}%` }} />
+                  </div>
+                  <span className="w-16 shrink-0 text-right text-xs text-slate-400">通算 {percent(total)}</span>
                 </div>
               </li>
             )
