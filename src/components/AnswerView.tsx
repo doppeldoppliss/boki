@@ -8,7 +8,7 @@ export function RevisionBadge({ revision }: { revision: Revision2027 }) {
   if (revision === null) return null
   return (
     <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-900">
-      {revision === 'removed2027' ? '2027年度から出題されない' : '2027年度から処理が変わる'}
+      {revision === 'removed2027' ? '2027年3月までは出題（4月から範囲外）' : '2027年3月まではこの処理（4月から変更）'}
     </span>
   )
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { markJournal, markNumeric, scoreChoice, scoreJournal, scoreNumeric, scoreQuestion } from './scoring'
+import { isSwapped, markJournal, markNumeric, missingInputs, scoreChoice, scoreJournal, scoreNumeric, scoreQuestion } from './scoring'
 import type { JournalMarks, JournalResponse } from './scoring'
 import type { JournalAnswer, NumericAnswer, Question } from './types'
 
@@ -367,5 +367,79 @@ describe('markNumeric（まちがえた欄を調べる）', () => {
         expect(parts, JSON.stringify(response)).toEqual(scoreNumeric(variance, response).parts)
       }
     }
+  })
+})
+
+describe('isSwapped', () => {
+  const simple: JournalAnswer = {
+    debit: [{ account: '製造間接費', amount: 2100 }],
+    credit: [{ account: '賃金・給料', amount: 2100 }],
+  }
+
+  it('借方と貸方をそっくり入れかえた答えは true', () => {
+    expect(isSwapped(simple, { debit: [...simple.credit], credit: [...simple.debit] })).toBe(true)
+    expect(isSwapped(sale, { debit: [...sale.credit], credit: [...sale.debit].reverse() })).toBe(true)
+  })
+
+  it('正解の答えと、入れかえても正解にならない答えは false', () => {
+    expect(isSwapped(simple, { debit: [...simple.debit], credit: [...simple.credit] })).toBe(false)
+    expect(
+      isSwapped(simple, {
+        debit: [{ account: '賃金・給料', amount: 2000 }],
+        credit: [{ account: '製造間接費', amount: 2100 }],
+      }),
+    ).toBe(false)
+  })
+})
+
+describe('missingInputs', () => {
+  const base = {
+    field: 'commercial',
+    topic: 'fixed-assets',
+    revision2027: null,
+    status: 'verified',
+    difficulty: 1,
+    question: 'q',
+    explanation: 'e',
+    note: 'n',
+    meta: { createdAt: '2026-12-02', updatedAt: '2026-12-02', rev: 1, author: 'claude' },
+  } as const
+  const journal: Question = { ...base, examSection: [1], id: 'C-FIXED-902', type: 'journal', choices: [], answer: sale }
+  const numeric: Question = {
+    ...base,
+    examSection: [1],
+    id: 'C-FIXED-903',
+    type: 'numeric',
+    choices: [],
+    answer: {
+      values: [
+        { label: '売却損益', value: 500, unit: '円', direction: '益' },
+        { label: '帳簿価額', value: 3000, unit: '円' },
+      ],
+    },
+  }
+
+  it('仕訳：科目だけ・金額だけの行を挙げる。空の行と、そろった行は挙げない', () => {
+    expect(
+      missingInputs(journal, {
+        type: 'journal',
+        debit: [
+          { account: '未収入金', amount: 200 },
+          { account: '固定資産売却損', amount: null },
+          { account: null, amount: null },
+        ],
+        credit: [{ account: null, amount: 600 }],
+      }),
+    ).toEqual(['借方2行目の金額', '貸方1行目の科目'])
+  })
+
+  it('数値：空の欄と、向きを選んでいない欄を挙げる', () => {
+    expect(missingInputs(numeric, { type: 'numeric', values: [{ value: 500 }, { value: null }] })).toEqual([
+      '売却損益の向き（益・損）',
+      '帳簿価額',
+    ])
+    expect(
+      missingInputs(numeric, { type: 'numeric', values: [{ value: 500, direction: '損' }, { value: 3000 }] }),
+    ).toEqual([])
   })
 })

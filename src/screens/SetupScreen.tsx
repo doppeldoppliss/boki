@@ -76,7 +76,7 @@ export function SetupScreen() {
         <div className="mb-1 flex items-center justify-between">
           <h2 className="font-bold">大問でしぼる</h2>
           {parts.length > 0 && (
-            <button type="button" onClick={() => setParts([])} className="px-2 py-2 text-sm text-brand-700">
+            <button type="button" onClick={() => setParts([])} className="h-10 rounded-lg px-3 text-sm text-brand-700">
               しぼらない
             </button>
           )}
@@ -104,7 +104,7 @@ export function SetupScreen() {
                   <span className="text-xs tabular-nums">{count}問</span>
                 </span>
                 <span className={`block text-xs ${on ? 'text-white/90' : 'text-slate-500'}`}>
-                  {p.summary}・{p.points}点
+                  {p.summary}・<span className="whitespace-nowrap">{p.points}点</span>
                 </span>
               </button>
             )
@@ -121,7 +121,7 @@ export function SetupScreen() {
             <div className="mb-1 flex items-center justify-between">
               <h2 className="font-bold">{FIELD_NAMES[field]}</h2>
               {selectable.length > 0 && (
-                <button type="button" onClick={() => setField(field, !allOn)} className="px-2 py-2 text-sm text-brand-700">
+                <button type="button" onClick={() => setField(field, !allOn)} className="h-10 rounded-lg px-3 text-sm text-brand-700">
                   {allOn ? 'すべて外す' : 'すべて選ぶ'}
                 </button>
               )}
@@ -140,7 +140,7 @@ export function SetupScreen() {
                         onChange={() => toggleTopic(t.id)}
                       />
                       <span className="flex-1">{t.name}</span>
-                      <span className="shrink-0 text-xs text-slate-400">第{t.examSections.join('・')}問</span>
+                      <span className="shrink-0 text-xs text-slate-500">本試験 第{t.examSections.join('・')}問</span>
                       <span className="w-10 shrink-0 text-right tabular-nums">{count}問</span>
                     </label>
                   </li>

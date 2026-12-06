@@ -74,6 +74,18 @@ describe('dueQuestions / pickForReview', () => {
     expect(picked.length).toBe(REVIEW_LIMIT)
     expect(picked.some((q) => Number(q.id.slice(1)) < 10)).toBe(false)
   })
+
+  it('上限を超えたら、箱の小さい問題（直前にまちがえた問題）を、期日の古い問題より先に選ぶ', () => {
+    const many = Array.from({ length: REVIEW_LIMIT + 10 }, (_, i) => makeQuestion(`Q${i}`))
+    const manyCards = cardsOf(
+      ...many.map((q, i) =>
+        i < 5 ? makeCard(q.id, { box: 1, dueDay: '2026-12-10' }) : makeCard(q.id, { box: 3, dueDay: '2026-12-01' }),
+      ),
+    )
+    const picked = pickForReview(many, manyCards, today, seededRandom(1)).map((q) => q.id)
+    expect(picked.length).toBe(REVIEW_LIMIT)
+    for (const id of ['Q0', 'Q1', 'Q2', 'Q3', 'Q4']) expect(picked).toContain(id)
+  })
 })
 
 describe('matchSetup / pickNext', () => {

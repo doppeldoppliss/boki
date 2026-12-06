@@ -8,9 +8,9 @@ import { FIELD_NAMES, allQuestions, questionById, topicById } from '../data'
 import { BOX_INTERVAL_DAYS, applyAnswer, daysBetween, studyDay } from '../domain/leitner'
 import type { CardState } from '../domain/leitner'
 import type { Attempt, AttemptResult, SessionState, StudySettings } from '../domain/records'
-import { aggregateSide, markJournal, markNumeric, scoreQuestion } from '../domain/scoring'
+import { aggregateSide, isSwapped, markJournal, markNumeric, missingInputs, scoreQuestion } from '../domain/scoring'
 import type { JournalResponse, NumericInput as NumericInputValue, QuestionResponse, ScoreResult } from '../domain/scoring'
-import { lapNumber, matchSetup, pickNext, playable, shuffle } from '../domain/session'
+import { dueQuestions, lapNumber, matchSetup, pickForReview, pickNext, playable, shuffle } from '../domain/session'
 import type { Question } from '../domain/types'
 import { repo } from '../storage'
 
@@ -83,6 +83,17 @@ export function PlayScreen() {
         }
         onClose={() => {
           void repo.clearSession().then(() => navigate('/'))
+        }}
+        includeDraft={settings.includeDraft}
+        onReviewMore={async () => {
+          // 「今日の復習だけ」は1回50問まで。残りがあれば、続けて次の回を始める
+          const cards = new Map((await repo.getCards()).map((c) => [c.questionId, c]))
+          const picked = pickForReview(playable(allQuestions, settings.includeDraft), cards, studyDay(new Date()))
+          if (picked.length === 0) return
+          const next: SessionState = { mode: 'review', questionIds: picked.map((q) => q.id), index: 0, results: [], startedAt: new Date().toISOString() }
+          await repo.saveSession(next)
+          setEnding(false)
+          show(next)
         }}
       />
     )
@@ -168,7 +179,7 @@ export function PlayScreen() {
             <span>
               {session.mode === 'review' ? '今日の復習' : '出題'}　{session.index + 1} / {total}
             </span>
-            <Link to="/" className="px-2 py-1 text-brand-700">
+            <Link to="/" className="flex h-10 shrink-0 items-center rounded-lg border border-slate-300 bg-white px-4 text-brand-700">
               中断する
             </Link>
           </div>
@@ -243,7 +254,7 @@ function QuestionCard({ question }: { question: Question }) {
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
         <span>{FIELD_NAMES[question.field]}</span>
         <span>{topic?.name ?? question.topic}</span>
-        <span className="text-slate-400">{question.id}</span>
+        <span>{question.id}</span>
         <RevisionBadge revision={question.revision2027} />
         {question.status === 'draft' && <span className="rounded bg-rose-100 px-2 py-0.5 font-bold text-rose-800">検証待ち</span>}
       </div>
@@ -289,8 +300,8 @@ function AnswerForm({
 
   const answered = outcome !== null
   useEffect(() => {
-    // 採点結果が画面の外にあるときだけ、見えるところまで動かす（見えていれば動かさない）
-    if (answered) card.current?.scrollIntoView({ block: 'nearest' })
+    // 採点したら、正誤の帯が画面の上に来るところまで動かす（問題文はもう読んだので上に流してよい。下に正解と解説が続く）
+    if (answered) card.current?.scrollIntoView({ block: 'start' })
   }, [answered])
 
   // 採点した答え。「わからない」は採点していないので null（入力欄は出さない）
@@ -318,6 +329,22 @@ function AnswerForm({
     onSubmit(r)
   }
 
+  // 入れ忘れらしい欄があれば、採点の前に一度だけ知らせる（そのままもう一度押せば採点する）
+  const [warning, setWarning] = useState<{ key: string; items: string[]; at: number } | null>(null)
+  const responseKey = JSON.stringify(response)
+  const warned = warning !== null && warning.key === responseKey ? warning : null
+  const trySubmit = () => {
+    if (busy) return
+    const items = missingInputs(question, response)
+    if (items.length > 0 && warned === null) {
+      setWarning({ key: responseKey, items, at: performance.now() })
+      return
+    }
+    // 知らせた直後の2回目の押しまちがいでは採点しない
+    if (warned !== null && performance.now() - warned.at < TAP_GUARD_MS) return
+    send(response)
+  }
+
   const banner = outcome ? BANNERS[outcome.result] : null
 
   return (
@@ -328,6 +355,9 @@ function AnswerForm({
           <p className={`px-4 py-2 text-lg font-bold text-white ${banner.style}`} role="status">
             {banner.text}
           </p>
+        )}
+        {outcome?.result === 'wrong' && question.type === 'journal' && scored?.type === 'journal' && isSwapped(question.answer, scored) && (
+          <p className="bg-rose-50 px-4 py-2 text-sm font-bold text-rose-800">借方と貸方が逆です。左右を入れかえると正解です。</p>
         )}
         {(!outcome || scored) && (
           <div className="p-4">
@@ -342,13 +372,21 @@ function AnswerForm({
         )}
       </section>
       {!outcome && (
-        <ActionBar>
+        <ActionBar
+          note={
+            warned ? (
+              <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
+                まだ入れていない欄があります：{warned.items.join('、')}。このまま採点するときは、もう一度「解答する」を押してください。
+              </p>
+            ) : null
+          }
+        >
           <button type="button" onClick={() => send(null)} disabled={busy} className="h-12 flex-1 rounded-lg border border-slate-300 bg-white text-sm text-slate-600">
             わからない
           </button>
           <button
             type="button"
-            onClick={() => send(response)}
+            onClick={trySubmit}
             disabled={busy || !hasInput(response)}
             className="h-12 flex-[2] rounded-lg bg-brand-700 font-bold text-white disabled:bg-slate-300"
           >
@@ -360,11 +398,47 @@ function AnswerForm({
   )
 }
 
-/** 画面下に固定する操作ボタンの帯 */
-function ActionBar({ children }: { children: React.ReactNode }) {
+/**
+ * 帯が出てから、押しても無視するまでの時間（ミリ秒）。
+ * 「解答する」と「次の問題へ」、「次の問題へ」と「わからない」は同じ場所に入れかわりで出るので、
+ * 2回続けて押すと、読む前の解説を飛ばしたり、読んでいない次の問題を「わからない」にしたりしてしまう。
+ */
+const TAP_GUARD_MS = 450
+
+/** 画面下に固定する操作ボタンの帯。note はボタンの上に出す短い知らせ */
+function ActionBar({ children, note = null }: { children: React.ReactNode; note?: React.ReactNode }) {
+  const [shownAt] = useState(() => performance.now())
   return (
-    <div className="fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white/95 px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] backdrop-blur">
-      <div className="mx-auto flex max-w-3xl gap-2">{children}</div>
+    <div
+      className="fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white/95 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] backdrop-blur"
+      onClickCapture={(e) => {
+        if (performance.now() - shownAt < TAP_GUARD_MS) {
+          e.stopPropagation()
+          e.preventDefault()
+        }
+      }}
+    >
+      <div className="mx-auto max-w-3xl px-4">
+        {note}
+        <div className="flex gap-2">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+/** 解説を1文ずつ行に分けて出す（揺れる車内でも、どの式を読んでいたか見失いにくくする）。データは変えない */
+function Sentences({ text, className = 'text-base' }: { text: string; className?: string }) {
+  const sentences = text
+    .split(/(?<=。)(?![」』）)])/)
+    .map((s) => s.trim())
+    .filter((s) => s !== '')
+  return (
+    <div className="space-y-1.5">
+      {sentences.map((s, i) => (
+        <p key={i} className={`whitespace-pre-wrap leading-relaxed ${className}`}>
+          {s}
+        </p>
+      ))}
     </div>
   )
 }
@@ -373,7 +447,9 @@ function nextReviewText(card: CardState, now: Date): string {
   if (card.mastered) return '習得しました。この問題は復習に出なくなります。'
   const days = daysBetween(studyDay(now), card.dueDay)
   const when = days <= 0 ? '今日' : days === 1 ? '明日' : `${days}日後`
-  return `次の復習は${when}（箱${card.box}・間隔${BOX_INTERVAL_DAYS[card.box]}日）`
+  // 期日より前に正解したときは箱が進まないので、間隔の日数と「いつ」が合わない。そのときは間隔を出さない
+  const interval = BOX_INTERVAL_DAYS[card.box]
+  return days === interval ? `次の復習は${when}（箱${card.box}・間隔${interval}日）` : `次の復習は${when}（箱${card.box}）`
 }
 
 function ResultPanel({ question, outcome, isLast, onNext }: { question: Question; outcome: Outcome; isLast: boolean; onNext: () => void }) {
@@ -403,7 +479,7 @@ function ResultPanel({ question, outcome, isLast, onNext }: { question: Question
           )}
           <div>
             <h3 className="mb-1 text-xs font-bold text-slate-500">解説</h3>
-            <p className="whitespace-pre-wrap text-base leading-relaxed">{question.explanation}</p>
+            <Sentences text={question.explanation} />
           </div>
           {question.note && (
             <div className="rounded-lg bg-brand-50 p-3">
@@ -446,6 +522,8 @@ function Summary({
   endless,
   onContinue,
   onClose,
+  includeDraft,
+  onReviewMore,
 }: {
   session: SessionState
   /** 問数を決めない出題か */
@@ -453,9 +531,22 @@ function Summary({
   /** まだ続きがあるとき、出題に戻る */
   onContinue: (() => void) | null
   onClose: () => void
+  includeDraft: boolean
+  /** 今日の復習を、続けて次の回で解く */
+  onReviewMore: () => Promise<void>
 }) {
   const correct = session.results.filter((r) => r === 'correct').length
   const answered = session.results.length
+  // 「今日の復習だけ」を解き終えたとき、期日の来た問題がまだ残っているか（1回50問までのため）
+  const reviewDone = session.mode === 'review' && onContinue === null
+  const [remaining, setRemaining] = useState(0)
+  useEffect(() => {
+    if (!reviewDone) return
+    void repo.getCards().then((cards) => {
+      const map = new Map(cards.map((c) => [c.questionId, c]))
+      setRemaining(dueQuestions(playable(allQuestions, includeDraft), map, studyDay(new Date())).length)
+    })
+  }, [reviewDone, includeDraft])
   return (
     <div className="space-y-4">
       <section className="rounded-xl bg-white p-4 text-center shadow-sm">
@@ -470,16 +561,48 @@ function Summary({
         <p className="mt-2 text-sm text-slate-500">
           {answered > 0 ? '間違えた問題と「わからない」の問題は、明日の復習に出ます。' : 'まだ1問も解いていません。'}
         </p>
+        {remaining > 0 && (
+          <>
+            <p className="mt-3 text-sm font-bold text-slate-700">今日の復習が、まだ {remaining} 問残っています（1回50問まで）。</p>
+            <button type="button" onClick={() => void onReviewMore()} className="mt-2 h-12 w-full rounded-lg border border-brand-700 font-bold text-brand-700">
+              続けて復習する
+            </button>
+          </>
+        )}
       </section>
       <section className={`rounded-xl bg-white p-4 shadow-sm ${answered === 0 ? 'hidden' : ''}`}>
+        <p className="mb-1 text-xs text-slate-500">行を押すと、正解と解説を読み直せます。</p>
         <ul className="divide-y divide-slate-100 text-sm">
           {session.results.map((result, i) => {
             const q = questionById.get(session.questionIds[i] ?? '')
             const m = RESULT_MARKS[result]
             return (
-              <li key={i} className="flex gap-2 py-2">
-                <span className={`w-5 shrink-0 text-center font-bold ${m.style}`}>{m.mark}</span>
-                <span className="line-clamp-2">{q?.question ?? session.questionIds[i]}</span>
+              <li key={i}>
+                <details className="group py-2">
+                  <summary className="flex cursor-pointer list-none gap-2 [&::-webkit-details-marker]:hidden">
+                    <span className={`w-5 shrink-0 text-center font-bold ${m.style}`}>{m.mark}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-xs text-slate-500">
+                        {q ? `${topicById.get(q.topic)?.name ?? q.topic}・${q.id}` : session.questionIds[i]}
+                      </span>
+                      <span className="line-clamp-2 group-open:line-clamp-none">{q?.question ?? ''}</span>
+                    </span>
+                    {q && <span className="shrink-0 self-center text-xs font-bold text-brand-700 group-open:hidden">解説</span>}
+                  </summary>
+                  {q && (
+                    <div className="mt-2 ml-7 space-y-3 rounded-lg bg-slate-50 p-3">
+                      {q.context && <p className="whitespace-pre-wrap rounded bg-white p-2 text-sm leading-relaxed">{q.context}</p>}
+                      <div>
+                        <h3 className="mb-1 text-xs font-bold text-slate-500">正解</h3>
+                        <CorrectAnswer question={q} />
+                      </div>
+                      <div>
+                        <h3 className="mb-1 text-xs font-bold text-slate-500">解説</h3>
+                        <Sentences text={q.explanation} className="text-sm" />
+                      </div>
+                    </div>
+                  )}
+                </details>
               </li>
             )
           })}

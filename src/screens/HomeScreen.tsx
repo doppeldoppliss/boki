@@ -3,7 +3,7 @@ import { FIELD_NAMES, allQuestions, questionById, topics } from '../data'
 import { EXAM_PARTS, normalizeParts, partNames } from '../domain/examPart'
 import { daysBetween, studyDay } from '../domain/leitner'
 import type { SessionState } from '../domain/records'
-import { initialSetup, matchSetup, pickForReview, playable, startEndless } from '../domain/session'
+import { REVIEW_LIMIT, initialSetup, matchSetup, pickForReview, playable, startEndless } from '../domain/session'
 import { accuracyByField, accuracyByPart, rate, summarizeBoxes } from '../domain/stats'
 import { useStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
@@ -11,8 +11,9 @@ import { repo } from '../storage'
 /** 目標の期限：2027年3月中の合格（ネット試験は3月4日〜31日。4月からは出題区分表が変わる） */
 const GOAL_DAY = '2027-03-31'
 
+/** 切り捨てで出す（69.6％を「70％」と出すと、70％未満の色と食い違うため） */
 export function percent(value: number | null): string {
-  return value === null ? '—' : `${Math.round(value * 100)}％`
+  return value === null ? '—' : `${Math.floor(value * 100)}％`
 }
 
 export function HomeScreen() {
@@ -35,7 +36,12 @@ export function HomeScreen() {
   const byPart = accuracyByPart(data.attempts, questionById)
   // 「すぐ始める」の範囲：前回「範囲を選ぶ」で選んだ範囲。初めてならすべての論点
   const setup = initialSetup(pool, data.settings.lastSetup)
-  const matched = matchSetup(pool, setup).length
+  const matchedQuestions = matchSetup(pool, setup)
+  const matched = matchedQuestions.length
+  // 大問でしぼったときに1問もなくなる論点は、選んだ数に入れない
+  const matchedTopics = new Set(matchedQuestions.map((q) => q.topic)).size
+  // 「すぐ始める」は範囲の中の問題しか出さないので、範囲の外にある期日の問題は「今日の復習だけ」で出す
+  const dueOutside = boxes.due - summarizeBoxes(matchedQuestions, data.cards, today).due
   const allTopics = setup.topics.length === new Set(pool.map((q) => q.topic)).size
   const setupParts = normalizeParts(setup.parts)
   const daysLeft = daysBetween(today, GOAL_DAY)
@@ -71,6 +77,7 @@ export function HomeScreen() {
         <p className="mt-1 text-3xl font-bold">
           {boxes.due}
           <span className="ml-1 text-base font-normal">問</span>
+          {boxes.due > REVIEW_LIMIT && <span className="ml-2 text-sm font-normal text-slate-500">（「今日の復習だけ」は1回{REVIEW_LIMIT}問まで）</span>}
         </p>
         <div className="mt-4 space-y-2">
           <button
@@ -82,7 +89,8 @@ export function HomeScreen() {
             すぐ始める
           </button>
           <p className="text-sm text-slate-500">
-            範囲：{allTopics ? 'すべての論点' : `前回選んだ${setup.topics.length}論点`}{setupParts.length > 0 && `の${partNames(setupParts)}向け`}（{matched}問{setup.excludeRevised && '・2027年改定の問題を除く'}）。{'復習の期日が来た問題から先に出ます。'}
+            範囲：{allTopics ? 'すべての論点' : `前回選んだ${matchedTopics}論点`}{setupParts.length > 0 && `の${partNames(setupParts)}向け`}（{matched}問{setup.excludeRevised && '・2027年改定の問題を除く'}）。{'復習の期日が来た問題から先に出ます。'}
+            {dueOutside > 0 && `この範囲の外にも、期日の来た問題が${dueOutside}問あります（「今日の復習だけ」で出ます）。`}
           </p>
           <div className="grid grid-cols-2 gap-2 pt-1">
             <button
@@ -103,7 +111,9 @@ export function HomeScreen() {
       <section className="rounded-xl bg-white p-4 shadow-sm">
         <h2 className="text-sm text-slate-500">目標：2027年3月中に合格</h2>
         <p className="mt-1">
-          {daysLeft >= 0 ? (
+          {daysLeft === 0 ? (
+            <b>今日が3月の最終日です</b>
+          ) : daysLeft > 0 ? (
             <>
               あと <b className="text-2xl">{daysLeft}</b> 日
             </>
@@ -180,11 +190,11 @@ export function HomeScreen() {
           ].map((cell) => (
             <li key={cell.label} className="rounded bg-slate-50 py-2">
               <div className="text-base font-bold tabular-nums">{cell.value}</div>
-              <div className="text-slate-500">{cell.label}</div>
+              <div className="whitespace-nowrap text-slate-500">{cell.label}</div>
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-xs text-slate-500">正解すると次の箱へ進み、復習の間隔が 1・3・7・14・30日 と延びます。間違えると箱1に戻ります。</p>
+        <p className="mt-2 text-xs text-slate-500">正解すると次の箱へ進み、復習の間隔が 1・3・7・14・30日 と延びます。間違えると箱1に戻ります。日付は朝4時に切り替わります。</p>
       </section>
 
       <section className="rounded-xl bg-white p-4 shadow-sm">

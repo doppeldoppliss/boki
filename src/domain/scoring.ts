@@ -1,5 +1,6 @@
 // 採点ロジック（docs/plan.md 2章C）。画面にも保存にも依存しない純粋関数。
 // アプリの採点と、ブラインド解き直しの照合（scripts/blind-compare.ts）の両方で使う。
+import { DIRECTION_PAIRS } from './types'
 import type {
   ChoiceAnswer,
   Direction,
@@ -190,6 +191,47 @@ export function markNumeric(correct: NumericAnswer, response: NumericResponse): 
       direction: expected.direction === undefined ? null : given?.direction === expected.direction ? 'ok' : 'wrong',
     }
   })
+}
+
+/**
+ * 借方と貸方を入れかえれば正解になる答えか。初心者に多い「左右が逆」のまちがいを、ことばで知らせるために使う。
+ * そのままで正解の答えは false
+ */
+export function isSwapped(correct: JournalAnswer, response: JournalResponse): boolean {
+  if (scoreJournal(correct, response)) return false
+  return scoreJournal(correct, { debit: response.credit, credit: response.debit })
+}
+
+const SIDE_LABELS = { debit: '借方', credit: '貸方' } as const
+
+/**
+ * 入れ忘れらしい欄を、画面に出す短い言葉で返す（採点の前に一度だけ知らせるため）。
+ * - 仕訳：科目だけ・金額だけの行
+ * - 数値：答えの欄が2つ以上あって一部だけ空の欄と、向き（借方/貸方・益/損）を選んでいない欄
+ * 何も入れていない答えは、ここでは扱わない（「解答する」が押せない）
+ */
+export function missingInputs(question: Question, response: QuestionResponse): string[] {
+  const missing: string[] = []
+  if (question.type === 'journal' && response.type === 'journal') {
+    for (const side of ['debit', 'credit'] as const) {
+      response[side].forEach((line, i) => {
+        const hasAccount = line.account !== null && line.account !== ''
+        const hasAmount = line.amount !== null && line.amount !== 0
+        const where = `${SIDE_LABELS[side]}${i + 1}行目`
+        if (hasAccount && !hasAmount) missing.push(`${where}の金額`)
+        if (!hasAccount && hasAmount) missing.push(`${where}の科目`)
+      })
+    }
+  } else if (question.type === 'numeric' && response.type === 'numeric') {
+    question.answer.values.forEach((ask, i) => {
+      const given = response.values[i]
+      if (!given || given.value === null) missing.push(ask.label)
+      else if (ask.direction !== undefined && (given.direction === undefined || given.direction === null)) {
+        missing.push(`${ask.label}の向き（${DIRECTION_PAIRS[ask.direction].join('・')}）`)
+      }
+    })
+  }
+  return missing
 }
 
 export function scoreChoice(correct: ChoiceAnswer, response: ChoiceResponse): boolean {

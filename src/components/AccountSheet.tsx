@@ -21,7 +21,7 @@ export function AccountSheet({ title, choices, selected, onSelect, onClose }: Pr
   return (
     <div className="fixed inset-0 z-30 flex items-end justify-center md:items-center" role="dialog" aria-modal="true" aria-label={title}>
       <button type="button" aria-label="閉じる" className="absolute inset-0 bg-slate-900/40" onClick={onClose} />
-      <div className="relative w-full max-w-md rounded-t-2xl bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-xl md:rounded-2xl">
+      <div className="relative max-h-dvh w-full max-w-md overflow-y-auto rounded-t-2xl bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-xl md:rounded-2xl">
         <p className="mb-3 text-sm font-bold text-slate-600">{title}</p>
         <ul className="grid grid-cols-2 gap-2">
           {choices.map((account, i) => (

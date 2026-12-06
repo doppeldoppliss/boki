@@ -78,7 +78,7 @@ export function JournalInput({ choices, value, onChange, maxRows, marks }: Props
                           : 'border border-dashed border-slate-400 bg-white text-slate-400'
                     }`}
                   >
-                    <span className="line-clamp-2">{line.account ?? (marked ? '未選択' : '科目を選ぶ')}</span>
+                    <span className="line-clamp-3 text-xs min-[360px]:line-clamp-2 min-[360px]:text-sm md:text-base">{line.account ?? (marked ? '未選択' : '科目を選ぶ')}</span>
                   </button>
                   <div className="flex items-center">
                     <AmountInput
@@ -95,7 +95,7 @@ export function JournalInput({ choices, value, onChange, maxRows, marks }: Props
                       onClick={() => removeLine(side, index)}
                       disabled={marked}
                       aria-label={`${SIDE_NAMES[side]}${index + 1}行目を消す`}
-                      className={`h-12 w-8 shrink-0 text-xl text-slate-400 ${marked ? 'invisible' : ''}`}
+                      className={`ml-1 h-12 w-10 shrink-0 rounded-lg text-xl text-slate-500 ${marked ? 'invisible' : ''}`}
                     >
                       ×
                     </button>
@@ -123,8 +123,13 @@ export function JournalInput({ choices, value, onChange, maxRows, marks }: Props
           choices={choices}
           selected={pickingLine?.account ?? null}
           onSelect={(account) => {
-            updateLine(picking.side, picking.index, { account })
+            const { side, index } = picking
+            updateLine(side, index, { account })
             setPicking(null)
+            // 押した操作の中で入力欄に移すと、スマホでも数字のキーボードが出る
+            if (account !== null && (value[side][index]?.amount ?? null) === null) {
+              document.querySelector<HTMLInputElement>(`input[aria-label="${SIDE_NAMES[side]}${index + 1}行目の金額"]`)?.focus()
+            }
           }}
           onClose={() => setPicking(null)}
         />

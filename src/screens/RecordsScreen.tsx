@@ -1,13 +1,16 @@
 import { useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { allQuestions, questionById, topicById, topics } from '../data'
 import { studyDay } from '../domain/leitner'
 import { buildExport, mergeRecords, parseExport } from '../domain/records'
+import { playable, startEndless } from '../domain/session'
 import { WEAK_MIN_ATTEMPTS, accuracyByTopic, rate, weakTopics } from '../domain/stats'
 import { useStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
 import { percent } from './HomeScreen'
 
 export function RecordsScreen() {
+  const navigate = useNavigate()
   const { data, error, reload } = useStudyData()
   const [message, setMessage] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -50,6 +53,15 @@ export function RecordsScreen() {
     }
   }
 
+  /** 苦手論点だけを、問数を決めずに解く（前回「範囲を選ぶ」で選んだ範囲は変えない） */
+  const practice = async (topicId: string) => {
+    const pool = playable(allQuestions, data.settings.includeDraft)
+    const next = startEndless(pool, data.cards, { topics: [topicId], excludeRevised: data.settings.lastSetup?.excludeRevised ?? false }, new Date())
+    if (!next) return
+    await repo.saveSession(next)
+    navigate('/play')
+  }
+
   const toggleDraft = async (includeDraft: boolean) => {
     await repo.saveSettings({ ...data.settings, includeDraft })
     reload()
@@ -64,13 +76,16 @@ export function RecordsScreen() {
             {WEAK_MIN_ATTEMPTS}回以上解いて正答率が70％未満の論点が、ここに出ます。いまはありません。
           </p>
         ) : (
-          <ul className="mt-2 space-y-1 text-sm">
+          <ul className="mt-2 space-y-2 text-sm">
             {weak.map((id) => {
               const a = byTopic.get(id)
               return (
-                <li key={id} className="flex justify-between">
-                  <span>{topicById.get(id)?.name ?? id}</span>
+                <li key={id} className="flex items-center gap-2">
+                  <span className="flex-1">{topicById.get(id)?.name ?? id}</span>
                   <span className="font-bold text-rose-700">{a ? percent(rate(a)) : ''}</span>
+                  <button type="button" onClick={() => void practice(id)} className="h-10 shrink-0 rounded-lg border border-brand-700 px-3 text-sm font-bold text-brand-700">
+                    解く
+                  </button>
                 </li>
               )
             })}
@@ -128,7 +143,7 @@ export function RecordsScreen() {
                     <button
                       type="button"
                       onClick={() => void repo.removeFlag(flag.questionId).then(reload)}
-                      className="h-10 shrink-0 px-2 text-xs text-slate-500"
+                      className="h-10 shrink-0 rounded-lg border border-slate-300 px-3 text-sm text-slate-600"
                     >
                       外す
                     </button>

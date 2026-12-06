@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useLocation } from 'react-router'
+import { NavLink, Outlet, ScrollRestoration, useLocation } from 'react-router'
 
 const tabs = [
   { to: '/', label: 'ホーム', end: true },
@@ -19,6 +19,8 @@ export function Layout() {
       <main className="flex-1 px-4 py-4 pb-28">
         <Outlet />
       </main>
+      {/* 画面を変えたら、いちばん上から見せる（「戻る」では前の位置にもどる） */}
+      <ScrollRestoration />
 
       {!playing && (
         <nav className="fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)]">

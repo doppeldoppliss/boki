@@ -37,16 +37,22 @@ export function dueQuestions(
   })
 }
 
-/** 「今日の復習」：期日が古い順に上限まで選び、順番は混ぜる */
+/**
+ * 「今日の復習」：上限まで選び、順番は混ぜる。
+ * 上限を超えるときは、箱の小さい問題（直前にまちがえた問題＝箱1）を先に、同じ箱なら期日の古い問題を先に選ぶ
+ * （成績画面の「まちがえた問題は明日の復習に出ます」のとおり、前の日のまちがいが古い問題に押し出されないように）
+ */
 export function pickForReview(
   pool: readonly Question[],
   cards: ReadonlyMap<string, CardState>,
   today: string,
   random: () => number = Math.random,
 ): Question[] {
-  const due = dueQuestions(pool, cards, today).sort((a, b) =>
-    (cards.get(a.id)?.dueDay ?? '').localeCompare(cards.get(b.id)?.dueDay ?? ''),
-  )
+  const due = dueQuestions(pool, cards, today).sort((a, b) => {
+    const ca = cards.get(a.id)
+    const cb = cards.get(b.id)
+    return (ca?.box ?? 1) - (cb?.box ?? 1) || (ca?.dueDay ?? '').localeCompare(cb?.dueDay ?? '')
+  })
   return keepGroupsTogether(shuffle(due.slice(0, REVIEW_LIMIT), random), pool)
 }
 
