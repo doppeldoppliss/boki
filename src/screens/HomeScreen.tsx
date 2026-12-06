@@ -7,8 +7,8 @@ import { accuracyByField, rate, summarizeBoxes } from '../domain/stats'
 import { useStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
 
-/** 目標にする試験日（第175回 統一試験） */
-const EXAM_DAY = '2027-02-28'
+/** 目標の期限：2027年3月中の合格（ネット試験は3月4日〜31日。4月からは出題区分表が変わる） */
+const GOAL_DAY = '2027-03-31'
 
 export function percent(value: number | null): string {
   return value === null ? '—' : `${Math.round(value * 100)}％`
@@ -35,7 +35,7 @@ export function HomeScreen() {
   const setup = initialSetup(pool, data.settings.lastSetup)
   const matched = matchSetup(pool, setup).length
   const allTopics = setup.topics.length === new Set(pool.map((q) => q.topic)).size
-  const daysLeft = daysBetween(today, EXAM_DAY)
+  const daysLeft = daysBetween(today, GOAL_DAY)
   const draft = allQuestions.filter((q) => q.status === 'draft').length
   const verified = allQuestions.filter((q) => q.status === 'verified').length
 
@@ -98,17 +98,18 @@ export function HomeScreen() {
       </section>
 
       <section className="rounded-xl bg-white p-4 shadow-sm">
-        <h2 className="text-sm text-slate-500">試験まで</h2>
+        <h2 className="text-sm text-slate-500">目標：2027年3月中に合格</h2>
         <p className="mt-1">
           {daysLeft >= 0 ? (
             <>
               あと <b className="text-2xl">{daysLeft}</b> 日
             </>
           ) : (
-            '試験日を過ぎました'
+            '目標の期限を過ぎました'
           )}
-          <span className="ml-2 text-sm text-slate-500">（2027年2月28日 第175回 統一試験）</span>
+          <span className="ml-2 text-sm text-slate-500">（3月31日まで）</span>
         </p>
+        <p className="mt-1 text-xs text-slate-500">ネット試験は3月4日〜31日。1回目は3月中旬までに受けると、受け直しができます。</p>
       </section>
 
       <section className="rounded-xl bg-white p-4 shadow-sm">
