@@ -277,6 +277,13 @@ const BANNERS: Record<AttemptResult, { text: string; style: string }> = {
   unknown: { text: 'わからない', style: 'bg-slate-500' },
 }
 
+/** 採点した瞬間に画面のまん中に一瞬出すマーク。「わからない」は出さない */
+const FLASHES: Record<AttemptResult, { mark: string; text: string; style: string } | null> = {
+  correct: { mark: '○', text: '正解', style: 'text-emerald-600 ring-emerald-500' },
+  wrong: { mark: '×', text: '不正解', style: 'text-rose-600 ring-rose-500' },
+  unknown: null,
+}
+
 /**
  * 答えの入力欄。解答したあと（outcome あり）は、入力したときの形のまま読み取り専用にして、
  * 上に正誤の帯を出し、まちがえた欄を赤くする。
@@ -297,6 +304,8 @@ function AnswerForm({
   const [choice, setChoice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const card = useRef<HTMLElement>(null)
+  // 問題が出た直後の押しまちがい（前の問題の「次の問題へ」の2回押し）で、選択肢を選ばないようにする
+  const [shownAt] = useState(() => performance.now())
 
   const answered = outcome !== null
   useEffect(() => {
@@ -320,7 +329,13 @@ function AnswerForm({
     input = <NumericInput asks={question.answer.values} value={numeric} onChange={setNumeric} {...(marks ? { marks } : {})} />
   } else {
     response = { type: 'choice', choice }
-    input = <ChoiceInput choices={choices} value={choice} onChange={setChoice} {...(scored ? { correct: question.answer.choice } : {})} />
+    // 択一は、選んだらすぐ解答にする（「解答する」を押す手間をはぶく）
+    const pick = (c: string) => {
+      if (busy || performance.now() - shownAt < TAP_GUARD_MS) return
+      setChoice(c)
+      send({ type: 'choice', choice: c })
+    }
+    input = <ChoiceInput choices={choices} value={choice} onChange={pick} {...(scored ? { correct: question.answer.choice } : {})} />
   }
 
   const send = (r: QuestionResponse | null) => {
@@ -346,9 +361,18 @@ function AnswerForm({
   }
 
   const banner = outcome ? BANNERS[outcome.result] : null
+  const flash = outcome ? FLASHES[outcome.result] : null
 
   return (
     <>
+      {flash && (
+        <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center" aria-hidden>
+          <div className={`result-flash flex h-36 w-36 flex-col items-center justify-center rounded-full bg-white/95 shadow-lg ring-4 ${flash.style}`}>
+            <span className="text-6xl leading-none font-bold">{flash.mark}</span>
+            <span className="mt-1 text-lg font-bold">{flash.text}</span>
+          </div>
+        </div>
+      )}
       {/* scroll-m：上の見出しと下の操作ボタンに隠れない位置で止める */}
       <section ref={card} className="scroll-mt-16 scroll-mb-24 overflow-hidden rounded-xl bg-white shadow-sm">
         {banner && (
@@ -378,20 +402,24 @@ function AnswerForm({
               <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
                 まだ入れていない欄があります：{warned.items.join('、')}。このまま採点するときは、もう一度「解答する」を押してください。
               </p>
+            ) : question.type === 'choice' ? (
+              <p className="mb-2 text-center text-xs text-slate-500">選択肢を押すと、すぐ採点します。</p>
             ) : null
           }
         >
           <button type="button" onClick={() => send(null)} disabled={busy} className="h-12 flex-1 rounded-lg border border-slate-300 bg-white text-sm text-slate-600">
             わからない
           </button>
-          <button
-            type="button"
-            onClick={trySubmit}
-            disabled={busy || !hasInput(response)}
-            className="h-12 flex-[2] rounded-lg bg-brand-700 font-bold text-white disabled:bg-slate-300"
-          >
-            解答する
-          </button>
+          {question.type !== 'choice' && (
+            <button
+              type="button"
+              onClick={trySubmit}
+              disabled={busy || !hasInput(response)}
+              className="h-12 flex-[2] rounded-lg bg-brand-700 font-bold text-white disabled:bg-slate-300"
+            >
+              解答する
+            </button>
+          )}
         </ActionBar>
       )}
     </>

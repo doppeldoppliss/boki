@@ -24,9 +24,9 @@ export function JournalTable({ debit, credit }: { debit: readonly JournalLineInp
   const rows = Math.max(d.length, c.length, 1)
   const cell = (line: { account: string; amount: number } | undefined) =>
     line ? (
-      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-        <span>{line.account}</span>
-        <span className="ml-auto tabular-nums">{formatAmount(line.amount)}</span>
+      <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-1.5">
+        <span className="leading-snug">{line.account}</span>
+        <span className="whitespace-nowrap tabular-nums">{formatAmount(line.amount)}</span>
       </div>
     ) : (
       d.length === 0 && c.length === 0 && <span className="text-slate-400">（入力なし）</span>

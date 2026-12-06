@@ -8,6 +8,20 @@
   --color-brand-800: #115e59;
 }
 
+/* 採点した瞬間に、画面のまん中に ○／× を一瞬出す（動きを減らす設定の端末では出さない） */
+@keyframes result-flash {
+  0% { opacity: 0; transform: scale(0.6); }
+  15% { opacity: 1; transform: scale(1); }
+  70% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1); }
+}
+.result-flash {
+  animation: result-flash 0.8s ease-out forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .result-flash { display: none; }
+}
+
 html {
   -webkit-text-size-adjust: 100%;
 }
