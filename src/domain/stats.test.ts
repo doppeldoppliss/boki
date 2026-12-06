@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { accuracyByField, accuracyByTopic, rate, summarizeBoxes, weakTopics } from './stats'
+import { accuracyByField, accuracyByPart, accuracyByTopic, rate, summarizeBoxes, weakTopics } from './stats'
 import { makeAttempt, makeCard, makeQuestion } from './testing'
 
 const questions = [
@@ -37,6 +37,28 @@ describe('正答率', () => {
   it('rate：解いていなければ null', () => {
     expect(rate({ attempts: 0, correct: 0 })).toBeNull()
     expect(rate({ attempts: 4, correct: 3 })).toBe(0.75)
+  })
+})
+
+describe('accuracyByPart（大問ごとの正答率）', () => {
+  const pool = [
+    makeQuestion('P1', { examSection: [1] }),
+    makeQuestion('P13', { examSection: [1, 3] }),
+    makeQuestion('P4', { examSection: [4], field: 'industrial' }),
+  ]
+  const ids = new Map(pool.map((q) => [q.id, q]))
+
+  it('2つの大問の練習になる問題は、両方の大問に数える', () => {
+    const result = accuracyByPart(
+      [makeAttempt('P1', 'correct'), makeAttempt('P13', 'wrong'), makeAttempt('P13', 'correct'), makeAttempt('P4', 'unknown'), makeAttempt('GONE', 'correct')],
+      ids,
+    )
+    expect(result.get('1')).toEqual({ attempts: 3, correct: 2 })
+    expect(result.get('3')).toEqual({ attempts: 2, correct: 1 })
+    // makeQuestion は択一なので、第4問は(2)に入る
+    expect(result.get('4-2')).toEqual({ attempts: 1, correct: 0 })
+    expect(result.get('4-1')).toBeUndefined()
+    expect(result.get('5')).toBeUndefined()
   })
 })
 

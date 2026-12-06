@@ -9,10 +9,12 @@ interface Props {
   /** 採点後の表示。入力できなくし、mark が 'wrong' なら赤くする */
   readOnly?: boolean
   mark?: Mark
+  /** 入力前に薄く出す案内。金額でない数値（％・個・時間など）の欄で変える */
+  placeholder?: string
 }
 
 /** 金額の入力欄。数字キーボードを出し、3桁区切りで表示する */
-export function AmountInput({ value, onChange, label, className = '', readOnly = false, mark = null }: Props) {
+export function AmountInput({ value, onChange, label, className = '', readOnly = false, mark = null, placeholder = '金額' }: Props) {
   const wrong = mark === 'wrong'
   return (
     <input
@@ -22,7 +24,7 @@ export function AmountInput({ value, onChange, label, className = '', readOnly =
       enterKeyHint="done"
       aria-label={wrong ? `${label}（まちがい）` : label}
       aria-invalid={wrong || undefined}
-      placeholder={readOnly ? '未入力' : '金額'}
+      placeholder={readOnly ? '未入力' : placeholder}
       readOnly={readOnly}
       tabIndex={readOnly ? -1 : undefined}
       value={value === null ? '' : formatAmount(value)}

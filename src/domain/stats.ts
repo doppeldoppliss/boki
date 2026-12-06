@@ -1,4 +1,6 @@
 // 学習記録の集計（正答率・苦手論点・復習箱の内訳）。純粋関数。
+import { examPartsOf } from './examPart'
+import type { ExamPart } from './examPart'
 import { isDue } from './leitner'
 import type { CardState } from './leitner'
 import type { Attempt } from './records'
@@ -49,6 +51,25 @@ export function accuracyByField(
   questionById: ReadonlyMap<string, Question>,
 ): Map<Field, Accuracy> {
   return tally(attempts, questionById, (q) => q.field)
+}
+
+/** 大問ごとの正答率。2つ以上の大問の練習になる問題（第1問と第3問など）は、それぞれの大問に数える */
+export function accuracyByPart(
+  attempts: readonly Attempt[],
+  questionById: ReadonlyMap<string, Question>,
+): Map<ExamPart, Accuracy> {
+  const result = new Map<ExamPart, Accuracy>()
+  for (const attempt of attempts) {
+    const q = questionById.get(attempt.questionId)
+    if (!q) continue
+    for (const part of examPartsOf(q)) {
+      const current = result.get(part) ?? { attempts: 0, correct: 0 }
+      current.attempts++
+      if (attempt.result === 'correct') current.correct++
+      result.set(part, current)
+    }
+  }
+  return result
 }
 
 /** 苦手論点の id を、正答率の低い順に返す */

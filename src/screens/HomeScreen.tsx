@@ -1,10 +1,10 @@
 import { Link, useNavigate } from 'react-router'
 import { FIELD_NAMES, allQuestions, questionById, topics } from '../data'
-import { normalizeParts, partNames } from '../domain/examPart'
+import { EXAM_PARTS, normalizeParts, partNames } from '../domain/examPart'
 import { daysBetween, studyDay } from '../domain/leitner'
 import type { SessionState } from '../domain/records'
 import { initialSetup, matchSetup, pickForReview, playable, startEndless } from '../domain/session'
-import { accuracyByField, rate, summarizeBoxes } from '../domain/stats'
+import { accuracyByField, accuracyByPart, rate, summarizeBoxes } from '../domain/stats'
 import { useStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
 
@@ -32,6 +32,7 @@ export function HomeScreen() {
   const pool = playable(allQuestions, data.settings.includeDraft)
   const boxes = summarizeBoxes(pool, data.cards, today)
   const byField = accuracyByField(data.attempts, questionById)
+  const byPart = accuracyByPart(data.attempts, questionById)
   // 「すぐ始める」の範囲：前回「範囲を選ぶ」で選んだ範囲。初めてならすべての論点
   const setup = initialSetup(pool, data.settings.lastSetup)
   const matched = matchSetup(pool, setup).length
@@ -137,6 +138,36 @@ export function HomeScreen() {
           })}
         </ul>
         <p className="mt-2 text-xs text-slate-500">合格ラインは70％です。</p>
+      </section>
+
+      <section className="rounded-xl bg-white p-4 shadow-sm">
+        <h2 className="text-sm text-slate-500">大問別の正答率</h2>
+        <ul className="mt-2 space-y-2">
+          {EXAM_PARTS.map((part) => {
+            const a = byPart.get(part.id) ?? { attempts: 0, correct: 0 }
+            const r = rate(a)
+            return (
+              <li key={part.id}>
+                <div className="flex items-baseline justify-between text-sm">
+                  <span>
+                    <b>{part.name}</b>
+                    <span className="ml-2 text-xs text-slate-500">
+                      {part.summary}・{part.points}点
+                    </span>
+                  </span>
+                  <span className="shrink-0">
+                    <b>{percent(r)}</b>
+                    <span className="ml-2 inline-block w-10 text-right text-xs text-slate-500">{a.attempts}回</span>
+                  </span>
+                </div>
+                <div className="mt-1 h-1.5 overflow-hidden rounded bg-slate-100">
+                  <div className={`h-full ${r !== null && r >= 0.7 ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${(r ?? 0) * 100}%` }} />
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+        <p className="mt-2 text-xs text-slate-500">配点の大きい大問から、70％を超えるようにしていきます。大問は「範囲を選ぶ」でしぼれます。</p>
       </section>
 
       <section className="rounded-xl bg-white p-4 shadow-sm">

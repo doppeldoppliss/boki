@@ -35,6 +35,7 @@ export function NumericInput({ asks, value, onChange, marks }: Props) {
                 className="w-36"
                 readOnly={marks !== undefined}
                 mark={mark?.value ?? null}
+                placeholder={ask.unit === '円' ? '金額' : '数値'}
               />
               {ask.unit && <span className="text-sm text-slate-600">{ask.unit}</span>}
               {ask.direction && (
