@@ -45,7 +45,7 @@
 
 - `npm run dev`：開発サーバー
 - `npm run validate`：問題データの機械チェック（エラーがあれば終了コード1）
-- `npm run build`：validate＋型チェック＋本番ビルド（PWA含む）
+- `npm run build`：validate＋型チェック＋本番ビルド（PWA含む）＋サービスワーカーの確認（`scripts/check-sw.ts`。端末に保存するファイルの一覧がおかしいと、通信のない場所で開けなくなるので、エラーにする）
 - `npm run typecheck`：型チェックのみ
 - `npm test`：Vitest
 - `npm run blind-export` / `npm run blind-compare`：ブラインド解き直し

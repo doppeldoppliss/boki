@@ -35,7 +35,9 @@ export default defineConfig({
       },
       workbox: {
         // 問題データはJSに同梱されるので、JS/CSS/HTMLをまとめてキャッシュすればオフラインで全問解ける
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
+        // manifest.webmanifest はプラグインが自分で一覧に足すので、ここには入れない。入れると同じファイルが
+        // 版ちがいで2回登録され、サービスワーカーがエラーになって何も保存されない（npm run build が確かめる）
+        globPatterns: ['**/*.{js,css,html,svg,png,ico}'],
       },
     }),
   ],
