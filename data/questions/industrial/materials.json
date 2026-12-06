@@ -293,5 +293,116 @@
     "explanation": "材料が届いて受け入れたので、材料勘定の借方に50kg×40円＝2,000円を記入します。代金は後で支払うので、買掛金の貸方に2,000円を記入します。仕掛品は、材料を製造に使ったときに記入する科目なので、まだ使いません。「仕訳なし」を選ぶのがよくあるまちがいで、注文のときとちがい、材料を受け入れたら仕訳をします。",
     "note": "注文しただけのときは仕訳なし。材料の引取運賃などの付随費用（材料副費）があれば、材料の金額にふくめる。",
     "meta": { "createdAt": "2026-12-07", "updatedAt": "2026-12-07", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-07" }
+  },
+  {
+    "id": "I-MAT-014",
+    "type": "numeric",
+    "field": "industrial",
+    "topic": "materials",
+    "examSection": [4],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 1,
+    "groupId": "G-MAT-002",
+    "context": "［資料］材料（当月。払出は先入先出法）\n月初：100kg、1kg 20円\n購入：400kg、購入代価1kg 20円\n　材料副費は購入代価の10％を予定配賦\n消費：直接材料400kg、間接材料40kg\n　予定消費価格は1kg 21円\n月末の実地棚卸：50kg（減耗は正常）",
+    "question": "当月に購入した材料の購入原価（材料勘定の借方に記入する額）を求めなさい。",
+    "choices": [],
+    "answer": {
+      "values": [
+        { "label": "材料の購入原価", "value": 8800, "unit": "円", "formula": "400*20*(1+0.1)" }
+      ]
+    },
+    "explanation": "材料の購入原価は、購入代価に材料副費（引取運賃や保管料など）を足したものです。この資料では、材料副費を実際の額ではなく、購入代価の10％で予定配賦しています。購入代価は400kg×20円＝8,000円、材料副費は8,000円×10％＝800円です。購入原価は8,000円＋800円＝8,800円で、1kgあたり22円です。",
+    "note": "材料副費の予定配賦額と実際発生額の差は、材料副費差異になる。",
+    "meta": { "createdAt": "2026-12-07", "updatedAt": "2026-12-07", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-07" }
+  },
+  {
+    "id": "I-MAT-015",
+    "type": "numeric",
+    "field": "industrial",
+    "topic": "materials",
+    "examSection": [4],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 1,
+    "groupId": "G-MAT-002",
+    "context": "［資料］材料（当月。払出は先入先出法）\n月初：100kg、1kg 20円\n購入：400kg、購入代価1kg 20円\n　材料副費は購入代価の10％を予定配賦\n消費：直接材料400kg、間接材料40kg\n　予定消費価格は1kg 21円\n月末の実地棚卸：50kg（減耗は正常）",
+    "question": "材料の消費額は予定消費価格で計算する。仕掛品勘定に振り替える直接材料費を求めなさい。",
+    "choices": [],
+    "answer": {
+      "values": [
+        { "label": "直接材料費", "value": 8400, "unit": "円", "formula": "400*21" }
+      ]
+    },
+    "explanation": "予定消費価格を使うときは、実際の購入単価ではなく、あらかじめ決めた単価で消費額を計算します。直接材料の消費量は400kgなので、21円×400kg＝8,400円を仕掛品勘定に振り替えます。間接材料40kgの分（21円×40kg＝840円）は、製造間接費勘定に振り替えます。予定消費価格を使うと、払い出しのたびに単価を調べなくても、消費額をすぐに計算できます。",
+    "note": "直接材料費 → 仕掛品、間接材料費 → 製造間接費。",
+    "meta": { "createdAt": "2026-12-07", "updatedAt": "2026-12-07", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-07" }
+  },
+  {
+    "id": "I-MAT-016",
+    "type": "numeric",
+    "field": "industrial",
+    "topic": "materials",
+    "examSection": [4],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 2,
+    "groupId": "G-MAT-002",
+    "context": "［資料］材料（当月。払出は先入先出法）\n月初：100kg、1kg 20円\n購入：400kg、購入代価1kg 20円\n　材料副費は購入代価の10％を予定配賦\n消費：直接材料400kg、間接材料40kg\n　予定消費価格は1kg 21円\n月末の実地棚卸：50kg（減耗は正常）",
+    "question": "材料消費価格差異を求め、借方差異か貸方差異かも答えなさい。実際の消費額は先入先出法で計算する。",
+    "choices": [],
+    "answer": {
+      "values": [
+        { "label": "材料消費価格差異", "value": 240, "unit": "円", "formula": "100*20+(400+40-100)*20*(1+0.1)-(400+40)*21", "direction": "借方" }
+      ]
+    },
+    "explanation": "実際の消費額は、先入先出法で、月初の100kg（1kg 20円）を先に使い、残りの340kgは当月の購入分（1kg 22円）を使ったと考えます。実際消費額は100kg×20円＋340kg×22円＝2,000円＋7,480円＝9,480円です。予定消費額は（400kg＋40kg）×21円＝9,240円です。予定9,240円−実際9,480円＝−240円で、実際のほうが多いので借方差異（不利差異）240円です。",
+    "note": "差異は「予定−実際」で計算し、マイナスなら借方差異。消費量には、直接材料と間接材料の両方を含める。",
+    "meta": { "createdAt": "2026-12-07", "updatedAt": "2026-12-07", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-07" }
+  },
+  {
+    "id": "I-MAT-017",
+    "type": "numeric",
+    "field": "industrial",
+    "topic": "materials",
+    "examSection": [4],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 2,
+    "groupId": "G-MAT-002",
+    "context": "［資料］材料（当月。払出は先入先出法）\n月初：100kg、1kg 20円\n購入：400kg、購入代価1kg 20円\n　材料副費は購入代価の10％を予定配賦\n消費：直接材料400kg、間接材料40kg\n　予定消費価格は1kg 21円\n月末の実地棚卸：50kg（減耗は正常）",
+    "question": "月末の材料の棚卸減耗費を求めなさい。金額は実際の単価で計算する（帳簿の数量と単価は先入先出法による）。",
+    "choices": [],
+    "answer": {
+      "values": [
+        { "label": "棚卸減耗費", "value": 220, "unit": "円", "formula": "(100+400-400-40-50)*20*(1+0.1)" }
+      ]
+    },
+    "explanation": "帳簿の月末数量は、月初100kg＋購入400kg−消費440kg＝60kgです。実地棚卸の数量は50kgなので、10kgが減っています（棚卸減耗）。先入先出法なので、月末に残っているのは当月の購入分（1kg 22円）です。棚卸減耗費は10kg×22円＝220円です。",
+    "note": "棚卸減耗費は実際の単価（ここでは購入原価の1kg 22円）で計算し、予定消費価格は使わない。",
+    "meta": { "createdAt": "2026-12-07", "updatedAt": "2026-12-07", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-07" }
+  },
+  {
+    "id": "I-MAT-018",
+    "type": "choice",
+    "field": "industrial",
+    "topic": "materials",
+    "examSection": [4],
+    "revision2027": null,
+    "status": "verified",
+    "difficulty": 1,
+    "groupId": "G-MAT-002",
+    "context": "［資料］材料（当月。払出は先入先出法）\n月初：100kg、1kg 20円\n購入：400kg、購入代価1kg 20円\n　材料副費は購入代価の10％を予定配賦\n消費：直接材料400kg、間接材料40kg\n　予定消費価格は1kg 21円\n月末の実地棚卸：50kg（減耗は正常）",
+    "question": "正常な棚卸減耗費は、どの勘定に振り替えるか。",
+    "choices": [
+      "製造間接費",
+      "仕掛品",
+      "売上原価",
+      "営業外費用"
+    ],
+    "answer": { "choice": "製造間接費" },
+    "explanation": "棚卸減耗は、保管中の目減りなどで、帳簿より実際の材料が少なくなったものです。正常な範囲の減耗は、製品を作るためにふつう生じる原価なので、製造原価になります。ただし、どの製品のためにかかったかが分からないので、仕掛品に直接入れず、製造間接費（間接経費）に振り替えます。異常な原因による減耗は、製造原価にせず、営業外費用などにします。",
+    "note": "仕訳は（借）製造間接費 220／（貸）材料 220。",
+    "meta": { "createdAt": "2026-12-07", "updatedAt": "2026-12-07", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-07" }
   }
 ]
