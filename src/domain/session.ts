@@ -184,6 +184,26 @@ export function pickNext(
   return picked
 }
 
+/** 出題の中でまちがえた問題（「わからない」を含む）のID。同じ問題は1回だけ、最初に出た順 */
+export function missedIds(session: Pick<SessionState, 'questionIds' | 'results'>): string[] {
+  const ids = new Set<string>()
+  session.results.forEach((result, i) => {
+    const id = session.questionIds[i]
+    if (id !== undefined && result !== 'correct') ids.add(id)
+  })
+  return [...ids]
+}
+
+/**
+ * 「まちがえた問題だけ解き直す」：前の出題でまちがえた問題を、出た順のまま出す（問数を決める出題）。
+ * まちがえた問題がなければ null。
+ */
+export function startRetry(session: Pick<SessionState, 'questionIds' | 'results'>, now: Date): SessionState | null {
+  const questionIds = missedIds(session)
+  if (questionIds.length === 0) return null
+  return { mode: 'retry', questionIds, index: 0, results: [], startedAt: now.toISOString() }
+}
+
 /** いま何周目か（その位置の問題が、この出題の中で何回目の出題か） */
 export function lapNumber(questionIds: readonly string[], index: number): number {
   const id = questionIds[index]

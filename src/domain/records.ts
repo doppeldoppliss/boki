@@ -41,7 +41,8 @@ export interface SetupOptions {
 
 /** 解いている途中の出題（解いている画面を読み込み直しても続きから出せるように保存する。ホームに「続きから」は出さない） */
 export interface SessionState {
-  mode: 'review' | 'custom'
+  /** review＝今日の復習、custom＝範囲を選んだ出題、retry＝前の出題でまちがえた問題の解き直し */
+  mode: 'review' | 'custom' | 'retry'
   /** 出題した問題を順に並べたもの。問数を決めない出題では、次の1問を決めるたびに末尾へ足す */
   questionIds: string[]
   /** 次に解く問題の位置。questionIds.length と同じなら解き終わり */

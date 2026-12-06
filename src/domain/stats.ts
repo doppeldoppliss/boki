@@ -121,6 +121,24 @@ export interface BoxSummary {
   due: number
 }
 
+/** 解いたことのある問題の数と、問題の数 */
+export interface Coverage {
+  solved: number
+  total: number
+}
+
+/** 論点ごとに、何問のうち何問を解いたことがあるか（問題のない論点は入らない） */
+export function coverageByTopic(pool: readonly Question[], cards: ReadonlyMap<string, CardState>): Map<string, Coverage> {
+  const result = new Map<string, Coverage>()
+  for (const q of pool) {
+    const current = result.get(q.topic) ?? { solved: 0, total: 0 }
+    current.total++
+    if (cards.has(q.id)) current.solved++
+    result.set(q.topic, current)
+  }
+  return result
+}
+
 export function summarizeBoxes(
   pool: readonly Question[],
   cards: ReadonlyMap<string, CardState>,

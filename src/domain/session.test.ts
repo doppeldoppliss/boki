@@ -6,12 +6,14 @@ import {
   keepGroupsTogether,
   lapNumber,
   matchSetup,
+  missedIds,
   pickForReview,
   pickNext,
   playable,
   REVIEW_LIMIT,
   shuffle,
   startEndless,
+  startRetry,
 } from './session'
 import { makeCard, makeQuestion, seededRandom } from './testing'
 
@@ -327,5 +329,31 @@ describe('startEndless（問数を決めない出題を始める）', () => {
 
   it('設定に合う問題がなければ null', () => {
     expect(startEndless(pool, new Map(), { topics: [], excludeRevised: false }, now)).toBeNull()
+  })
+})
+
+describe('missedIds・startRetry（まちがえた問題だけ解き直す）', () => {
+  const now = new Date('2026-12-10T03:00:00.000Z')
+  const done = {
+    questionIds: ['A', 'B', 'C', 'B', 'D', 'E'],
+    results: ['wrong', 'unknown', 'correct', 'wrong', 'correct'] as const,
+  }
+
+  it('まちがえた問題と「わからない」の問題を、出た順に1回ずつ。まだ解いていない問題は入れない', () => {
+    expect(missedIds({ ...done, results: [...done.results] })).toEqual(['A', 'B'])
+  })
+
+  it('まちがえた問題で、問数を決める出題を始める', () => {
+    expect(startRetry({ ...done, results: [...done.results] }, now)).toEqual({
+      mode: 'retry',
+      questionIds: ['A', 'B'],
+      index: 0,
+      results: [],
+      startedAt: now.toISOString(),
+    })
+  })
+
+  it('まちがえた問題がなければ null', () => {
+    expect(startRetry({ questionIds: ['A', 'B'], results: ['correct', 'correct'] }, now)).toBeNull()
   })
 })

@@ -4,7 +4,7 @@ import { allQuestions, questionById, topicById, topics } from '../data'
 import { studyDay } from '../domain/leitner'
 import { buildExport, mergeRecords, parseExport } from '../domain/records'
 import { playable, startEndless } from '../domain/session'
-import { WEAK_MIN_ATTEMPTS, accuracyByTopic, rate, weakTopics } from '../domain/stats'
+import { WEAK_MIN_ATTEMPTS, accuracyByTopic, coverageByTopic, rate, weakTopics } from '../domain/stats'
 import { useStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
 import { percent } from './HomeScreen'
@@ -20,7 +20,9 @@ export function RecordsScreen() {
 
   const byTopic = accuracyByTopic(data.attempts, questionById)
   const weak = weakTopics(byTopic)
-  const solvedTopics = topics.filter((t) => byTopic.has(t.id))
+  // 論点ごとに、一度でも解いた問題の数（過去問道場の「達成度」にあたる）
+  const coverage = coverageByTopic(playable(allQuestions, data.settings.includeDraft), data.cards)
+  const poolTopics = topics.filter((t) => coverage.has(t.id))
   const flags = [...data.flags].sort((a, b) => b.flaggedAt.localeCompare(a.flaggedAt))
 
   const exportRecords = async () => {
@@ -94,33 +96,36 @@ export function RecordsScreen() {
       </section>
 
       <section className="rounded-xl bg-white p-4 shadow-sm">
-        <h2 className="font-bold">論点ごとの正答率</h2>
-        {solvedTopics.length === 0 ? (
-          <p className="mt-2 text-sm text-slate-500">まだ解いた問題がありません。</p>
-        ) : (
-          <ul className="mt-2 divide-y divide-slate-100 text-sm">
-            {solvedTopics.map((t) => {
-              const a = byTopic.get(t.id) ?? { attempts: 0, correct: 0 }
-              const r = rate(a)
-              return (
-                <li key={t.id} className="py-2">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span>{t.name}</span>
-                    <span className="shrink-0">
-                      <b>{percent(r)}</b>
-                      <span className="ml-2 text-xs text-slate-500">
-                        {a.correct}/{a.attempts}回
-                      </span>
+        <h2 className="font-bold">論点ごとの正答率と進み具合</h2>
+        <p className="mt-1 text-xs text-slate-500">バーの右は、その論点で一度でも解いた問題の数です。</p>
+        <ul className="mt-2 divide-y divide-slate-100 text-sm">
+          {poolTopics.map((t) => {
+            const a = byTopic.get(t.id) ?? { attempts: 0, correct: 0 }
+            const r = rate(a)
+            const c = coverage.get(t.id) ?? { solved: 0, total: 0 }
+            return (
+              <li key={t.id} className="py-2">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span>{t.name}</span>
+                  <span className="shrink-0">
+                    <b>{percent(r)}</b>
+                    <span className="ml-2 text-xs text-slate-500">
+                      {a.correct}/{a.attempts}回
                     </span>
-                  </div>
-                  <div className="mt-1 h-1.5 overflow-hidden rounded bg-slate-100">
+                  </span>
+                </div>
+                <div className="mt-1 flex items-center gap-2">
+                  <div className="h-1.5 flex-1 overflow-hidden rounded bg-slate-100">
                     <div className={`h-full ${r !== null && r >= 0.7 ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${(r ?? 0) * 100}%` }} />
                   </div>
-                </li>
-              )
-            })}
-          </ul>
-        )}
+                  <span className={`w-24 shrink-0 text-right text-xs tabular-nums ${c.solved === c.total ? 'text-emerald-700' : 'text-slate-400'}`}>
+                    解いた {c.solved}/{c.total}問
+                  </span>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
       </section>
 
       <section className="rounded-xl bg-white p-4 shadow-sm">

@@ -5,6 +5,7 @@ import {
   accuracyByPart,
   accuracyByTopic,
   accuracyOf,
+  coverageByTopic,
   rate,
   recentAttempts,
   summarizeBoxes,
@@ -139,5 +140,16 @@ describe('summarizeBoxes', () => {
       mastered: 1,
       due: 1,
     })
+  })
+})
+
+describe('coverageByTopic（論点ごとの解いた問題の数）', () => {
+  it('論点ごとに、問題の数と解いたことのある問題の数を数える', () => {
+    const cards = new Map([makeCard('F1'), makeCard('M1'), makeCard('GONE')].map((c) => [c.questionId, c]))
+    const result = coverageByTopic(questions, cards)
+    expect(result.get('fixed-assets')).toEqual({ solved: 1, total: 2 })
+    expect(result.get('securities')).toEqual({ solved: 0, total: 1 })
+    expect(result.get('materials')).toEqual({ solved: 1, total: 1 })
+    expect(result.size).toBe(3)
   })
 })

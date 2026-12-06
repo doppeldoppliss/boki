@@ -52,6 +52,9 @@ export function HomeScreen() {
   const setupParts = normalizeParts(setup.parts)
   const daysLeft = daysBetween(today, GOAL_DAY)
   const pace = dailyPace(pool, data.cards, data.attempts, today)
+  // 一度でも解いた問題の割合（全問を一巡できているか）
+  const solved = pool.length - boxes.unseen
+  const solvedRate = pool.length === 0 ? null : solved / pool.length
   const draft = allQuestions.filter((q) => q.status === 'draft').length
   const verified = allQuestions.filter((q) => q.status === 'verified').length
 
@@ -163,6 +166,17 @@ export function HomeScreen() {
             </p>
           </div>
         )}
+        <div className="mt-3">
+          <div className="flex items-baseline justify-between text-sm">
+            <span className="font-bold">解いたことのある問題</span>
+            <span className="tabular-nums">
+              <b className="text-base">{solved}</b> ／ {pool.length}問（{percent(solvedRate)}）
+            </span>
+          </div>
+          <div className="mt-1 h-2 overflow-hidden rounded bg-slate-100">
+            <div className="h-full bg-brand-600" style={{ width: `${(solvedRate ?? 0) * 100}%` }} />
+          </div>
+        </div>
       </section>
 
       <section className="rounded-xl bg-white p-4 shadow-sm">

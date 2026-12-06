@@ -10,7 +10,7 @@ import type { CardState } from '../domain/leitner'
 import type { Attempt, AttemptResult, SessionState, StudySettings } from '../domain/records'
 import { aggregateSide, isSwapped, markJournal, markNumeric, missingInputs, scoreQuestion } from '../domain/scoring'
 import type { JournalResponse, NumericInput as NumericInputValue, QuestionResponse, ScoreResult } from '../domain/scoring'
-import { dueQuestions, lapNumber, matchSetup, pickForReview, pickNext, playable, shuffle } from '../domain/session'
+import { dueQuestions, lapNumber, matchSetup, missedIds, pickForReview, pickNext, playable, shuffle, startRetry } from '../domain/session'
 import type { Question } from '../domain/types'
 import { repo } from '../storage'
 
@@ -91,6 +91,14 @@ export function PlayScreen() {
           const picked = pickForReview(playable(allQuestions, settings.includeDraft), cards, studyDay(new Date()))
           if (picked.length === 0) return
           const next: SessionState = { mode: 'review', questionIds: picked.map((q) => q.id), index: 0, results: [], startedAt: new Date().toISOString() }
+          await repo.saveSession(next)
+          setEnding(false)
+          show(next)
+        }}
+        onRetry={async () => {
+          // 今回まちがえた問題だけを、続けて解き直す（いまの出題は終える）
+          const next = startRetry(current, new Date())
+          if (!next) return
           await repo.saveSession(next)
           setEnding(false)
           show(next)
@@ -177,7 +185,7 @@ export function PlayScreen() {
         <>
           <div className="flex items-center justify-between text-sm text-slate-500">
             <span>
-              {session.mode === 'review' ? '今日の復習' : '出題'}　{session.index + 1} / {total}
+              {MODE_NAMES[session.mode]}　{session.index + 1} / {total}
             </span>
             <Link to="/" className="flex h-10 shrink-0 items-center rounded-lg border border-slate-300 bg-white px-4 text-brand-700">
               中断する
@@ -270,6 +278,8 @@ function hasInput(response: QuestionResponse): boolean {
   if (response.type === 'numeric') return response.values.some((v) => v.value !== null)
   return response.choice !== null
 }
+
+const MODE_NAMES: Record<SessionState['mode'], string> = { review: '今日の復習', custom: '出題', retry: 'まちがえた問題の解き直し' }
 
 const BANNERS: Record<AttemptResult, { text: string; style: string }> = {
   correct: { text: '正解', style: 'bg-emerald-600' },
@@ -516,6 +526,10 @@ function ResultPanel({ question, outcome, isLast, onNext }: { question: Question
             </div>
           )}
           <p className="text-sm text-slate-500">{nextReviewText(outcome.card, new Date(outcome.card.lastAnsweredAt))}</p>
+          {/* 解説を読んだあと、資料や問題文を確かめに戻る（採点すると問題文は画面の上に流れているため） */}
+          <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="h-10 text-sm font-bold text-brand-700">
+            ↑ 問題文を見直す
+          </button>
         </div>
       </section>
 
@@ -552,6 +566,7 @@ function Summary({
   onClose,
   includeDraft,
   onReviewMore,
+  onRetry,
 }: {
   session: SessionState
   /** 問数を決めない出題か */
@@ -562,9 +577,12 @@ function Summary({
   includeDraft: boolean
   /** 今日の復習を、続けて次の回で解く */
   onReviewMore: () => Promise<void>
+  /** 今回まちがえた問題だけを解き直す */
+  onRetry: () => Promise<void>
 }) {
   const correct = session.results.filter((r) => r === 'correct').length
   const answered = session.results.length
+  const missed = missedIds(session).length
   // 「今日の復習だけ」を解き終えたとき、期日の来た問題がまだ残っているか（1回50問までのため）
   const reviewDone = session.mode === 'review' && onContinue === null
   const [remaining, setRemaining] = useState(0)
@@ -589,6 +607,12 @@ function Summary({
         <p className="mt-2 text-sm text-slate-500">
           {answered > 0 ? '間違えた問題と「わからない」の問題は、明日の復習に出ます。' : 'まだ1問も解いていません。'}
         </p>
+        {missed > 0 && (
+          <button type="button" onClick={() => void onRetry()} className="mt-3 h-12 w-full rounded-lg border border-brand-700 font-bold text-brand-700">
+            まちがえた {missed} 問だけ解き直す
+          </button>
+        )}
+        {missed > 0 && <p className="mt-1 text-xs text-slate-500">解き直しで正解しても、明日の復習には出ます。</p>}
         {remaining > 0 && (
           <>
             <p className="mt-3 text-sm font-bold text-slate-700">今日の復習が、まだ {remaining} 問残っています（1回50問まで）。</p>
