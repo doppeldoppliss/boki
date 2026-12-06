@@ -8,7 +8,7 @@ import { FIELD_NAMES, allQuestions, questionById, topicById } from '../data'
 import { BOX_INTERVAL_DAYS, applyAnswer, daysBetween, studyDay } from '../domain/leitner'
 import type { CardState } from '../domain/leitner'
 import type { Attempt, AttemptResult, SessionState, StudySettings } from '../domain/records'
-import { aggregateSide, isSwapped, markJournal, markNumeric, missingInputs, scoreQuestion } from '../domain/scoring'
+import { aggregateSide, hasDuplicatedAccount, isSwapped, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreQuestion } from '../domain/scoring'
 import type { JournalResponse, NumericInput as NumericInputValue, QuestionResponse, ScoreResult } from '../domain/scoring'
 import { dueQuestions, lapNumber, matchSetup, missedIds, pickForReview, pickNext, playable, shuffle, startRetry } from '../domain/session'
 import type { Question } from '../domain/types'
@@ -392,6 +392,12 @@ function AnswerForm({
         )}
         {outcome?.result === 'wrong' && question.type === 'journal' && scored?.type === 'journal' && isSwapped(question.answer, scored) && (
           <p className="bg-rose-50 px-4 py-2 text-sm font-bold text-rose-800">借方と貸方が逆です。左右を入れかえると正解です。</p>
+        )}
+        {outcome?.result === 'wrong' && question.type === 'journal' && scored?.type === 'journal' && hasDuplicatedAccount(scored) && (
+          <p className="bg-rose-50 px-4 py-2 text-sm font-bold text-rose-800">
+            同じ科目を同じ側に2行以上入れています（赤い科目）。本試験では、それだけで不正解です。1行にまとめて、合計の金額を入れてください。
+            {matchesWhenMerged(question.answer, scored) && '合計の金額は合っています。'}
+          </p>
         )}
         {(!outcome || scored) && (
           <div className="p-4">

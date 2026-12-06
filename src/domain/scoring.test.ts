@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isSwapped, markJournal, markNumeric, missingInputs, scoreChoice, scoreJournal, scoreNumeric, scoreQuestion } from './scoring'
+import { duplicatedAccounts, hasDuplicatedAccount, isSwapped, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreChoice, scoreJournal, scoreNumeric, scoreQuestion } from './scoring'
 import type { JournalMarks, JournalResponse } from './scoring'
 import type { JournalAnswer, NumericAnswer, Question } from './types'
 
@@ -23,16 +23,36 @@ describe('scoreJournal', () => {
     ).toBe(true)
   })
 
-  it('同じ側の同じ科目は合算して比べる', () => {
-    expect(
-      scoreJournal(sale, {
-        debit: [...sale.debit],
-        credit: [
-          { account: '備品', amount: 400000 },
-          { account: '備品', amount: 200000 },
-        ],
-      }),
-    ).toBe(true)
+  it('同じ側に同じ科目を2行入れたら、合計が合っていても不正解（本試験に合わせる）', () => {
+    const split: JournalResponse = {
+      debit: [...sale.debit],
+      credit: [
+        { account: '備品', amount: 400000 },
+        { account: '備品', amount: 200000 },
+      ],
+    }
+    expect(scoreJournal(sale, split)).toBe(false)
+    expect(matchesWhenMerged(sale, split)).toBe(true)
+    expect(hasDuplicatedAccount(split)).toBe(true)
+  })
+
+  it('同じ科目を借方と貸方に1回ずつ使うのは正解にできる', () => {
+    const both: JournalAnswer = { debit: [{ account: '仕入', amount: 300 }], credit: [{ account: '仕入', amount: 300 }] }
+    expect(scoreJournal(both, { debit: [...both.debit], credit: [...both.credit] })).toBe(true)
+  })
+
+  it('duplicatedAccounts：採点で無視する行（金額なし・科目なし）は重なりに数えない', () => {
+    expect([...duplicatedAccounts([
+      { account: '現金', amount: 100 },
+      { account: '現金', amount: null },
+      { account: '現金', amount: 0 },
+      { account: null, amount: 100 },
+    ])]).toEqual([])
+    expect([...duplicatedAccounts([
+      { account: '現金', amount: 100 },
+      { account: '売上', amount: 100 },
+      { account: '現金', amount: 200 },
+    ])]).toEqual(['現金'])
   })
 
   it('科目未選択・金額未入力の行は無視する', () => {
@@ -276,7 +296,7 @@ describe('markJournal（まちがえた欄を調べる）', () => {
     expect(marks.debit).toEqual({ lines: [ok, { account: 'wrong', amount: 'wrong' }], missing: 0 })
   })
 
-  it('同じ科目を2行に分けたときは合計で比べ、合わなければ両方の行の金額をまちがいにする', () => {
+  it('同じ科目を2行に分けたときは、両方の行の科目をまちがいにし、金額は合計で比べる', () => {
     const split = (a: number, b: number): JournalResponse => ({
       debit: [...sale.debit],
       credit: [
@@ -284,8 +304,9 @@ describe('markJournal（まちがえた欄を調べる）', () => {
         { account: '備品', amount: b },
       ],
     })
-    expect(markJournal(sale, split(400000, 200000)).credit).toEqual({ lines: [ok, ok], missing: 0 })
-    const wrong = { account: 'ok', amount: 'wrong' }
+    const merged = { account: 'wrong', amount: 'ok' }
+    expect(markJournal(sale, split(400000, 200000)).credit).toEqual({ lines: [merged, merged], missing: 0 })
+    const wrong = { account: 'wrong', amount: 'wrong' }
     expect(markJournal(sale, split(400000, 100000)).credit).toEqual({ lines: [wrong, wrong], missing: 0 })
   })
 

@@ -67,12 +67,41 @@ function sameTotals(a: Map<string, number>, b: Map<string, number>): boolean {
   return true
 }
 
-/** 仕訳：同じ側の同じ科目を合算したうえで、科目と金額の組が完全一致なら正解。行の順番は問わない */
-export function scoreJournal(correct: JournalAnswer, response: JournalResponse): boolean {
+/**
+ * 片側で2行以上に入れた科目（採点で無視する行は数えない）。
+ * 本試験では「同じ勘定科目を借方・貸方の中で２回使用すると、不正解」になる（借方と貸方に1回ずつは認める）。
+ */
+export function duplicatedAccounts(lines: readonly JournalLineInput[]): Set<string> {
+  const seen = new Set<string>()
+  const duplicated = new Set<string>()
+  for (const line of lines) {
+    if (line.account === null || line.account === '') continue
+    if (line.amount === null || line.amount === 0) continue
+    if (seen.has(line.account)) duplicated.add(line.account)
+    seen.add(line.account)
+  }
+  return duplicated
+}
+
+/** 同じ側に同じ科目を2行以上入れているか */
+export function hasDuplicatedAccount(response: JournalResponse): boolean {
+  return duplicatedAccounts(response.debit).size + duplicatedAccounts(response.credit).size > 0
+}
+
+/** 同じ側の同じ科目を合算して比べた結果（本試験の採点ではない。「1行にまとめれば正解」と知らせるために使う） */
+export function matchesWhenMerged(correct: JournalAnswer, response: JournalResponse): boolean {
   return (
     sameTotals(aggregateSide(correct.debit), aggregateSide(response.debit)) &&
     sameTotals(aggregateSide(correct.credit), aggregateSide(response.credit))
   )
+}
+
+/**
+ * 仕訳：科目と金額の組が完全一致なら正解。行の順番は問わない。
+ * 同じ側に同じ科目を2行以上入れたら、合計が合っていても不正解（本試験に合わせる。docs/plan.md 2章C）
+ */
+export function scoreJournal(correct: JournalAnswer, response: JournalResponse): boolean {
+  return !hasDuplicatedAccount(response) && matchesWhenMerged(correct, response)
 }
 
 /** 数値：すべての値が整数で一致し、向き（借方/貸方・益/損）を問う値は向きも一致して正解 */
@@ -125,7 +154,7 @@ function markSide(correctLines: readonly JournalLineInput[], lines: readonly Jou
     const amount = line.amount === null || line.amount === 0 ? null : line.amount
     if (account !== null && amount !== null) {
       if (correct.has(account)) {
-        // 同じ科目を何行かに分けて入れたときは、合計で比べる（採点と同じ）
+        // 同じ科目を何行かに分けて入れたときも、金額は合計で比べる（科目の欄は、あとで重なりとしてまちがいにする）
         marks[i] = { account: 'ok', amount: given.get(account) === correct.get(account) ? 'ok' : 'wrong' }
       } else {
         marks[i] = { account: 'wrong', amount: 'wrong' }
@@ -154,6 +183,14 @@ function markSide(correctLines: readonly JournalLineInput[], lines: readonly Jou
       rest.push(i)
     }
   }
+  // 同じ科目を2行以上に入れた行は、科目の欄をまちがいにする（本試験では不正解。1行にまとめる）
+  const duplicated = duplicatedAccounts(lines)
+  lines.forEach((line, i) => {
+    const mark = marks[i]
+    if (mark && line.account !== null && duplicated.has(line.account) && mark.account === 'ok') {
+      marks[i] = { ...mark, account: 'wrong' }
+    }
+  })
   // 残りの行は、足りない科目が残っていればその行のまちがいとして数える（足りない行数に二重に数えない）
   for (const i of rest) {
     const first = missing.keys().next()
