@@ -110,6 +110,20 @@ describe('matchSetup / pickNext', () => {
     expect(matchSetup(pool, options).map((q) => q.id)).toEqual(['A', 'B', 'C', 'D'])
   })
 
+  it('大問を選ぶと、その大問の問題だけを出す。選ばなければしぼらない', () => {
+    const byPart = [
+      makeQuestion('P1', { examSection: [1] }),
+      makeQuestion('P13', { examSection: [1, 3] }),
+      makeQuestion('P3', { examSection: [3] }),
+      makeQuestion('P4', { examSection: [4] }),
+    ]
+    const base = { topics: ['fixed-assets'], excludeRevised: false }
+    expect(matchSetup(byPart, { ...base, parts: ['3'] }).map((q) => q.id)).toEqual(['P13', 'P3'])
+    expect(matchSetup(byPart, { ...base, parts: ['1', '4-2'] }).map((q) => q.id)).toEqual(['P1', 'P13', 'P4'])
+    expect(matchSetup(byPart, { ...base, parts: [] }).map((q) => q.id)).toEqual(['P1', 'P13', 'P3', 'P4'])
+    expect(matchSetup(byPart, base).map((q) => q.id)).toEqual(['P1', 'P13', 'P3', 'P4'])
+  })
+
   it('期日が来た問題 → 未着手 → 期日前（箱が小さい順）→ 習得 の順に優先する', () => {
     const cards = cardsOf(
       makeCard('A', { box: 5, dueDay: '2026-12-01', mastered: true }),
@@ -271,6 +285,12 @@ describe('initialSetup（出題設定の初期値）', () => {
   it('前回の設定に合う問題が1問もなければ、すべての論点に戻す', () => {
     expect(initialSetup(pool, { topics: ['gone'], excludeRevised: false })).toEqual({ topics: ['fixed-assets', 'lease'], excludeRevised: false })
     expect(initialSetup([], { topics: ['lease'], excludeRevised: false })).toEqual({ topics: [], excludeRevised: false })
+  })
+
+  it('前回選んだ大問も引き継ぐ。合う問題がなければ、大問のしぼり込みも外す', () => {
+    expect(initialSetup(pool, { topics: ['lease'], excludeRevised: false, parts: ['1'] })).toEqual({ topics: ['lease'], excludeRevised: false, parts: ['1'] })
+    expect(initialSetup(pool, { topics: ['lease'], excludeRevised: false, parts: [] })).toEqual({ topics: ['lease'], excludeRevised: false })
+    expect(initialSetup(pool, { topics: ['lease'], excludeRevised: false, parts: ['5'] })).toEqual({ topics: ['fixed-assets', 'lease'], excludeRevised: false })
   })
 })
 

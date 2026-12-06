@@ -1,4 +1,5 @@
 // 出題する問題を選ぶ純粋ロジック。乱数は外から渡す（テストで結果を固定できるように）。
+import { matchesParts, normalizeParts } from './examPart'
 import { isDue, studyDay } from './leitner'
 import type { CardState } from './leitner'
 import type { SessionState, SetupOptions } from './records'
@@ -71,24 +72,32 @@ export function keepGroupsTogether(list: readonly Question[], order: readonly Qu
   return result
 }
 
-/** 出題設定に合う問題 */
+/** 出題設定に合う問題（選んだ論点。大問を選んでいれば、そのどれかに当てはまる問題だけ） */
 export function matchSetup(pool: readonly Question[], options: SetupOptions): Question[] {
   const topics = new Set(options.topics)
   return pool.filter(
-    (q) => topics.has(q.topic) && !(options.excludeRevised && q.revision2027 !== null),
+    (q) =>
+      topics.has(q.topic) &&
+      !(options.excludeRevised && q.revision2027 !== null) &&
+      matchesParts(q, options.parts),
   )
 }
 
 /**
  * 出題設定の初期値。前回の設定を引き継ぐ（出題できる問題がなくなった論点は外す）。
- * 前回の設定がないとき・前回の設定に合う問題が1問もないときは、問題のある論点をすべて選ぶ。
+ * 前回の設定がないとき・前回の設定に合う問題が1問もないときは、問題のある論点をすべて選ぶ（大問のしぼり込みも外す）。
  * ホームの「すぐ始める」はこの設定でそのまま出題し、「範囲を選ぶ」画面はこの設定から選び直す。
  */
 export function initialSetup(pool: readonly Question[], last?: SetupOptions): SetupOptions {
   const available = [...new Set(pool.map((q) => q.topic))]
   if (last) {
     const has = new Set(available)
-    const options: SetupOptions = { topics: last.topics.filter((t) => has.has(t)), excludeRevised: last.excludeRevised }
+    const parts = normalizeParts(last.parts)
+    const options: SetupOptions = {
+      topics: last.topics.filter((t) => has.has(t)),
+      excludeRevised: last.excludeRevised,
+      ...(parts.length > 0 ? { parts } : {}),
+    }
     if (matchSetup(pool, options).length > 0) return options
   }
   return { topics: available, excludeRevised: last?.excludeRevised ?? false }

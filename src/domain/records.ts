@@ -1,4 +1,5 @@
 // 学習記録の形と、書き出し・読み込み（端末間の移行）の純粋ロジック。
+import type { ExamPart } from './examPart'
 import type { CardState } from './leitner'
 import type { QuestionResponse } from './scoring'
 
@@ -34,6 +35,8 @@ export interface SetupOptions {
   topics: string[]
   /** 2027年改定で廃止・変更の問題を除く */
   excludeRevised: boolean
+  /** 大問でしぼる。ない・空なら、しぼらない（選んだ論点の全問） */
+  parts?: ExamPart[]
 }
 
 /** 解いている途中の出題（解いている画面を読み込み直しても続きから出せるように保存する。ホームに「続きから」は出さない） */

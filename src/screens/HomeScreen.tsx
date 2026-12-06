@@ -1,5 +1,6 @@
 import { Link, useNavigate } from 'react-router'
 import { FIELD_NAMES, allQuestions, questionById, topics } from '../data'
+import { normalizeParts, partNames } from '../domain/examPart'
 import { daysBetween, studyDay } from '../domain/leitner'
 import type { SessionState } from '../domain/records'
 import { initialSetup, matchSetup, pickForReview, playable, startEndless } from '../domain/session'
@@ -35,6 +36,7 @@ export function HomeScreen() {
   const setup = initialSetup(pool, data.settings.lastSetup)
   const matched = matchSetup(pool, setup).length
   const allTopics = setup.topics.length === new Set(pool.map((q) => q.topic)).size
+  const setupParts = normalizeParts(setup.parts)
   const daysLeft = daysBetween(today, GOAL_DAY)
   const draft = allQuestions.filter((q) => q.status === 'draft').length
   const verified = allQuestions.filter((q) => q.status === 'verified').length
@@ -79,7 +81,7 @@ export function HomeScreen() {
             すぐ始める
           </button>
           <p className="text-sm text-slate-500">
-            範囲：{allTopics ? 'すべての論点' : `前回選んだ${setup.topics.length}論点`}（{matched}問{setup.excludeRevised && '・2027年改定の問題を除く'}）。{'復習の期日が来た問題から先に出ます。'}
+            範囲：{allTopics ? 'すべての論点' : `前回選んだ${setup.topics.length}論点`}{setupParts.length > 0 && `の${partNames(setupParts)}向け`}（{matched}問{setup.excludeRevised && '・2027年改定の問題を除く'}）。{'復習の期日が来た問題から先に出ます。'}
           </p>
           <div className="grid grid-cols-2 gap-2 pt-1">
             <button

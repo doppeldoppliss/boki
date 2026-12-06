@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { FIELD_NAMES, allQuestions, topics } from '../data'
+import { EXAM_PARTS, examPartsOf, matchesParts, normalizeParts } from '../domain/examPart'
+import type { ExamPart } from '../domain/examPart'
 import type { SetupOptions } from '../domain/records'
 import { initialSetup, matchSetup, playable, startEndless } from '../domain/session'
 import type { Field } from '../domain/types'
@@ -24,14 +26,26 @@ export function SetupScreen() {
   if (!data || !options) return <div className="p-4 text-slate-500">読み込み中…</div>
 
   const pool = playable(allQuestions, data.settings.includeDraft)
+  const parts = normalizeParts(options.parts)
+  // 論点ごとの問数は、選んだ大問に当てはまる問題だけを数える。大問ごとの問数は、論点の選択に関係なく数える
   const countByTopic = new Map<string, number>()
+  const countByPart = new Map<ExamPart, number>()
   for (const q of pool) {
     if (options.excludeRevised && q.revision2027 !== null) continue
+    for (const part of examPartsOf(q)) countByPart.set(part, (countByPart.get(part) ?? 0) + 1)
+    if (!matchesParts(q, parts)) continue
     countByTopic.set(q.topic, (countByTopic.get(q.topic) ?? 0) + 1)
   }
   const selected = new Set(options.topics)
   const matched = matchSetup(pool, options).length
 
+  const setParts = (next: ExamPart[]) => {
+    const { parts: _removed, ...rest } = options
+    setOptions(next.length > 0 ? { ...rest, parts: normalizeParts(next) } : rest)
+  }
+  const togglePart = (id: ExamPart) => {
+    setParts(parts.includes(id) ? parts.filter((p) => p !== id) : [...parts, id])
+  }
   const toggleTopic = (id: string) => {
     const next = new Set(selected)
     if (next.has(id)) next.delete(id)
@@ -58,6 +72,46 @@ export function SetupScreen() {
 
   return (
     <div className="space-y-4 pb-16">
+      <section className="rounded-xl bg-white p-4 shadow-sm">
+        <div className="mb-1 flex items-center justify-between">
+          <h2 className="font-bold">大問でしぼる</h2>
+          {parts.length > 0 && (
+            <button type="button" onClick={() => setParts([])} className="px-2 py-2 text-sm text-brand-700">
+              しぼらない
+            </button>
+          )}
+        </div>
+        <p className="mb-2 text-xs text-slate-500">
+          {parts.length === 0 ? '選ばなければ、下で選んだ論点の全問が出ます。' : '選んだ大問の練習になる問題だけが出ます（複数選べます）。'}
+        </p>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {EXAM_PARTS.map((p) => {
+            const on = parts.includes(p.id)
+            const count = countByPart.get(p.id) ?? 0
+            return (
+              <button
+                key={p.id}
+                type="button"
+                aria-pressed={on}
+                disabled={count === 0}
+                onClick={() => togglePart(p.id)}
+                className={`min-h-14 rounded-lg border px-3 py-2 text-left disabled:text-slate-300 ${
+                  on ? 'border-brand-700 bg-brand-700 text-white' : 'border-slate-300 bg-white'
+                }`}
+              >
+                <span className="flex items-baseline justify-between gap-1">
+                  <span className="font-bold">{p.name}</span>
+                  <span className="text-xs tabular-nums">{count}問</span>
+                </span>
+                <span className={`block text-xs ${on ? 'text-white/90' : 'text-slate-500'}`}>
+                  {p.summary}・{p.points}点
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
       {FIELDS.map((field) => {
         const fieldTopics = topics.filter((t) => t.field === field)
         const selectable = fieldTopics.filter((t) => (countByTopic.get(t.id) ?? 0) > 0)
