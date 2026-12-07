@@ -103,10 +103,11 @@ export function initialSetup(pool: readonly Question[], last?: SetupOptions): Se
       topics: last.topics.filter((t) => has.has(t)),
       excludeRevised: last.excludeRevised,
       ...(parts.length > 0 ? { parts } : {}),
+      ...(last.order ? { order: last.order } : {}),
     }
     if (matchSetup(pool, options).length > 0) return options
   }
-  return { topics: available, excludeRevised: last?.excludeRevised ?? false }
+  return { topics: available, excludeRevised: last?.excludeRevised ?? false, ...(last?.order ? { order: last.order } : {}) }
 }
 
 /**
@@ -131,8 +132,8 @@ export function startEndless(
  * - 回数が同じなら、次の優先順で選ぶ：
  *   1) 復習の期日が来た問題  2) まだ解いていない問題  3) 期日前の問題（箱が小さい順）  4) 習得した問題
  *   （2周目以降は、この出題で間違えた問題＝箱1 が先に来る）
- * - まだ解いていない問題は、論点の並び（pool の中で先に出てくる論点）の上から出す。初めて学ぶ人に、
- *   基礎の論点より先に決算整理や連結が出ないように（過去問道場の「分野指定」のように、習った論点だけを選んでもらう前提）
+ * - まだ解いていない問題は、ふだんは範囲の中からばらばらに出す（同じ論点ばかり続いて飽きないように）。
+ *   options.order が 'topic' のときは、論点の並び（pool の中で先に出てくる論点）の上から出す（基礎から順に進めたいとき）
  * - 優先度も同じなら、乱数で選ぶ
  * - 直前に出した問題は、ほかに問題があるかぎり続けて出さない
  * - 同じ資料（groupId）の問いは、問題データの順に続けて出す。資料の問いをすべて出し終えるまで、ほかの問題をはさまない
@@ -167,7 +168,7 @@ export function pickNext(
   /** 論点の並び（pool の中で最初に出てくる順）。まだ解いていない問題だけ、これで並べる */
   const topicRank = new Map<string, number>()
   for (const q of pool) if (!topicRank.has(q.topic)) topicRank.set(q.topic, topicRank.size)
-  const order = (q: Question, rankOfQ: number): number => (rankOfQ === 10 ? (topicRank.get(q.topic) ?? 0) : 0)
+  const order = (q: Question, rankOfQ: number): number => (options.order === 'topic' && rankOfQ === 10 ? (topicRank.get(q.topic) ?? 0) : 0)
   /** 今日の分（期日が来た問題・まだ解いていない問題） */
   const forToday = (q: Question): boolean => rank(q) <= 10
 
@@ -201,7 +202,7 @@ export function pickNext(
   return picked
 }
 
-/** 範囲の中で、次に出る新しい問題の論点（まだ解いていない問題がなければ null）。pool は論点の並び順 */
+/** 論点の順に出すとき、範囲の中で次に出る新しい問題の論点（まだ解いていない問題がなければ null）。pool は論点の並び順 */
 export function nextNewTopic(matched: readonly Question[], cards: ReadonlyMap<string, CardState>): string | null {
   return matched.find((q) => !cards.has(q.id))?.topic ?? null
 }

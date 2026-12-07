@@ -104,7 +104,7 @@ export function SetupScreen() {
   return (
     <div className="space-y-4 pb-16">
       <p className="px-1 text-sm leading-relaxed text-slate-600">
-        講義で習った論点だけを選ぶと、そこから出します（「すべて外す」を押してから選ぶと早いです）。新しい問題は、選んだ論点のうち上のものから順に出ます。
+        講義で習った論点だけを選ぶと、そこから出します（「すべて外す」を押してから選ぶと早いです）。新しい問題は、選んだ論点の中からばらばらに出ます（下の「出題のしかた」で論点の順にもできます）。
       </p>
 
       <section className="rounded-xl bg-white p-4 shadow-sm">
@@ -216,8 +216,23 @@ export function SetupScreen() {
       <section className="rounded-xl bg-white p-4 shadow-sm">
         <h2 className="mb-2 font-bold">出題のしかた</h2>
         <p className="text-sm leading-relaxed text-slate-600">
-          問数は決めません。「終わる」を押すまで、選んだ範囲から1問ずつ出し続けます。復習の期日が来た問題を先に出し、まだ解いていない問題は上の論点から順に出します。全問を一巡したら2周目に入り、間違えた問題から出します。
+          問数は決めません。「終わる」を押すまで、選んだ範囲から1問ずつ出し続けます。復習の期日が来た問題を先に出し、まだ解いていない問題は{options.order === 'topic' ? '上の論点から順に' : '範囲の中からばらばらに'}出します。全問を一巡したら2周目に入り、間違えた問題から出します。
         </p>
+        <label className="mt-2 flex min-h-12 items-center gap-3 text-sm">
+          <input
+            type="checkbox"
+            className="h-5 w-5 shrink-0 accent-brand-700"
+            checked={options.order === 'topic'}
+            onChange={(e) => {
+              const { order: _removed, ...rest } = options
+              setOptions(e.target.checked ? { ...rest, order: 'topic' } : rest)
+            }}
+          />
+          <span>
+            新しい問題を論点の順に出す
+            <span className="block text-xs text-slate-500">基礎から順に進めたいとき用。付けないと、範囲の中からばらばらに出ます。</span>
+          </span>
+        </label>
         {/* 2027年3月に受けるなら使わない設定なので、たたんでおく（付けたままなら開いて見せる） */}
         <details className="mt-2 rounded-lg bg-slate-50 px-3" open={options.excludeRevised}>
           <summary className="flex min-h-11 cursor-pointer items-center text-sm text-slate-600">くわしい設定</summary>

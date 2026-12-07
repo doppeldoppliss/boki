@@ -192,11 +192,32 @@ describe('matchSetup / pickNext', () => {
   })
 })
 
-describe('まだ解いていない問題は論点の並びの上から出す', () => {
+describe('まだ解いていない問題は、ふだんは範囲の中からばらばらに出す', () => {
+  const pool = [makeQuestion('B1', { topic: 'basics' }), makeQuestion('B2', { topic: 'basics' }), makeQuestion('C1', { topic: 'closing' }), makeQuestion('C2', { topic: 'closing' })]
+  const options = { topics: ['closing', 'basics'], excludeRevised: false }
+
+  it('下の論点の新しい問題も、最初から出る', () => {
+    const firsts = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((seed) => pickNext(pool, new Map(), options, today, [], seededRandom(seed))?.topic))
+    expect(firsts).toEqual(new Set(['basics', 'closing']))
+  })
+
+  it('期日が来た復習は、新しい問題より先に出す', () => {
+    const cards = cardsOf(makeCard('C2', { dueDay: today }))
+    for (let seed = 1; seed <= 10; seed++) expect(pickNext(pool, cards, options, today, [], seededRandom(seed))?.id).toBe('C2')
+  })
+
+  it('前回の設定から引き継ぐ（論点の順を選んでいなければ、ばらばらのまま）', () => {
+    expect(initialSetup(pool, options).order).toBeUndefined()
+    expect(initialSetup(pool, { ...options, order: 'topic' }).order).toBe('topic')
+    expect(initialSetup(pool, { topics: ['gone'], excludeRevised: false, order: 'topic' }).order).toBe('topic')
+  })
+})
+
+describe('論点の順を選んだときは、まだ解いていない問題を論点の並びの上から出す', () => {
   const basics = [makeQuestion('B1', { topic: 'basics' }), makeQuestion('B2', { topic: 'basics' })]
   const closing = [makeQuestion('C1', { topic: 'closing' }), makeQuestion('C2', { topic: 'closing' })]
   const pool = [...basics, ...closing]
-  const options = { topics: ['closing', 'basics'], excludeRevised: false }
+  const options = { topics: ['closing', 'basics'], excludeRevised: false, order: 'topic' as const }
 
   it('上の論点の新しい問題を解き終えるまで、下の論点の新しい問題は出さない', () => {
     for (let seed = 1; seed <= 20; seed++) {

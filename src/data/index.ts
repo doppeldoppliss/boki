@@ -15,7 +15,7 @@ const topicOrder = new Map(topics.map((t, i) => [t.id, i]))
 
 /**
  * 全問題。論点の並び（data/topics.json の順）にそろえる。論点の中は問題データの順のまま。
- * 新しい問題はこの並びで上の論点から出す（domain/session.ts の pickNext）
+ * 「新しい問題を論点の順に出す」を選んだときは、この並びで上の論点から出す（domain/session.ts の pickNext）
  */
 export const allQuestions: Question[] = Object.values(questionModules)
   .flat()

@@ -75,8 +75,8 @@ export function HomeScreen() {
   const setup = initialSetup(pool, data.settings.lastSetup)
   const matchedQuestions = matchSetup(pool, setup)
   const matched = matchedQuestions.length
-  // 次に出る新しい問題の論点（新しい問題は論点の並びの上から出す）
-  const nextTopic = nextNewTopic(matchedQuestions, data.cards)
+  // 論点の順に出すときだけ、次に出る新しい問題の論点を添える（ふだんは範囲の中からばらばらに出す）
+  const nextTopic = setup.order === 'topic' ? nextNewTopic(matchedQuestions, data.cards) : null
   // 大問でしぼったときに1問もなくなる論点は、選んだ数に入れない
   const matchedTopics = new Set(matchedQuestions.map((q) => q.topic)).size
   // 「すぐ始める」は範囲の中の問題しか出さないので、範囲の外にある期日の問題は「今日の復習だけ」で出す
@@ -105,7 +105,7 @@ export function HomeScreen() {
     await repo.saveSession(next)
     navigate('/play')
   }
-  const startPart = (part: ExamPart) => startWith({ topics: allTopicIds, excludeRevised, parts: [part] })
+  const startPart = (part: ExamPart) => startWith({ topics: allTopicIds, excludeRevised, parts: [part], ...(setup.order ? { order: setup.order } : {}) })
   const startTopic = (topic: string) => startWith({ topics: [topic], excludeRevised })
 
   const startReview = async () => {
@@ -154,7 +154,7 @@ export function HomeScreen() {
           <p className="text-sm text-slate-500">
             範囲：{allTopics ? 'すべての論点' : `前回選んだ${matchedTopics}論点`}
             {setupParts.length > 0 && `の${partNames(setupParts)}向け`}（{matched}問
-            {setup.excludeRevised && <b className="text-amber-700">・2027年改定の問題を除く</b>}）。復習の期日が来た問題から先に出し、そのあと新しい問題を論点の順に出します
+            {setup.excludeRevised && <b className="text-amber-700">・2027年改定の問題を除く</b>}）。復習の期日が来た問題から先に出し、そのあと新しい問題を{setup.order === 'topic' ? '論点の順に' : 'ばらばらに'}出します
             {nextTopic !== null && <>（次は「{topicById.get(nextTopic)?.name ?? nextTopic}」）</>}。
             {dueOutside > 0 && `この範囲の外にも、期日の来た問題が${dueOutside}問あります（「今日の復習だけ」で出ます）。`}
             {boxes.due > REVIEW_LIMIT && `「今日の復習だけ」は1回${REVIEW_LIMIT}問までです。`}

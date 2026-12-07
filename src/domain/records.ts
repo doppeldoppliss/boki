@@ -69,6 +69,8 @@ export interface SetupOptions {
   excludeRevised: boolean
   /** 大問でしぼる。ない・空なら、しぼらない（選んだ論点の全問） */
   parts?: ExamPart[]
+  /** まだ解いていない問題の出し方。'topic'＝論点の並びの上から。ないときは、範囲の中からばらばらに出す（飽きないように。docs/plan.md 6章36） */
+  order?: 'topic'
 }
 
 /** 解いている途中の出題（解いている画面を読み込み直しても続きから出せるように保存する。ホームに「続きから」は出さない） */
