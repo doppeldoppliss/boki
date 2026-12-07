@@ -153,10 +153,12 @@ export function HomeScreen() {
           </button>
           <p className="text-sm text-slate-500">
             範囲：{allTopics ? 'すべての論点' : `前回選んだ${matchedTopics}論点`}
-            {setupParts.length > 0 && `の${partNames(setupParts)}向け`}（{matched}問
-            {setup.excludeRevised && <b className="text-amber-700">・2027年改定の問題を除く</b>}）。復習の期日が来た問題から先に出し、そのあと新しい問題を{setup.order === 'topic' ? '論点の順に' : 'ばらばらに'}出します
-            {nextTopic !== null && <>（次は「{topicById.get(nextTopic)?.name ?? nextTopic}」）</>}。
-            {dueOutside > 0 && `この範囲の外にも、期日の来た問題が${dueOutside}問あります（「今日の復習だけ」で出ます）。`}
+            {/* 6つ全部を選んだときは、しぼっていないのと同じなので大問の名前を並べない */}
+            {setupParts.length > 0 && setupParts.length < EXAM_PARTS.length && `の${partNames(setupParts)}向け`}（{matched}問
+            {setup.excludeRevised && <b className="text-amber-700">・2027年改定の問題を除く</b>}）。
+            {/* 出す順の説明は、ふだんと違う「論点の順」のときだけ */}
+            {nextTopic !== null && <>新しい問題は論点の順に出します（次は「{topicById.get(nextTopic)?.name ?? nextTopic}」）。</>}
+            {dueOutside > 0 && `範囲の外にも、期日の来た問題が${dueOutside}問あります（「今日の復習だけ」で出ます）。`}
             {boxes.due > REVIEW_LIMIT && `「今日の復習だけ」は1回${REVIEW_LIMIT}問までです。`}
           </p>
           <div className="grid grid-cols-2 gap-2 pt-1">

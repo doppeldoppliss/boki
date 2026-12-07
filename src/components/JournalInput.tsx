@@ -245,10 +245,20 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
                 )}
               </div>
             )}
-            {!marked && value[side].length < maxRows && (
-              <button type="button" onMouseDown={keepFocus} onClick={() => addLine(side)} className="mt-2 h-10 px-1 text-sm font-bold text-brand-700">
-                ＋ 行を追加
-              </button>
+            {!marked && (value[side].length < maxRows || removed?.side === side) && (
+              <div className="mt-2 flex flex-wrap items-center gap-x-3">
+                {value[side].length < maxRows && (
+                  <button type="button" onMouseDown={keepFocus} onClick={() => addLine(side)} className="h-10 px-1 text-sm font-bold text-brand-700">
+                    ＋ 行を追加
+                  </button>
+                )}
+                {/* 「×」で消した直後だけ、消した側に小さく出す（数秒で消える） */}
+                {removed?.side === side && (
+                  <button type="button" onMouseDown={keepFocus} onClick={undoRemove} className="h-10 px-1 text-sm text-slate-600 underline">
+                    元に戻す
+                  </button>
+                )}
+              </div>
             )}
           </section>
         ))}
@@ -258,16 +268,6 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
           <p className="col-span-2 rounded-lg bg-amber-50 px-3 py-1.5 text-sm text-amber-900" role="status">
             合計が合っていません（借方 <span className="tabular-nums">{formatAmount(unbalanced.debit)}</span>・貸方{' '}
             <span className="tabular-nums">{formatAmount(unbalanced.credit)}</span>）
-          </p>
-        )}
-
-        {removed && !marked && (
-          <p className="col-span-2 flex items-center justify-between gap-2 rounded-lg bg-slate-800 px-3 py-1.5 text-sm text-white" role="status">
-            {SIDE_NAMES[removed.side]}
-            {removed.index + 1}行目（{removed.line.account ?? '科目なし'}）{removed.kind === 'clear' ? 'の中身' : ''}を消しました
-            <button type="button" onClick={undoRemove} className="h-9 shrink-0 rounded-md bg-white px-3 font-bold text-slate-800">
-              元に戻す
-            </button>
           </p>
         )}
 

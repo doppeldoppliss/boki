@@ -9,7 +9,7 @@ import { NumericInput } from '../components/NumericInput'
 import { Sentences } from '../components/Sentences'
 import { FIELD_NAMES, allQuestions, questionById, topicById } from '../data'
 import { formatAmount } from '../domain/amount'
-import { BOX_INTERVAL_DAYS, applyAnswer, daysBetween, studyDay } from '../domain/leitner'
+import { applyAnswer, daysBetween, studyDay } from '../domain/leitner'
 import type { CardState } from '../domain/leitner'
 import { dailyPace, dayMilestone, progressAfter } from '../domain/pace'
 import type { DayProgress } from '../domain/pace'
@@ -483,16 +483,9 @@ function AnswerForm({
   const trySubmitRef = useRef(trySubmit)
   trySubmitRef.current = trySubmit
 
-  // 「わからない」は2回押して確定する（押しまちがいで、正解を見ないまま記録されないように）。答えを変えたら1回目からにもどる
-  const [unknownArmed, setUnknownArmed] = useState<{ key: string; at: number } | null>(null)
-  const armed = unknownArmed !== null && unknownArmed.key === responseKey ? unknownArmed : null
+  // 「わからない」は1回で正解を見る（2026-12-08 本人の希望。表示直後の押しまちがいは ActionBar の TAP_GUARD_MS で防ぐ）
   const pressUnknown = () => {
     if (busy) return
-    if (armed === null) {
-      setUnknownArmed({ key: responseKey, at: performance.now() })
-      return
-    }
-    if (performance.now() - armed.at < TAP_GUARD_MS) return
     send(null)
   }
 
@@ -593,13 +586,13 @@ function AnswerForm({
         >
           <button
             type="button"
-            // マウスで押してもフォーカスを残さない（1回押したあとの Enter で「わからない」が確定しないように）
+            // マウスで押してもフォーカスを残さない（あとの Enter がこのボタンに行かないように）
             onMouseDown={keepFocus}
             onClick={pressUnknown}
             disabled={busy}
-            className={`h-12 flex-1 rounded-lg border text-sm ${armed ? 'border-amber-500 bg-amber-50 font-bold text-amber-900' : 'border-slate-300 bg-white text-slate-600'}`}
+            className="h-12 flex-1 rounded-lg border border-slate-300 bg-white text-sm text-slate-600"
           >
-            {armed ? 'もう一度押すと正解を見る' : 'わからない'}
+            わからない
           </button>
           {question.type !== 'choice' && (
             <button
@@ -651,9 +644,8 @@ function nextReviewText(card: CardState, now: Date): string {
   if (card.mastered) return '習得しました。この問題は復習に出なくなります。'
   const days = daysBetween(studyDay(now), card.dueDay)
   const when = days <= 0 ? '今日' : days === 1 ? '明日' : `${days}日後`
-  // 期日より前に正解したときは箱が進まないので、間隔の日数と「いつ」が合わない。そのときは間隔を出さない
-  const interval = BOX_INTERVAL_DAYS[card.box]
-  return days === interval ? `次の復習は${when}（箱${card.box}・間隔${interval}日）` : `次の復習は${when}（箱${card.box}）`
+  // 箱の番号・間隔は「いつ」とくり返しになるので出さない（2026-12-08、表示を簡素に）
+  return `次の復習は${when}`
 }
 
 function ResultPanel({

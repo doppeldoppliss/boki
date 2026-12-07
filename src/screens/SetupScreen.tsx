@@ -104,7 +104,7 @@ export function SetupScreen() {
   return (
     <div className="space-y-4 pb-16">
       <p className="px-1 text-sm leading-relaxed text-slate-600">
-        講義で習った論点だけを選ぶと、そこから出します（「すべて外す」を押してから選ぶと早いです）。新しい問題は、選んだ論点の中からばらばらに出ます（下の「出題のしかた」で論点の順にもできます）。
+        講義で習った論点だけを選ぶと、そこから出します（「すべて外す」のあとに選ぶと早いです）。
       </p>
 
       <section className="rounded-xl bg-white p-4 shadow-sm">
