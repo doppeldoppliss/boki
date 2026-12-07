@@ -11,6 +11,21 @@ import { repo } from '../storage'
 
 const FIELDS: Field[] = ['commercial', 'industrial']
 
+/** 「すべて選ぶ」「すべて外す」の2つのボタン。もうその状態なら押せなくする */
+function SelectAllButtons({ allOn, noneOn, onChange, label }: { allOn: boolean; noneOn: boolean; onChange: (on: boolean) => void; label: string }) {
+  const style = 'h-10 rounded-lg border border-slate-300 px-3 text-sm font-bold text-brand-700 disabled:border-slate-200 disabled:text-slate-300'
+  return (
+    <div className="flex shrink-0 gap-2">
+      <button type="button" onClick={() => onChange(true)} disabled={allOn} aria-label={`${label}をすべて選ぶ`} className={style}>
+        すべて選ぶ
+      </button>
+      <button type="button" onClick={() => onChange(false)} disabled={noneOn} aria-label={`${label}をすべて外す`} className={style}>
+        すべて外す
+      </button>
+    </div>
+  )
+}
+
 export function SetupScreen() {
   const navigate = useNavigate()
   const { data, error } = useStudyData()
@@ -55,8 +70,11 @@ export function SetupScreen() {
     else next.add(id)
     setOptions({ ...options, topics: [...next] })
   }
-  const setField = (field: Field, on: boolean) => {
-    const ids = topics.filter((t) => t.field === field && (countByTopic.get(t.id) ?? 0) > 0).map((t) => t.id)
+  /** 問題のある論点（field を渡せば、その分野の中だけ） */
+  const selectableTopics = (field?: Field) =>
+    topics.filter((t) => (field === undefined || t.field === field) && (countByTopic.get(t.id) ?? 0) > 0).map((t) => t.id)
+  const setField = (field: Field | undefined, on: boolean) => {
+    const ids = selectableTopics(field)
     const next = new Set(selected)
     for (const id of ids) {
       if (on) next.add(id)
@@ -64,6 +82,9 @@ export function SetupScreen() {
     }
     setOptions({ ...options, topics: [...next] })
   }
+
+  const partsWithQuestions = EXAM_PARTS.filter((p) => (countByPart.get(p.id) ?? 0) > 0).map((p) => p.id)
+  const allTopicIds = selectableTopics()
 
   const start = async () => {
     const session = startEndless(pool, data.cards, options, new Date())
@@ -76,17 +97,18 @@ export function SetupScreen() {
   return (
     <div className="space-y-4 pb-16">
       <p className="px-1 text-sm leading-relaxed text-slate-600">
-        講義で習った論点だけを選ぶと、そこから出します。新しい問題は、選んだ論点のうち上のものから順に出ます。
+        講義で習った論点だけを選ぶと、そこから出します（「すべて外す」を押してから選ぶと早いです）。新しい問題は、選んだ論点のうち上のものから順に出ます。
       </p>
 
       <section className="rounded-xl bg-white p-4 shadow-sm">
-        <div className="mb-1 flex items-center justify-between">
+        <div className="mb-1 flex items-center justify-between gap-2">
           <h2 className="font-bold">大問でしぼる</h2>
-          {parts.length > 0 && (
-            <button type="button" onClick={() => setParts([])} className="h-10 rounded-lg px-3 text-sm text-brand-700">
-              しぼらない
-            </button>
-          )}
+          <SelectAllButtons
+            label="大問"
+            allOn={partsWithQuestions.every((id) => parts.includes(id))}
+            noneOn={parts.length === 0}
+            onChange={(on) => setParts(on ? partsWithQuestions : [])}
+          />
         </div>
         <p className="mb-2 text-xs text-slate-500">
           {parts.length === 0 ? '選ばなければ、下で選んだ論点の全問が出ます。' : '選んだ大問の練習になる問題だけが出ます（複数選べます）。'}
@@ -119,18 +141,27 @@ export function SetupScreen() {
         </div>
       </section>
 
+      <div className="flex items-center justify-between gap-2 px-1">
+        <h2 className="font-bold">論点</h2>
+        <SelectAllButtons
+          label="すべての論点"
+          allOn={allTopicIds.every((id) => selected.has(id))}
+          noneOn={allTopicIds.every((id) => !selected.has(id))}
+          onChange={(on) => setField(undefined, on)}
+        />
+      </div>
+
       {FIELDS.map((field) => {
         const fieldTopics = topics.filter((t) => t.field === field)
         const selectable = fieldTopics.filter((t) => (countByTopic.get(t.id) ?? 0) > 0)
-        const allOn = selectable.length > 0 && selectable.every((t) => selected.has(t.id))
+        const allOn = selectable.every((t) => selected.has(t.id))
+        const noneOn = selectable.every((t) => !selected.has(t.id))
         return (
           <section key={field} className="rounded-xl bg-white p-4 shadow-sm">
-            <div className="mb-1 flex items-center justify-between">
+            <div className="mb-1 flex items-center justify-between gap-2">
               <h2 className="font-bold">{FIELD_NAMES[field]}</h2>
               {selectable.length > 0 && (
-                <button type="button" onClick={() => setField(field, !allOn)} className="h-10 rounded-lg px-3 text-sm text-brand-700">
-                  {allOn ? 'すべて外す' : 'すべて選ぶ'}
-                </button>
+                <SelectAllButtons label={FIELD_NAMES[field]} allOn={allOn} noneOn={noneOn} onChange={(on) => setField(field, on)} />
               )}
             </div>
             <ul className="divide-y divide-slate-100">
@@ -195,7 +226,7 @@ export function SetupScreen() {
       <div className="fixed inset-x-0 bottom-[calc(2.9rem+env(safe-area-inset-bottom))] z-10 border-t border-slate-200 bg-white/95 px-4 py-2 backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center gap-3">
           <p className="flex-1 text-sm text-slate-600">
-            該当 <b>{matched}</b> 問
+            {allTopicIds.every((id) => !selected.has(id)) ? '論点を選んでください' : <>該当 <b>{matched}</b> 問</>}
           </p>
           <button
             type="button"
