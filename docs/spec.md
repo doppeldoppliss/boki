@@ -117,7 +117,7 @@ Dec 2, 2026 · @Nenokatas
 ### その他のデータ
 
 - `accounts.json`：勘定科目マスタ（科目名、区分、許容される別名）
-- `topics.json`：論点の一覧（前節の表と同じ）
+- `topics.json`：論点の一覧（前節の表と同じ）。並びは CPAラーニングの教科書の章の順にする（新しい問題はこの順に出し、範囲の画面・記録もこの順に並べる）
 - 問題ファイルは論点ごとに分ける（例：`questions/commercial/fixed-assets.json`）
 
 ## 画面と機能
