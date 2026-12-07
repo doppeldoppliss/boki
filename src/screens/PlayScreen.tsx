@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { CorrectAnswer, RevisionBadge } from '../components/AnswerView'
+import { CalculatorButton } from '../components/Calculator'
 import { ChoiceInput } from '../components/ChoiceInput'
 import { EMPTY_JOURNAL, JournalInput } from '../components/JournalInput'
 import { NumericInput } from '../components/NumericInput'
@@ -187,9 +188,12 @@ export function PlayScreen() {
             <span>
               {MODE_NAMES[session.mode]}　{session.index + 1} / {total}
             </span>
-            <Link to="/" className="flex h-10 shrink-0 items-center rounded-lg border border-slate-300 bg-white px-4 text-brand-700">
-              中断する
-            </Link>
+            <div className="flex gap-2">
+              <CalculatorButton />
+              <Link to="/" className="flex h-10 shrink-0 items-center rounded-lg border border-slate-300 bg-white px-4 text-brand-700">
+                中断する
+              </Link>
+            </div>
           </div>
           <div className="h-1.5 overflow-hidden rounded bg-slate-200">
             <div className="h-full bg-brand-600" style={{ width: `${((session.index + (outcome ? 1 : 0)) / total) * 100}%` }} />
@@ -244,9 +248,12 @@ function EndlessHeader({
           正解 {correct} / {answered} 問{answered > 0 && `　正答率 ${Math.round((correct / answered) * 100)}％`}
         </p>
       </div>
-      <button type="button" onClick={onEnd} className="h-10 shrink-0 rounded-lg border border-slate-300 bg-white px-4 text-brand-700">
-        終わる
-      </button>
+      <div className="flex gap-2">
+        <CalculatorButton />
+        <button type="button" onClick={onEnd} className="h-10 shrink-0 rounded-lg border border-slate-300 bg-white px-4 text-brand-700">
+          終わる
+        </button>
+      </div>
     </div>
   )
 }

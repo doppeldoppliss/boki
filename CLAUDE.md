@@ -55,7 +55,7 @@
 ## 構成
 
 - `data/`：問題データとマスタ（画面コードと分離）
-- `src/domain/`：型・採点（`scoring.ts`）・復習箱（`leitner.ts`）・出題選び（`session.ts`）・1日の目安（`pace.ts`）・大問でのしぼり込み（`examPart.ts`）・集計（`stats.ts`）・記録の形と書き出し/読み込み（`records.ts`）。すべて純粋関数＋テスト
+- `src/domain/`：型・採点（`scoring.ts`）・復習箱（`leitner.ts`）・出題選び（`session.ts`）・1日の目安（`pace.ts`）・大問でのしぼり込み（`examPart.ts`）・集計（`stats.ts`）・記録の形と書き出し/読み込み（`records.ts`）・電卓（`calculator.ts`）。すべて純粋関数＋テスト
 - `src/data/`：問題データの読み込み口
 - `src/storage/`：学習記録の保存。画面は `repo`（`StudyRepo` インターフェース）だけを使う。実装は `dexieRepo.ts`
 - `src/hooks/`：記録をまとめて読み込むフック
