@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { CorrectAnswer } from '../components/AnswerView'
+import { MasteryBar, MasteryLegend } from '../components/MasteryBar'
 import { Sentences } from '../components/Sentences'
 import { allQuestions, questionById, topicById, topics } from '../data'
 import { studyDay } from '../domain/leitner'
@@ -13,6 +14,8 @@ import {
   WEAK_MIN_ATTEMPTS,
   accuracyByTopic,
   coverageByTopic,
+  firstAttempts,
+  masteryByTopic,
   rate,
   recentAttemptsByTopic,
   recentMistakes,
@@ -20,12 +23,14 @@ import {
 } from '../domain/stats'
 import { useStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
+import { loadUiPref, saveUiPref } from '../storage/uiPrefs'
 import { percent } from './HomeScreen'
 
 export function RecordsScreen() {
   const navigate = useNavigate()
   const { data, error, reload } = useStudyData()
   const [message, setMessage] = useState<string | null>(null)
+  const [lastExportDay, setLastExportDay] = useState(() => loadUiPref('lastExportDay'))
   const fileInput = useRef<HTMLInputElement>(null)
 
   if (error) return <div className="rounded-xl bg-white p-4 text-slate-600 shadow-sm">記録の保存領域が使えません（{error}）。</div>
@@ -33,12 +38,16 @@ export function RecordsScreen() {
 
   // 論点ごとの正答率と苦手の判定は、論点ごとの直近の解答で出す（同じ日の解き直しは1回目だけ）。通算は小さく添える
   const byTopic = accuracyByTopic(recentAttemptsByTopic(data.attempts, questionById), questionById)
-  const byTopicTotal = accuracyByTopic(data.attempts, questionById)
+  // 初見正答率：各問題をはじめて解いたときだけで出す（本番に近い数字）
+  const byTopicFirst = accuracyByTopic(firstAttempts(data.attempts, questionById), questionById)
   const weak = weakTopics(byTopic)
   const today = studyDay(new Date())
   const mistakes = recentMistakes(data.attempts, questionById, today)
   // 論点ごとに、一度でも解いた問題の数（過去問道場の「達成度」にあたる）
-  const coverage = coverageByTopic(playable(allQuestions, data.settings.includeDraft), data.cards)
+  const pool = playable(allQuestions, data.settings.includeDraft)
+  const coverage = coverageByTopic(pool, data.cards)
+  // 論点ごとの定着度（復習箱のどこまで進んだか）
+  const mastery = masteryByTopic(pool, data.cards)
   const poolTopics = topics.filter((t) => coverage.has(t.id))
   const flags = [...data.flags].sort((a, b) => b.flaggedAt.localeCompare(a.flaggedAt))
 
@@ -52,6 +61,8 @@ export function RecordsScreen() {
     link.download = `boki2-records-${studyDay(now)}.json`
     link.click()
     URL.revokeObjectURL(url)
+    saveUiPref('lastExportDay', studyDay(now))
+    setLastExportDay(studyDay(now))
     setMessage(`記録を書き出しました（解答 ${records.attempts.length}件、疑義 ${records.flags.length}件）。`)
   }
 
@@ -173,29 +184,31 @@ export function RecordsScreen() {
       <section className="rounded-xl bg-white p-4 shadow-sm">
         <h2 className="font-bold">論点ごとの正答率と進み具合</h2>
         <p className="mt-1 text-xs text-slate-500">
-          正答率は論点ごとの直近{TOPIC_RECENT_LIMIT}回（同じ日の解き直しは1回目だけ）で出し、通算を小さく添えています。バーの右は、その論点で一度でも解いた問題の数です。
+          正答率は論点ごとの直近{TOPIC_RECENT_LIMIT}回（同じ日の解き直しは1回目だけ）で出し、「初見」（各問題をはじめて解いたときだけの正答率。本番に近い数字）を小さく添えています。帯は、その論点の問題が復習でどこまで進んだかです（不安定＝まちがえたばかり・はじめて正解したばかり、定着しかけ＝7日以上あけても正解、習得＝30日あけても正解）。
         </p>
-        <ul className="mt-2 divide-y divide-slate-100 text-sm">
+        <div className="mt-2">
+          <MasteryLegend />
+        </div>
+        <ul className="mt-1 divide-y divide-slate-100 text-sm">
           {poolTopics.map((t) => {
             const a = byTopic.get(t.id) ?? { attempts: 0, correct: 0 }
             const r = rate(a)
-            const total = rate(byTopicTotal.get(t.id) ?? { attempts: 0, correct: 0 })
+            const firstRate = rate(byTopicFirst.get(t.id) ?? { attempts: 0, correct: 0 })
+            const m = mastery.get(t.id)
             const c = coverage.get(t.id) ?? { solved: 0, total: 0 }
             return (
               <li key={t.id} className="py-2">
                 <div className="flex items-baseline justify-between gap-2">
                   <span>{t.name}</span>
                   <span className="shrink-0">
-                    <b>{percent(r)}</b>
+                    <b className={r !== null && r < 0.7 ? 'text-rose-700' : ''}>{percent(r)}</b>
                     <span className="ml-2 text-xs text-slate-500">
-                      {a.correct}/{a.attempts}回・通算 {percent(total)}
+                      {a.correct}/{a.attempts}回・初見 {percent(firstRate)}
                     </span>
                   </span>
                 </div>
                 <div className="mt-1 flex items-center gap-2">
-                  <div className="h-1.5 flex-1 overflow-hidden rounded bg-slate-100">
-                    <div className={`h-full ${r !== null && r >= 0.7 ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${(r ?? 0) * 100}%` }} />
-                  </div>
+                  {m && <MasteryBar mastery={m} className="flex-1" />}
                   <span className={`w-24 shrink-0 text-right text-xs tabular-nums ${c.solved === c.total ? 'text-emerald-700' : 'text-slate-500'}`}>
                     解いた {c.solved}/{c.total}問
                   </span>
@@ -270,6 +283,11 @@ export function RecordsScreen() {
         )}
         <p className="mt-3 text-xs text-slate-500">
           解答の記録 {data.attempts.length}件 ／ 解いた問題 {data.cards.size}問
+        </p>
+        <p className="mt-1 text-xs text-slate-500">
+          最後に書き出した日：
+          {lastExportDay ? `${Number(lastExportDay.slice(5, 7))}月${Number(lastExportDay.slice(8, 10))}日` : 'まだ書き出していません'}
+          （ときどき書き出しておくと、端末をなくしたり記録が消えたりしても戻せます）
         </p>
       </section>
 

@@ -5,7 +5,9 @@ import { EXAM_PARTS, examPartsOf, matchesParts, normalizeParts } from '../domain
 import type { ExamPart } from '../domain/examPart'
 import type { SetupOptions } from '../domain/records'
 import { initialSetup, matchSetup, playable, startEndless } from '../domain/session'
-import type { Field } from '../domain/types'
+import { masteryByTopic } from '../domain/stats'
+import type { Field, Question } from '../domain/types'
+import { MasteryBar, MasteryLegend } from '../components/MasteryBar'
 import { useStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
 
@@ -47,13 +49,18 @@ export function SetupScreen() {
   // 論点ごとに、一度でも解いた問題の数（過去問道場の「網羅度」のように、どこまで進んだかを見て選べるように）
   const solvedByTopic = new Map<string, number>()
   const countByPart = new Map<ExamPart, number>()
+  const inParts: Question[] = []
   for (const q of pool) {
     if (options.excludeRevised && q.revision2027 !== null) continue
     for (const part of examPartsOf(q)) countByPart.set(part, (countByPart.get(part) ?? 0) + 1)
     if (!matchesParts(q, parts)) continue
+    inParts.push(q)
     countByTopic.set(q.topic, (countByTopic.get(q.topic) ?? 0) + 1)
     if (data.cards.has(q.id)) solvedByTopic.set(q.topic, (solvedByTopic.get(q.topic) ?? 0) + 1)
   }
+  // 論点ごとの定着度（過去問道場のトロフィーにあたる。どこが不安定かを見て選べるように）
+  const mastery = masteryByTopic(inParts, data.cards)
+  const anySolved = solvedByTopic.size > 0
   const selected = new Set(options.topics)
   const matched = matchSetup(pool, options).length
 
@@ -150,6 +157,11 @@ export function SetupScreen() {
           onChange={(on) => setField(undefined, on)}
         />
       </div>
+      {anySolved && (
+        <div className="-mt-2 px-1">
+          <MasteryLegend />
+        </div>
+      )}
 
       {FIELDS.map((field) => {
         const fieldTopics = topics.filter((t) => t.field === field)
@@ -189,6 +201,7 @@ export function SetupScreen() {
                             </span>
                           )}
                         </span>
+                        {count > 0 && solved > 0 && mastery.has(t.id) && <MasteryBar mastery={mastery.get(t.id)!} className="mt-1" />}
                       </span>
                       <span className="w-10 shrink-0 text-right tabular-nums">{count}問</span>
                     </label>

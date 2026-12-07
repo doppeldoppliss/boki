@@ -7,6 +7,8 @@ import {
   accuracyOf,
   coverageByTopic,
   dueForecast,
+  firstAttempts,
+  masteryByTopic,
   recentAttemptsByTopic,
   recentMistakes,
   studyCalendar,
@@ -235,5 +237,49 @@ describe('recentMistakes（まちがいノート）', () => {
       { questionId: 'S1', result: 'wrong', day: '2026-12-10' },
       { questionId: 'F2', result: 'unknown', day: '2026-12-09' },
     ])
+  })
+})
+
+describe('firstAttempts（初見正答率に使う、各問題のはじめての解答）', () => {
+  it('問題ごとに、いちばん早い解答だけを古い順に返す。なくなった問題は数えない', () => {
+    const a1 = makeAttempt('F1', 'wrong', { answeredAt: '2026-12-01T01:00:00.000Z', day: '2026-11-30' })
+    const a2 = makeAttempt('F1', 'correct', { answeredAt: '2026-12-02T01:00:00.000Z', day: '2026-12-01' })
+    const b1 = makeAttempt('S1', 'correct', { answeredAt: '2026-11-29T01:00:00.000Z', day: '2026-11-28' })
+    const gone = makeAttempt('GONE', 'correct', { answeredAt: '2026-11-01T01:00:00.000Z' })
+    // 記録の並びが日時の順でなくても、日時で決める
+    expect(firstAttempts([a2, gone, a1, b1], byId)).toEqual([b1, a1])
+    expect(accuracyOf(firstAttempts([a2, a1, b1], byId))).toEqual({ attempts: 2, correct: 1 })
+  })
+
+  it('問題が修正されて rev が上がっても、はじめての解答は変えない', () => {
+    const old = makeAttempt('F2', 'correct', { answeredAt: '2026-12-01T01:00:00.000Z', rev: 1 })
+    const revised = makeAttempt('F2', 'wrong', { answeredAt: '2026-12-05T01:00:00.000Z', rev: 2 })
+    expect(firstAttempts([revised, old], byId)).toEqual([old])
+  })
+})
+
+describe('masteryByTopic（論点ごとの定着度）', () => {
+  it('未着手・箱1〜2・箱3〜5・習得に分ける。修正された問題は箱1〜2に数える', () => {
+    const pool = [
+      makeQuestion('A'),
+      makeQuestion('B'),
+      makeQuestion('C'),
+      makeQuestion('D'),
+      makeQuestion('E'),
+      makeQuestion('G', { meta: { ...makeQuestion('G').meta, rev: 2 } }),
+      makeQuestion('S', { topic: 'securities' }),
+    ]
+    const cards = new Map([
+      ['B', makeCard('B', { box: 1 })],
+      ['C', makeCard('C', { box: 2 })],
+      ['D', makeCard('D', { box: 3 })],
+      ['E', makeCard('E', { box: 5, mastered: true })],
+      ['G', makeCard('G', { box: 5, mastered: true, rev: 1 })],
+      ['S', makeCard('S', { box: 5 })],
+    ])
+    const result = masteryByTopic(pool, cards)
+    expect(result.get('fixed-assets')).toEqual({ unseen: 1, shaky: 3, settling: 1, mastered: 1 })
+    expect(result.get('securities')).toEqual({ unseen: 0, shaky: 0, settling: 1, mastered: 0 })
+    expect(result.size).toBe(2)
   })
 })

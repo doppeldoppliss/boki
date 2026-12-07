@@ -1,4 +1,5 @@
 import { Link, useNavigate } from 'react-router'
+import { InstallHint } from '../components/InstallHint'
 import { FIELD_NAMES, allQuestions, questionById, topicById, topics } from '../data'
 import { EXAM_PARTS, normalizeParts, partNames } from '../domain/examPart'
 import type { ExamPart } from '../domain/examPart'
@@ -13,6 +14,7 @@ import {
   accuracyByTopic,
   accuracyOf,
   dueForecast,
+  firstAttempts,
   rate,
   recentAttempts,
   recentAttemptsByTopic,
@@ -61,9 +63,11 @@ export function HomeScreen() {
   const forecast = dueForecast(pool, data.cards, today)
   // 正答率は直近の解答で出し、通算は小さく添える（はじめのころのまちがいが、いつまでも残らないように）
   const recent = recentAttempts(data.attempts, questionById)
-  const overall = { recent: accuracyOf(recent), total: accuracyOf(data.attempts.filter((a) => questionById.has(a.questionId))) }
-  const byField = { recent: accuracyByField(recent, questionById), total: accuracyByField(data.attempts, questionById) }
-  const byPart = { recent: accuracyByPart(recent, questionById), total: accuracyByPart(data.attempts, questionById) }
+  // 初見正答率：各問題をはじめて解いたときだけで出す（本番は毎回はじめての問題なので、いちばん本番に近い数字）
+  const first = firstAttempts(data.attempts, questionById)
+  const overall = { recent: accuracyOf(recent), total: accuracyOf(data.attempts.filter((a) => questionById.has(a.questionId))), first: accuracyOf(first) }
+  const byField = { recent: accuracyByField(recent, questionById), first: accuracyByField(first, questionById) }
+  const byPart = { recent: accuracyByPart(recent, questionById), first: accuracyByPart(first, questionById) }
   // 苦手論点は、論点ごとの直近の解答で決める（記録画面と同じ）
   const byTopic = accuracyByTopic(recentAttemptsByTopic(data.attempts, questionById), questionById)
   const weak = weakTopics(byTopic).filter((id) => pool.some((q) => q.topic === id))
@@ -120,6 +124,7 @@ export function HomeScreen() {
 
   return (
     <div className="space-y-4">
+      <InstallHint />
       <section className="rounded-xl bg-white p-4 shadow-sm">
         {/* 今日の目安は、ノルマに見えないよう1行で控えめに出す（過去問道場のように、主役は「解き始める」ボタン） */}
         <p className="mb-2 text-sm text-slate-500 tabular-nums">
@@ -285,11 +290,15 @@ export function HomeScreen() {
             {overall.recent.attempts}回・通算 {percent(rate(overall.total))}
           </span>
         </p>
+        <p className="mt-1 text-sm">
+          初見 <b className="text-base">{percent(rate(overall.first))}</b>
+          <span className="ml-2 text-slate-500">（はじめて解いた{overall.first.attempts}問のうち{overall.first.correct}問正解）</span>
+        </p>
         <ul className="mt-3 space-y-3">
           {(['commercial', 'industrial'] as const).map((field) => {
             const a = byField.recent.get(field) ?? { attempts: 0, correct: 0 }
             const r = rate(a)
-            const total = rate(byField.total.get(field) ?? { attempts: 0, correct: 0 })
+            const firstRate = rate(byField.first.get(field) ?? { attempts: 0, correct: 0 })
             return (
               <li key={field}>
                 <div className="flex items-baseline justify-between text-sm">
@@ -297,7 +306,7 @@ export function HomeScreen() {
                   <span>
                     <b className="text-base">{percent(r)}</b>
                     <span className="ml-2 text-slate-500">
-                      {a.attempts}回・通算 {percent(total)}
+                      {a.attempts}回・初見 {percent(firstRate)}
                     </span>
                   </span>
                 </div>
@@ -309,7 +318,7 @@ export function HomeScreen() {
           })}
         </ul>
         <p className="mt-2 text-xs text-slate-500">
-          合格ラインは70％です。直近{RECENT_LIMIT}回の解答で出しています（同じ日に同じ問題を解き直した分は、1回目だけを数えます）。復習が多い時期は、前にまちがえた問題が多く出るので低めに出ます。
+          合格ラインは70％です。直近{RECENT_LIMIT}回の解答で出しています（同じ日に同じ問題を解き直した分は、1回目だけを数えます）。復習が多い時期は、前にまちがえた問題が多く出るので低めに出ます。「初見」は、各問題をはじめて解いたときだけの正答率です。本番は毎回はじめての問題なので、いちばん本番に近い数字です（復習でくり返した問題は、答えを覚えたぶん高めに出ます）。
         </p>
       </section>
 
@@ -319,7 +328,7 @@ export function HomeScreen() {
           {EXAM_PARTS.map((part) => {
             const a = byPart.recent.get(part.id) ?? { attempts: 0, correct: 0 }
             const r = rate(a)
-            const total = rate(byPart.total.get(part.id) ?? { attempts: 0, correct: 0 })
+            const firstRate = rate(byPart.first.get(part.id) ?? { attempts: 0, correct: 0 })
             const low = r !== null && r < 0.7
             const available = matchSetup(pool, { topics: allTopicIds, excludeRevised, parts: [part.id] }).length > 0
             return (
@@ -348,7 +357,7 @@ export function HomeScreen() {
                     <span className="h-1.5 flex-1 overflow-hidden rounded bg-slate-100">
                       <span className={`block h-full ${r !== null && r >= 0.7 ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${(r ?? 0) * 100}%` }} />
                     </span>
-                    <span className="w-16 shrink-0 text-right text-xs text-slate-500">通算 {percent(total)}</span>
+                    <span className="w-16 shrink-0 text-right text-xs text-slate-500">初見 {percent(firstRate)}</span>
                     <span className={`w-12 shrink-0 text-right text-xs font-bold text-brand-700 ${low ? '' : 'opacity-60'}`}>{low ? '練習 ›' : '›'}</span>
                   </span>
                 </button>

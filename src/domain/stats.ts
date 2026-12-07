@@ -98,6 +98,21 @@ export function recentAttempts(
   return firsts.slice(-limit)
 }
 
+/**
+ * 各問題をはじめて解いたときの解答だけを返す（並びは古い順。問題がなくなった記録は数えない）。
+ * 初見正答率に使う。復習で同じ問題を解いた分は、問題を覚えたぶん高めに出るので混ぜない（本番は毎回はじめての問題）。
+ * 問題が修正されて rev が上がっても、はじめての解答は変えない（一度見た問題には変わりないため）。
+ */
+export function firstAttempts(attempts: readonly Attempt[], questionById: ReadonlyMap<string, Question>): Attempt[] {
+  const first = new Map<string, Attempt>()
+  for (const a of attempts) {
+    if (!questionById.has(a.questionId)) continue
+    const known = first.get(a.questionId)
+    if (!known || a.answeredAt < known.answeredAt) first.set(a.questionId, a)
+  }
+  return [...first.values()].sort((x, y) => (x.answeredAt < y.answeredAt ? -1 : x.answeredAt > y.answeredAt ? 1 : 0))
+}
+
 /** 全体の正答率（「わからない」も不正解として数える） */
 export function accuracyOf(attempts: readonly Attempt[]): Accuracy {
   return { attempts: attempts.length, correct: attempts.filter((a) => a.result === 'correct').length }
@@ -134,6 +149,34 @@ export function coverageByTopic(pool: readonly Question[], cards: ReadonlyMap<st
     const current = result.get(q.topic) ?? { solved: 0, total: 0 }
     current.total++
     if (cards.has(q.id)) current.solved++
+    result.set(q.topic, current)
+  }
+  return result
+}
+
+/**
+ * 論点ごとの定着度（過去問道場の網羅度とトロフィーにあたる）。解いた量ではなく、どこが不安定かを見せる。
+ * - unseen：まだ解いていない
+ * - shaky：箱1〜2（まちがえたばかり・はじめて正解したばかり）。問題が修正されて出し直しになった問題もここ
+ * - settling：箱3〜5（7日以上あけても正解できた）
+ * - mastered：習得（30日あけても正解できた）
+ */
+export interface Mastery {
+  unseen: number
+  shaky: number
+  settling: number
+  mastered: number
+}
+
+export function masteryByTopic(pool: readonly Question[], cards: ReadonlyMap<string, CardState>): Map<string, Mastery> {
+  const result = new Map<string, Mastery>()
+  for (const q of pool) {
+    const current = result.get(q.topic) ?? { unseen: 0, shaky: 0, settling: 0, mastered: 0 }
+    const card = cards.get(q.id)
+    if (!card) current.unseen++
+    else if (card.rev !== q.meta.rev || card.box <= 2) current.shaky++
+    else if (card.mastered) current.mastered++
+    else current.settling++
     result.set(q.topic, current)
   }
   return result

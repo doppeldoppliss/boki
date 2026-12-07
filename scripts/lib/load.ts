@@ -19,6 +19,8 @@ export interface LoadedData {
   sets: LoadedFile[]
   /** 模試（data/mocks/*） */
   mocks: LoadedFile[]
+  /** 姉妹問題の組（data/sisters.json。まだなければ空の配列） */
+  sisters: unknown
   /** JSONとして読めなかったファイル */
   parseIssues: Issue[]
 }
@@ -54,6 +56,8 @@ export function loadData(root: string = process.cwd()): LoadedData {
 
   const accounts = parse('data/accounts.json', readText(path.join(root, 'data/accounts.json')))
   const topics = parse('data/topics.json', readText(path.join(root, 'data/topics.json')))
+  const sistersPath = path.join(root, 'data/sisters.json')
+  const sisters = existsSync(sistersPath) ? parse('data/sisters.json', readText(sistersPath)) : []
 
   const readDir = (dir: string): LoadedFile[] => {
     const loaded: LoadedFile[] = []
@@ -70,7 +74,7 @@ export function loadData(root: string = process.cwd()): LoadedData {
   const files = readDir('data/questions')
   const sets = readDir('data/sets')
   const mocks = readDir('data/mocks')
-  return { accounts, topics, files, sets, mocks, parseIssues }
+  return { accounts, topics, files, sets, mocks, sisters, parseIssues }
 }
 
 /**
@@ -100,6 +104,21 @@ export function loadBaseline(root: string = process.cwd(), dir = 'data/questions
     return files
   } catch {
     return null
+  }
+}
+
+/** 前回コミット（HEAD）時点の1つのファイルを JSON として読む。git が使えない・ファイルがないときは undefined */
+export function loadBaselineJson(relative: string, root: string = process.cwd()): unknown {
+  try {
+    const text = execFileSync('git', ['show', `HEAD:${relative}`], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      maxBuffer: 64 * 1024 * 1024,
+    })
+    return JSON.parse(text.replace(/^﻿/, ''))
+  } catch {
+    return undefined
   }
 }
 
