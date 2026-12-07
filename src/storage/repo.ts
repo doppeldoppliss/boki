@@ -1,7 +1,7 @@
 // 学習記録の保存口。画面はこのインターフェースだけを使う（Dexie を直接触らない）。
 // 後でクラウド同期に差し替えるときは、この形を保ったまま実装を入れ替える。
 import type { CardState } from '../domain/leitner'
-import type { Attempt, Flag, RecordSet, SessionState, StudySettings } from '../domain/records'
+import type { Attempt, ExamAttempt, Flag, RecordSet, SessionState, StudySettings } from '../domain/records'
 
 export interface StudyRepo {
   /** 解答の記録と、その問題の復習箱の状態をまとめて保存する */
@@ -18,6 +18,13 @@ export interface StudyRepo {
   getSession(): Promise<SessionState | null>
   saveSession(session: SessionState): Promise<void>
   clearSession(): Promise<void>
+
+  /** 模試・大問まるごとの記録（途中のものも含む） */
+  getExamAttempts(): Promise<ExamAttempt[]>
+  /** 模試・大問まるごとの記録を保存する（途中の保存にも使う） */
+  saveExamAttempt(attempt: ExamAttempt): Promise<void>
+  /** 途中でやめた模試・大問の記録を消す */
+  removeExamAttempt(uid: string): Promise<void>
 
   getSettings(): Promise<StudySettings>
   saveSettings(settings: StudySettings): Promise<void>

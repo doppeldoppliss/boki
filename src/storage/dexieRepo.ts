@@ -3,7 +3,7 @@ import Dexie from 'dexie'
 import type { Table } from 'dexie'
 import type { CardState } from '../domain/leitner'
 import { DEFAULT_SETTINGS } from '../domain/records'
-import type { Attempt, Flag, RecordSet, SessionState, StudySettings } from '../domain/records'
+import type { Attempt, ExamAttempt, Flag, RecordSet, SessionState, StudySettings } from '../domain/records'
 import type { StudyRepo } from './repo'
 
 interface KeyValue {
@@ -16,6 +16,7 @@ class BokiDatabase extends Dexie {
   cards!: Table<CardState, string>
   flags!: Table<Flag, string>
   kv!: Table<KeyValue, string>
+  examAttempts!: Table<ExamAttempt, string>
 
   constructor() {
     super('boki2-drill')
@@ -24,6 +25,14 @@ class BokiDatabase extends Dexie {
       cards: 'questionId',
       flags: 'questionId',
       kv: 'key',
+    })
+    // 版2（2026-12）：模試・大問まるごとの記録を足した（docs/plan.md 6章28）
+    this.version(2).stores({
+      attempts: 'uid, questionId, day',
+      cards: 'questionId',
+      flags: 'questionId',
+      kv: 'key',
+      examAttempts: 'uid, targetId',
     })
   }
 }
@@ -73,6 +82,15 @@ export function createDexieRepo(): StudyRepo {
       await db.kv.delete(SESSION_KEY)
     },
 
+    getExamAttempts: () => db.examAttempts.toArray(),
+    async saveExamAttempt(attempt) {
+      requestPersist()
+      await db.examAttempts.put(attempt)
+    },
+    async removeExamAttempt(uid) {
+      await db.examAttempts.delete(uid)
+    },
+
     async getSettings() {
       const row = await db.kv.get(SETTINGS_KEY)
       return { ...DEFAULT_SETTINGS, ...(row?.value as Partial<StudySettings> | undefined) }
@@ -82,19 +100,21 @@ export function createDexieRepo(): StudyRepo {
     },
 
     async exportRecords(): Promise<RecordSet> {
-      const [attempts, cards, flags] = await Promise.all([
+      const [attempts, cards, flags, examAttempts] = await Promise.all([
         db.attempts.toArray(),
         db.cards.toArray(),
         db.flags.toArray(),
+        db.examAttempts.toArray(),
       ])
-      return { attempts, cards, flags }
+      return { attempts, cards, flags, examAttempts }
     },
     async replaceRecords(records) {
-      await db.transaction('rw', db.attempts, db.cards, db.flags, async () => {
-        await Promise.all([db.attempts.clear(), db.cards.clear(), db.flags.clear()])
+      await db.transaction('rw', [db.attempts, db.cards, db.flags, db.examAttempts], async () => {
+        await Promise.all([db.attempts.clear(), db.cards.clear(), db.flags.clear(), db.examAttempts.clear()])
         await db.attempts.bulkPut(records.attempts)
         await db.cards.bulkPut(records.cards)
         await db.flags.bulkPut(records.flags)
+        await db.examAttempts.bulkPut(records.examAttempts ?? [])
       })
     },
   }

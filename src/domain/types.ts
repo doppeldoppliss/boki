@@ -108,6 +108,92 @@ export interface ChoiceQuestion extends QuestionBase {
 
 export type Question = JournalQuestion | NumericQuestion | ChoiceQuestion
 
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
+
+/** 採点に使う問題の中身。一問一答の問題（Question）も、大問セットの中の問い（SetQuestion）もこの形を満たす */
+export type QuestionCore = DistributiveOmit<Question, 'status' | 'meta'>
+
+// ---- 大問セット・模試（docs/spec.md「大問セットと模試」、docs/plan.md 6章28） ----
+
+/** 本試験の大問。第4問は (1) 仕訳と (2) 計算に分ける。domain/examPart.ts の ExamPart と同じ */
+export type SetPart = '1' | '2' | '3' | '4-1' | '4-2' | '5'
+
+/** 大問セットの中の問い。status・meta はセットでまとめて持つ。ID は「<セットのID>-<2けたの連番>」 */
+export type SetQuestion = QuestionCore
+
+/** 資料の試算表の1行。金額は借方か貸方のどちらか一方 */
+export interface TrialBalanceRow {
+  account: string
+  debit?: number
+  credit?: number
+}
+
+/** 資料。試算表・箇条書き・文 */
+export type SetMaterial =
+  | { kind: 'trialBalance'; title: string; rows: TrialBalanceRow[] }
+  | { kind: 'list'; title: string; items: string[] }
+  | { kind: 'text'; title?: string; text: string }
+
+/** 答案の様式の1行：区分の見出し／印刷済みの金額／空欄 */
+export type SheetRow =
+  | { heading: string }
+  | {
+      label: string
+      /** 印刷済みの金額 */
+      fixed: number
+      /** 金額の前に △ を印刷する（差し引く行） */
+      minus?: boolean
+    }
+  | {
+      label: string
+      /** 空欄が指す答え。「<問いのID>#<values の番号>」（数値問題の何番目の値か） */
+      blank: string
+      minus?: boolean
+      /** 任意。この行の金額になる勘定（validate が整理仕訳から計算し直すときに使う。例：現金預金＝現金＋普通預金） */
+      accounts?: string[]
+    }
+
+/** 答案の様式（貸借対照表・損益計算書など）。なければ問いを順に並べる */
+export interface AnswerSheet {
+  title: string
+  rows: SheetRow[]
+}
+
+/** 作問用の仕訳（決算整理など）。解説のあとに見せ、validate の計算し直しに使う */
+export interface SetWorking {
+  title: string
+  entry: JournalAnswer
+}
+
+export interface ExamSet {
+  /** 例：S3-001（練習用）、S3-101（模試用）。S＋大問（1・2・3・41・42・5）＋3けたの連番 */
+  id: string
+  part: SetPart
+  title: string
+  /** 中の問いのラベルをまとめたもの（1つでも removed2027 があれば removed2027、なければ changed2027 があれば changed2027） */
+  revision2027: Revision2027
+  status: QuestionStatus
+  meta: QuestionMeta
+  /** 問題の指示（会計期間、端数の扱いなど） */
+  instructions: string
+  materials: SetMaterial[]
+  sheet?: AnswerSheet
+  questions: SetQuestion[]
+  workings?: SetWorking[]
+  /** 大問全体の解き方（長くてよい） */
+  explanation: string
+}
+
+/** 模試1回分。本試験の順に大問セットを6つ並べる */
+export interface MockExam {
+  /** 例：MOCK-01 */
+  id: string
+  title: string
+  minutes: number
+  /** 大問セットのID（第1問・第2問・第3問・第4問(1)・第4問(2)・第5問の順） */
+  sets: string[]
+}
+
 // ---- マスタ ----
 
 export type AccountCategory =

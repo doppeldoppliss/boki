@@ -1,9 +1,9 @@
 // 本試験の大問で問題をしぼるための純粋ロジック。
 // 第4問は、(1) 工業簿記の仕訳（12点）と (2) 原価計算の計算問題（16点）に分けて扱う。
 // 問題データの examSection は 4 としか持っていないので、問題の形式（仕訳かどうか）で見分ける。
-import type { ExamSection, Question } from './types'
+import type { ExamSection, Question, SetPart } from './types'
 
-export type ExamPart = '1' | '2' | '3' | '4-1' | '4-2' | '5'
+export type ExamPart = SetPart
 
 /** 大問を見分けるのに使う、問題の項目 */
 export interface PartSource {

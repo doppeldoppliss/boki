@@ -85,3 +85,39 @@ describe('金額の表示と入力', () => {
     expect(parseAmount('円')).toBeNull()
   })
 })
+
+describe('模試・大問の記録（examAttempts）', () => {
+  const exam = (uid: string, updatedAt: string) => ({
+    uid,
+    kind: 'drill' as const,
+    targetId: 'S3-001',
+    revs: { 'S3-001': 1 },
+    attemptNo: 1,
+    startedAt: '2026-12-10T00:00:00.000Z',
+    updatedAt,
+    elapsedMs: 60000,
+    pauses: 0,
+    responses: { 'S3-001-01': { type: 'numeric' as const, values: [{ value: 100 }] } },
+  })
+
+  it('書き出しファイルに任意で入り、ない古いファイルも読める。壊れていたら読まない', () => {
+    const records = { attempts: [], cards: [], flags: [], examAttempts: [exam('e1', '2026-12-10T01:00:00.000Z')] }
+    const parsed = parseExport(JSON.parse(JSON.stringify(buildExport(records, new Date()))))
+    expect(typeof parsed !== 'string' && parsed.examAttempts).toEqual(records.examAttempts)
+
+    const old = buildExport({ attempts: [], cards: [], flags: [] }, new Date())
+    const parsedOld = parseExport(JSON.parse(JSON.stringify(old)))
+    expect(typeof parsedOld !== 'string' && parsedOld.examAttempts).toBeUndefined()
+
+    expect(typeof parseExport({ ...old, examAttempts: [{ uid: 'x' }] })).toBe('string')
+  })
+
+  it('同じ uid は、最後に保存した日時が新しいほうを採る', () => {
+    const older = exam('e1', '2026-12-10T01:00:00.000Z')
+    const newer = { ...exam('e1', '2026-12-10T02:00:00.000Z'), finishedAt: '2026-12-10T02:00:00.000Z' }
+    const other = exam('e2', '2026-12-10T01:00:00.000Z')
+    const empty = { attempts: [], cards: [], flags: [] }
+    expect(mergeRecords({ ...empty, examAttempts: [older] }, { ...empty, examAttempts: [newer, other] }).examAttempts).toEqual([newer, other])
+    expect(mergeRecords({ ...empty, examAttempts: [newer] }, { ...empty, examAttempts: [older] }).examAttempts).toEqual([newer])
+  })
+})

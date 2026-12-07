@@ -647,3 +647,187 @@ describe('validateAgainstBaseline（前回コミットとの比較）', () => {
     ).toContain('下がっている')
   })
 })
+
+// ---- 大問セット・模試 ----
+
+const setTopics = [
+  ...topics,
+  { id: 'closing', field: 'commercial', name: '決算整理', group: 'g', examSections: [3] },
+]
+
+function bsSet(overrides: Json = {}): Json {
+  return {
+    id: 'S3-001',
+    part: '3',
+    title: '貸借対照表の作成',
+    revision2027: null,
+    status: 'draft',
+    meta: { createdAt: '2026-12-07', updatedAt: '2026-12-07', rev: 1, author: 'claude' },
+    instructions: '次の資料にもとづいて、貸借対照表を完成させなさい。',
+    materials: [
+      {
+        kind: 'trialBalance',
+        title: '決算整理前残高試算表',
+        rows: [
+          { account: '現金', debit: 300000 },
+          { account: '売掛金', debit: 500000 },
+          { account: '備品', debit: 1000000 },
+          { account: '備品減価償却累計額', credit: 400000 },
+          { account: '買掛金', credit: 200000 },
+          { account: '売上', credit: 1200000 },
+        ],
+      },
+      { kind: 'list', title: '決算整理事項', items: ['備品は定額法（耐用年数5年、残存価額ゼロ）で減価償却する。'] },
+    ],
+    sheet: {
+      title: '貸借対照表',
+      rows: [
+        { heading: '資産の部' },
+        { label: '現金', fixed: 300000 },
+        { label: '売掛金', blank: 'S3-001-01#0', accounts: ['売掛金'] },
+        { label: '備品', fixed: 1000000 },
+        { label: '減価償却累計額', blank: 'S3-001-01#1', minus: true, accounts: ['備品減価償却累計額'] },
+      ],
+    },
+    questions: [
+      {
+        id: 'S3-001-01',
+        type: 'numeric',
+        field: 'commercial',
+        topic: 'closing',
+        examSection: [3],
+        revision2027: null,
+        difficulty: 2,
+        question: '貸借対照表の売掛金と減価償却累計額を求めなさい。',
+        choices: [],
+        answer: {
+          values: [
+            { label: '売掛金', value: 500000 },
+            { label: '減価償却累計額', value: 600000, formula: '400000+1000000/5' },
+          ],
+        },
+        explanation: '売掛金は500,000円のままです。減価償却費は1,000,000円÷5年＝200,000円なので、累計額は600,000円です。',
+        note: '',
+      },
+    ],
+    workings: [
+      {
+        title: '減価償却',
+        entry: {
+          debit: [{ account: '減価償却費', amount: 200000 }],
+          credit: [{ account: '備品減価償却累計額', amount: 200000 }],
+        },
+      },
+    ],
+    explanation: '試算表に整理仕訳を加えて、残高を答えます。',
+    ...overrides,
+  }
+}
+
+function setInput(sets: { path?: string; data: unknown }[], mocks: { path: string; data: unknown }[] = []) {
+  return {
+    accounts,
+    topics: setTopics,
+    files: [],
+    sets: sets.map((s) => ({ path: s.path ?? 'data/sets/drill/S3-001.json', data: s.data })),
+    mocks,
+  }
+}
+
+const setErrors = (issues: Issue[]) => issues.filter((i) => i.level === 'error').map((i) => i.message)
+
+describe('大問セット', () => {
+  it('正しいセットはエラーなし（第3問20点を2欄で割ると1欄10点）', () => {
+    expect(setErrors(validateData(setInput([{ data: bsSet() }])))).toEqual([])
+  })
+
+  it('試算表の貸借が合わないとエラー', () => {
+    const set = bsSet()
+    ;((set.materials as Json[])[0] as { rows: Json[] }).rows[0] = { account: '現金', debit: 300001 }
+    expect(setErrors(validateData(setInput([{ data: set }])))).toContainEqual(expect.stringContaining('試算表の貸借が一致しない'))
+  })
+
+  it('正解が、試算表＋整理仕訳から計算した金額と違うとエラー', () => {
+    const set = bsSet({
+      workings: [
+        {
+          title: '減価償却',
+          entry: {
+            debit: [{ account: '減価償却費', amount: 100000 }],
+            credit: [{ account: '備品減価償却累計額', amount: 100000 }],
+          },
+        },
+      ],
+    })
+    expect(setErrors(validateData(setInput([{ data: set }])))).toContainEqual(
+      expect.stringContaining('試算表＋workings から計算した 500,000'),
+    )
+  })
+
+  it('空欄が中の問いの値を指していないとエラー', () => {
+    const set = bsSet()
+    ;((set.sheet as { rows: Json[] }).rows[2] as Json).blank = 'S3-001-01#5'
+    expect(setErrors(validateData(setInput([{ data: set }])))).toContainEqual(expect.stringContaining('blank'))
+  })
+
+  it('中の問いの id は連番、status・meta は書かない', () => {
+    const set = bsSet()
+    const q = (set.questions as Json[])[0] as Json
+    q.id = 'S3-001-02'
+    q.status = 'draft'
+    const errors = setErrors(validateData(setInput([{ data: set }])))
+    expect(errors).toContainEqual(expect.stringContaining('「S3-001-01」にする'))
+    expect(errors).toContainEqual(expect.stringContaining('使えない項目「status」'))
+  })
+
+  it('欄の数が配点を割り切らないとエラー。第1問は仕訳5問', () => {
+    const set = bsSet()
+    const q = (set.questions as Json[])[0] as { answer: { values: Json[] } }
+    q.answer.values.push({ label: '現金', value: 300000 })
+    expect(setErrors(validateData(setInput([{ data: set }])))).toContainEqual(expect.stringContaining('割り切らない'))
+
+    const s1 = bsSet({ id: 'S1-001', part: '1', sheet: undefined, workings: undefined })
+    const errors = setErrors(validateData(setInput([{ path: 'data/sets/drill/S1-001.json', data: s1 }])))
+    expect(errors).toContainEqual(expect.stringContaining('仕訳問題を5問にする'))
+  })
+
+  it('番号が101以上のセットは模試用の置き場所に置く', () => {
+    const set = bsSet({ id: 'S3-101' })
+    for (const q of set.questions as Json[]) q.id = 'S3-101-01'
+    ;((set.sheet as { rows: Json[] }).rows[2] as Json).blank = 'S3-101-01#0'
+    ;((set.sheet as { rows: Json[] }).rows[4] as Json).blank = 'S3-101-01#1'
+    const errors = setErrors(validateData(setInput([{ path: 'data/sets/drill/S3-101.json', data: set }])))
+    expect(errors).toContainEqual(expect.stringContaining('模試用（data/sets/mock/）'))
+  })
+
+  it('中の問いに removed2027 があれば、セットのラベルも removed2027', () => {
+    const set = bsSet()
+    ;((set.questions as Json[])[0] as Json).revision2027 = 'removed2027'
+    expect(setErrors(validateData(setInput([{ data: set }])))).toContainEqual(
+      expect.stringContaining('いちばん強いもの（removed2027）'),
+    )
+  })
+})
+
+describe('模試', () => {
+  it('6つの大問セットを本試験の順に、模試用のセットだけで組む', () => {
+    const set = bsSet()
+    const mock = { id: 'MOCK-01', title: '模試 第1回', minutes: 90, sets: ['S3-001', 'S3-001', 'S9-001', 'S3-001', 'S3-001', 'S3-001'] }
+    const errors = setErrors(validateData(setInput([{ data: set }], [{ path: 'data/mocks/MOCK-01.json', data: mock }])))
+    expect(errors).toContainEqual(expect.stringContaining('1 番目は第1問のセット'))
+    expect(errors).toContainEqual(expect.stringContaining('練習用のセット'))
+    expect(errors).toContainEqual(expect.stringContaining('3 番目（S9-001）の大問セットがない'))
+  })
+})
+
+describe('大問セットの前回コミットとの比較', () => {
+  it('verified のセットの答えを rev を上げずに変えるとエラー。解説だけならよい', async () => {
+    const { validateSetsAgainstBaseline } = await import('./validate')
+    const before = bsSet({ status: 'verified' })
+    const explained = bsSet({ status: 'verified', explanation: '直した解説' })
+    const path = 'data/sets/drill/S3-001.json'
+    expect(validateSetsAgainstBaseline([{ path, data: explained }], [{ path, data: before }])).toEqual([])
+    const changed = bsSet({ status: 'verified', title: '別の題' })
+    expect(validateSetsAgainstBaseline([{ path, data: changed }], [{ path, data: before }])).toHaveLength(1)
+  })
+})

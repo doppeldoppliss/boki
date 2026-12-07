@@ -34,12 +34,23 @@
 - 1つの資料から複数の問いを出すときは、全問に同じ `groupId`（例：`G-PROC-001`）と同じ `context`（共通の資料）を付ける。同じ資料の問いは問題データの順に続けて出るが、復習では期日が来た問いだけが出ることもあるので、どの問いも「前の問いの答えを使わず、資料だけで解ける」形にする。資料はスマホ1画面に収まるよう、1行を全角20字ほどまで、全体を5〜8行にする。
 - 数値問題の `formula` は、問題文の数字をそのまま使って書く（割合は `0.05`、月割は `*6/12` のように）。割り切れない計算には使えないので、数字は割り切れるように作る。
 
+## 大問セット・模試（大問まるごと・模試の画面）
+
+- 置き場所：`data/sets/drill/<ID>.json`（練習用。ID は `S3-001` のように `S`＋大問（1/2/3/41/42/5）＋番号001〜100）、`data/sets/mock/<ID>.json`（模試用。番号101以上）、`data/mocks/MOCK-01.json`（6つのセットの組み合わせ、90分）。1ファイル＝1つ、書式は `formatSetFile`（JSON の2字下げ）。形は `ExamSet` / `MockExam`（仕様書「大問まるごと・模試」）。
+- 中の問いの ID は `<セットID>-01` からの連番。`status`・`meta`・`groupId`・`context` は中の問いに書かない（セットに1つ）。資料は `materials`、答案の様式は `sheet`。問いの番号（「問1」「(1)」）や資料の番号（「1.」）は文の中に書く（画面は番号を足さない）。
+- **数字は本試験と同じ大きさ（6〜8けた）にする。** 一問一答の「暗算できる数字」「解説3〜5文」「資料5〜8行」の決まりは当てはめない（中の問いの解説は1〜5文）。
+- 大問の配点を欄の数で割り切れるようにする（validate が確かめる）。第1問は仕訳5問、第4問(1)は仕訳3問。
+- 第3問のように試算表と様式があるセットには `workings`（作問用の仕訳）を付け、空欄に `accounts` を書く（validate が金額を計算し直す）。
+- **模試の中身は初見のまま受けてもらう。** `data/sets/mock/` と `data/mocks/` の中身（問題・数字・論点の組み合わせ）を、会話・報告・コミットメッセージに書かない（「模試第2回のデータを足した」程度にする）。模試用のセットは、受けたあとで大問まるごとの一覧に出る。
+- 解き直しと修正の決まり（draft → verified、rev +1）は一問一答と同じ。セットの中のどれかの問いを直したら、セットの rev を上げる。模試用のセットは、2つの別のモデルで解き直して両方一致したものだけ verified にする。
+
 ## ブラインド解き直し（draft → verified）
 
 1. `npm run blind-export`：正解・解説を抜いた問題を `blind/questions.json` に書き出す（`-- --topic <id>` や `-- --id <ID>` でしぼれる）。
 2. 別コンテキストのサブエージェントに `blind/questions.json` だけを読ませて解かせ、`blind/answers.json` に答えを書かせる。`data/questions/` を読ませない。作問した会話の内容も渡さない。
 3. `npm run blind-compare`：照合結果を見る。一致したら `npm run blind-compare -- --write` で `verified` に更新する。
 4. 不一致・解答者の指摘（doubt）があった問題は、両方の解き方を比べて原因を判断し、問題文か正解を直して（rev +1）、1からやり直す。指摘が的外れだと判断できたときだけ `--include-doubted` で更新する。
+5. 大問セットは `npm run blind-export -- --sets --out blind/sets.json --answers blind/sets-answers.json` で書き出し（正解・解説・`workings`・空欄の `accounts` は抜ける）、`npm run blind-compare -- --answers blind/sets-answers.json` で照合する。中の問いが全部一致したセットだけ verified になる。一問一答の解き直しと同時に進めるときは、ファイル名を分けて上書きしないようにする。
 
 `blind/` は作業用で、コミットしない。
 
@@ -54,8 +65,8 @@
 
 ## 構成
 
-- `data/`：問題データとマスタ（画面コードと分離）
-- `src/domain/`：型・採点（`scoring.ts`）・復習箱（`leitner.ts`）・出題選び（`session.ts`）・1日の目安（`pace.ts`）・大問でのしぼり込み（`examPart.ts`）・集計（`stats.ts`）・記録の形と書き出し/読み込み（`records.ts`）・電卓（`calculator.ts`）。すべて純粋関数＋テスト
+- `data/`：問題データとマスタ（画面コードと分離）。`data/sets/`・`data/mocks/` は大問まるごと・模試
+- `src/domain/`：型・採点（`scoring.ts`）・復習箱（`leitner.ts`）・出題選び（`session.ts`）・1日の目安（`pace.ts`）・大問でのしぼり込み（`examPart.ts`）・集計（`stats.ts`）・記録の形と書き出し/読み込み（`records.ts`）・電卓（`calculator.ts`）・大問セットと模試の採点（`examScore.ts`）・時計（`examTimer.ts`）・一覧と受験の流れ（`examFlow.ts`）。すべて純粋関数＋テスト
 - `src/data/`：問題データの読み込み口
 - `src/storage/`：学習記録の保存。画面は `repo`（`StudyRepo` インターフェース）だけを使う。実装は `dexieRepo.ts`
 - `src/hooks/`：記録をまとめて読み込むフック

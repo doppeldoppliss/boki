@@ -22,6 +22,34 @@ export interface Attempt {
   response?: QuestionResponse
 }
 
+/**
+ * 模試・大問まるごとを1回解いた記録（docs/plan.md 6章28）。一問一答の記録（attempts・cards）とは別に保存する。
+ * 途中のあいだは finishedAt がない。
+ */
+export interface ExamAttempt {
+  uid: string
+  kind: 'mock' | 'drill'
+  /** 模試のID（MOCK-01）か、大問セットのID（S3-001） */
+  targetId: string
+  /** 解いたときの各大問セットの版（セットID → rev） */
+  revs: Record<string, number>
+  /** その模試・セットを何回目に解いたか（1＝初見。合否の判断に使うのは1回目だけ） */
+  attemptNo: number
+  startedAt: string
+  /** 最後に保存した日時（読み込みで記録を合わせるとき、新しいほうを採る） */
+  updatedAt: string
+  /** 画面を開いていた時間の合計（ミリ秒） */
+  elapsedMs: number
+  /** 途中で止めた回数 */
+  pauses: number
+  /** 中の問いのID → 入力した答え */
+  responses: Record<string, QuestionResponse>
+  /** 制限時間になった時点の答え（時間外で続けたとき。点はこの答えで出す） */
+  atLimit?: Record<string, QuestionResponse>
+  /** 提出した日時 */
+  finishedAt?: string
+}
+
 /** 疑義の印 */
 export interface Flag {
   questionId: string
@@ -75,12 +103,16 @@ export interface ExportData {
   attempts: Attempt[]
   cards: CardState[]
   flags: Flag[]
+  /** 任意（模試・大問まるごとの記録。2026-12 に足した。ない古いファイルも読める） */
+  examAttempts?: ExamAttempt[]
 }
 
 export interface RecordSet {
   attempts: Attempt[]
   cards: CardState[]
   flags: Flag[]
+  /** 模試・大問まるごとの記録（ないときは空と同じ） */
+  examAttempts?: ExamAttempt[]
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -121,6 +153,25 @@ function isFlag(v: unknown): v is Flag {
   return isRecord(v) && isString(v.questionId) && isInt(v.rev) && isString(v.flaggedAt)
 }
 
+function isExamAttempt(v: unknown): v is ExamAttempt {
+  return (
+    isRecord(v) &&
+    isString(v.uid) &&
+    (v.kind === 'mock' || v.kind === 'drill') &&
+    isString(v.targetId) &&
+    isRecord(v.revs) &&
+    isInt(v.attemptNo) &&
+    v.attemptNo >= 1 &&
+    isString(v.startedAt) &&
+    isString(v.updatedAt) &&
+    isInt(v.elapsedMs) &&
+    isInt(v.pauses) &&
+    isRecord(v.responses) &&
+    (v.atLimit === undefined || isRecord(v.atLimit)) &&
+    (v.finishedAt === undefined || isString(v.finishedAt))
+  )
+}
+
 /** 読み込んだファイルが、このアプリの書き出しファイルかを確かめる。だめなら理由の文字列を返す */
 export function parseExport(raw: unknown): ExportData | string {
   if (!isRecord(raw) || raw.app !== EXPORT_APP) return 'このアプリの記録ファイルではありません。'
@@ -133,6 +184,9 @@ export function parseExport(raw: unknown): ExportData | string {
   if (!raw.attempts.every(isAttempt) || !raw.cards.every(isCard) || !raw.flags.every(isFlag)) {
     return '記録ファイルの中身に、読めない記録があります。'
   }
+  if (raw.examAttempts !== undefined && (!Array.isArray(raw.examAttempts) || !raw.examAttempts.every(isExamAttempt))) {
+    return '記録ファイルの中身に、読めない模試・大問の記録があります。'
+  }
   return {
     app: EXPORT_APP,
     formatVersion: EXPORT_FORMAT_VERSION,
@@ -140,6 +194,7 @@ export function parseExport(raw: unknown): ExportData | string {
     attempts: raw.attempts,
     cards: raw.cards,
     flags: raw.flags,
+    ...(Array.isArray(raw.examAttempts) ? { examAttempts: raw.examAttempts as ExamAttempt[] } : {}),
   }
 }
 
@@ -157,6 +212,7 @@ export function buildExport(records: RecordSet, now: Date): ExportData {
  * - 解答の記録：uid が同じものは1つにまとめる
  * - 復習箱：問題ごとに、最後に解いた日時が新しいほうを採る
  * - 疑義の印：どちらかに付いていれば残す
+ * - 模試・大問の記録：uid が同じものは、最後に保存した日時が新しいほうを採る
  */
 export function mergeRecords(local: RecordSet, incoming: RecordSet): RecordSet {
   const attempts = new Map<string, Attempt>()
@@ -176,9 +232,16 @@ export function mergeRecords(local: RecordSet, incoming: RecordSet): RecordSet {
     if (!current || f.flaggedAt > current.flaggedAt) flags.set(f.questionId, f)
   }
 
+  const exams = new Map<string, ExamAttempt>()
+  for (const e of [...(local.examAttempts ?? []), ...(incoming.examAttempts ?? [])]) {
+    const current = exams.get(e.uid)
+    if (!current || e.updatedAt > current.updatedAt) exams.set(e.uid, e)
+  }
+
   return {
     attempts: [...attempts.values()].sort((a, b) => a.answeredAt.localeCompare(b.answeredAt)),
     cards: [...cards.values()],
     flags: [...flags.values()],
+    examAttempts: [...exams.values()].sort((a, b) => a.startedAt.localeCompare(b.startedAt)),
   }
 }

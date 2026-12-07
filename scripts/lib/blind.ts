@@ -4,7 +4,17 @@
 import { scoreQuestion } from '../../src/domain/scoring'
 import type { QuestionResponse } from '../../src/domain/scoring'
 import { DIRECTION_PAIRS } from '../../src/domain/types'
-import type { Direction, Question } from '../../src/domain/types'
+import type {
+  AnswerSheet,
+  Direction,
+  ExamSet,
+  Question,
+  QuestionCore,
+  QuestionMeta,
+  QuestionStatus,
+  SetMaterial,
+  SetPart,
+} from '../../src/domain/types'
 
 /** 解答者に渡す問題。正解・解説・メモ・論点名（ヒントになる）は入れない */
 export interface BlindQuestion {
@@ -25,9 +35,14 @@ export interface BlindQuestion {
 }
 
 export function toBlindQuestion(q: Question): BlindQuestion {
+  return toBlindCore(q, q.meta.rev)
+}
+
+/** 大問セットの中の問いにも使う（版は大問セットの rev） */
+export function toBlindCore(q: QuestionCore, rev: number): BlindQuestion {
   const base: BlindQuestion = {
     id: q.id,
-    rev: q.meta.rev,
+    rev,
     type: q.type,
     field: q.field,
     ...(q.context !== undefined ? { context: q.context } : {}),
@@ -73,8 +88,45 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/** 解答者に渡す大問セット。解説・作問用の仕訳・答案の欄の計算元（accounts）は入れない */
+export interface BlindSet {
+  id: string
+  rev: number
+  part: SetPart
+  title: string
+  instructions: string
+  materials: SetMaterial[]
+  /** 答案の様式。blank は「問いのID#値の番号（0から）」 */
+  sheet?: AnswerSheet
+  questions: BlindQuestion[]
+}
+
+export function toBlindSet(set: ExamSet): BlindSet {
+  return {
+    id: set.id,
+    rev: set.meta.rev,
+    part: set.part,
+    title: set.title,
+    instructions: set.instructions,
+    materials: set.materials,
+    ...(set.sheet
+      ? {
+          sheet: {
+            title: set.sheet.title,
+            rows: set.sheet.rows.map((r) => {
+              if (!('blank' in r)) return r
+              const { accounts: _accounts, ...rest } = r
+              return rest
+            }),
+          },
+        }
+      : {}),
+    questions: set.questions.map((q) => toBlindCore(q, set.meta.rev)),
+  }
+}
+
 /** 解答者の答えを、採点ロジックに渡せる形にする。読めなければ理由の文字列を返す */
-export function toResponse(q: Question, answer: unknown): QuestionResponse | string {
+export function toResponse(q: QuestionCore, answer: unknown): QuestionResponse | string {
   if (!isRecord(answer)) return 'answer がない'
 
   if (q.type === 'journal') {
@@ -120,15 +172,20 @@ export function toResponse(q: Question, answer: unknown): QuestionResponse | str
 }
 
 export function compareBlindAnswer(q: Question, blind: BlindAnswer): BlindComparison {
+  return compareBlindCore(q, q.meta.rev, blind)
+}
+
+/** 大問セットの中の問いの照合（rev は大問セットの rev） */
+export function compareBlindCore(q: QuestionCore, rev: number, blind: BlindAnswer): BlindComparison {
   const doubt =
     typeof blind.doubt === 'string' && blind.doubt.trim() !== '' ? blind.doubt.trim() : undefined
   const base = { id: q.id, ...(doubt !== undefined ? { doubt } : {}) }
 
-  if (blind.rev !== q.meta.rev) {
+  if (blind.rev !== rev) {
     return {
       ...base,
       outcome: 'stale',
-      reason: `解いたのは rev ${String(blind.rev)}、いまの問題は rev ${q.meta.rev}。書き出しからやり直す`,
+      reason: `解いたのは rev ${String(blind.rev)}、いまの問題は rev ${rev}。書き出しからやり直す`,
     }
   }
   const response = toResponse(q, blind.answer)
@@ -136,8 +193,12 @@ export function compareBlindAnswer(q: Question, blind: BlindAnswer): BlindCompar
   return { ...base, outcome: scoreQuestion(q, response).correct ? 'match' : 'mismatch' }
 }
 
-/** 照合で一致した問題を verified にする（中身は変えないので rev と updatedAt はそのまま） */
-export function markVerified<T extends Question>(q: T, verifiedBy: string, today: string): T {
+/** 照合で一致した問題・大問セットを verified にする（中身は変えないので rev と updatedAt はそのまま） */
+export function markVerified<T extends { status: QuestionStatus; meta: QuestionMeta }>(
+  q: T,
+  verifiedBy: string,
+  today: string,
+): T {
   return { ...q, status: 'verified', meta: { ...q.meta, verifiedBy, verifiedAt: today } }
 }
 

@@ -1,0 +1,275 @@
+import { useMemo } from 'react'
+import { formatAmount } from '../../domain/amount'
+import { choiceOrder } from '../../domain/examFlow'
+import { markJournal, markNumeric } from '../../domain/scoring'
+import type { JournalResponse, NumericInput as NumericInputValue, NumericMark, QuestionResponse } from '../../domain/scoring'
+import { DIRECTION_PAIRS } from '../../domain/types'
+import type { ExamSet, NumericValue, SetQuestion } from '../../domain/types'
+import { JournalTable } from '../AnswerView'
+import { AmountInput } from '../AmountInput'
+import { ChoiceInput } from '../ChoiceInput'
+import { EMPTY_JOURNAL, JournalInput } from '../JournalInput'
+
+const MAX_ROWS = 4
+
+interface Props {
+  set: ExamSet
+  responses: Readonly<Record<string, QuestionResponse>>
+  onChange: (questionId: string, response: QuestionResponse) => void
+  /** 選択肢の並びを決める（受験ごとに同じ並び） */
+  attemptUid: string
+  /** 採点後の表示（入力できなくし、まちがえた欄を赤くして正解を出す） */
+  review?: boolean
+}
+
+function numericValues(response: QuestionResponse | undefined, count: number): NumericInputValue[] {
+  const values = response?.type === 'numeric' ? response.values : []
+  return Array.from({ length: count }, (_, i) => values[i] ?? { value: null })
+}
+
+/** 答案の1欄（科目名・△・金額・向き）。採点後は、まちがえた欄の下に正解を出す */
+function ValueRow({
+  label,
+  ask,
+  minus = false,
+  current,
+  onChange,
+  mark,
+}: {
+  label: string
+  ask: NumericValue
+  minus?: boolean
+  current: NumericInputValue
+  onChange: (patch: Partial<NumericInputValue>) => void
+  mark?: NumericMark
+}) {
+  const review = mark !== undefined
+  const wrong = mark !== undefined && (mark.value === 'wrong' || mark.direction === 'wrong')
+  return (
+    <div className="py-1.5">
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 text-sm leading-snug">{label}</span>
+        {minus && <span className="text-sm text-slate-500">△</span>}
+        <AmountInput
+          value={current.value}
+          onChange={(v) => onChange({ value: v })}
+          label={label}
+          className="w-36"
+          readOnly={review}
+          mark={mark?.value ?? null}
+          placeholder={ask.unit === '円' || ask.unit === undefined ? '金額' : '数値'}
+        />
+        {ask.unit !== undefined && ask.unit !== '円' && <span className="w-6 text-xs text-slate-600">{ask.unit}</span>}
+      </div>
+      {ask.direction !== undefined && (
+        <div className="mt-1 flex justify-end">
+          <div
+            className={`flex overflow-hidden rounded-lg ${mark?.direction === 'wrong' ? 'border-2 border-rose-500' : 'border border-slate-300'}`}
+            role="group"
+            aria-label={`${label}の向き`}
+          >
+            {DIRECTION_PAIRS[ask.direction].map((d) => (
+              <button
+                key={d}
+                type="button"
+                aria-pressed={current.direction === d}
+                disabled={review}
+                onClick={() => onChange({ direction: d })}
+                className={`h-10 min-w-14 px-3 text-sm ${current.direction === d ? 'bg-brand-700 font-bold text-white' : 'bg-white text-slate-700'}`}
+              >
+                {d}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {wrong && (
+        <p className="mt-1 text-right text-sm font-bold text-emerald-700">
+          正解 {minus ? '△ ' : ''}
+          {formatAmount(ask.value)}
+          {ask.unit !== undefined && ask.unit !== '円' ? ask.unit : ''}
+          {ask.direction !== undefined ? `（${ask.direction}）` : ''}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** 大問セットの答案（様式の空欄と、様式にない問い） */
+export function SetAnswer({ set, responses, onChange, attemptUid, review = false }: Props) {
+  /** 様式に出てくる欄（「問いのID#番号」） */
+  const onSheet = useMemo(() => {
+    const ids = new Set<string>()
+    for (const r of set.sheet?.rows ?? []) if ('blank' in r) ids.add(r.blank)
+    return ids
+  }, [set])
+  const questionById = useMemo(() => new Map(set.questions.map((q) => [q.id, q])), [set])
+
+  const updateValue = (q: Extract<SetQuestion, { type: 'numeric' }>, index: number, patch: Partial<NumericInputValue>) => {
+    const values = numericValues(responses[q.id], q.answer.values.length).map((v, i) => (i === index ? { ...v, ...patch } : v))
+    onChange(q.id, { type: 'numeric', values })
+  }
+  const marksOf = (q: Extract<SetQuestion, { type: 'numeric' }>): NumericMark[] | undefined => {
+    if (!review) return undefined
+    return markNumeric(q.answer, { values: numericValues(responses[q.id], q.answer.values.length) })
+  }
+
+  /** 様式にない問い（仕訳・択一・様式にない数値の欄） */
+  const loose = set.questions.filter(
+    (q) => q.type !== 'numeric' || q.answer.values.some((_, i) => !onSheet.has(`${q.id}#${i}`)),
+  )
+
+  return (
+    <div className="space-y-5">
+      {set.sheet && (
+        <section className="rounded-lg border border-slate-300 bg-white px-3 py-2">
+          <h3 className="border-b border-slate-200 pb-1 text-center font-bold">{set.sheet.title}</h3>
+          <div className="divide-y divide-slate-100">
+            {set.sheet.rows.map((row, i) => {
+              if ('heading' in row) {
+                return (
+                  <p key={i} className="pb-1 pt-3 text-sm font-bold text-slate-700">
+                    {row.heading}
+                  </p>
+                )
+              }
+              if ('fixed' in row) {
+                return (
+                  <div key={i} className="flex items-center gap-2 py-2 text-sm">
+                    <span className="min-w-0 flex-1">{row.label}</span>
+                    <span className="w-36 pr-3 text-right tabular-nums text-slate-500">
+                      {row.minus ? '△ ' : ''}
+                      {formatAmount(row.fixed)}
+                    </span>
+                  </div>
+                )
+              }
+              const [qid, index] = row.blank.split('#') as [string, string]
+              const q = questionById.get(qid)
+              if (!q || q.type !== 'numeric') return null
+              const i2 = Number(index)
+              const ask = q.answer.values[i2]
+              if (!ask) return null
+              return (
+                <ValueRow
+                  key={i}
+                  label={row.label}
+                  ask={ask}
+                  minus={row.minus ?? false}
+                  current={numericValues(responses[q.id], q.answer.values.length)[i2] ?? { value: null }}
+                  onChange={(patch) => updateValue(q, i2, patch)}
+                  {...(review ? { mark: marksOf(q)?.[i2] as NumericMark } : {})}
+                />
+              )
+            })}
+          </div>
+        </section>
+      )}
+
+      {loose.map((q) => (
+        <section key={q.id} className="rounded-lg border border-slate-200 bg-white p-3">
+          {/* 問いの番号（「問1」「(1)」など）は問いの文に書く */}
+          <p className="mb-2 whitespace-pre-wrap leading-relaxed">{q.question}</p>
+          {q.type === 'numeric' &&
+            q.answer.values.map((ask, i) =>
+              onSheet.has(`${q.id}#${i}`) ? null : (
+                <ValueRow
+                  key={ask.label}
+                  label={ask.label}
+                  ask={ask}
+                  current={numericValues(responses[q.id], q.answer.values.length)[i] ?? { value: null }}
+                  onChange={(patch) => updateValue(q, i, patch)}
+                  {...(review ? { mark: marksOf(q)?.[i] as NumericMark } : {})}
+                />
+              ),
+            )}
+          {q.type === 'journal' && (
+            <JournalQuestionInput q={q} response={responses[q.id]} onChange={(r) => onChange(q.id, r)} attemptUid={attemptUid} review={review} />
+          )}
+          {q.type === 'choice' && (
+            <ChoiceInput
+              choices={choiceOrder(q.choices, attemptUid, q.id)}
+              value={responses[q.id]?.type === 'choice' ? (responses[q.id] as { choice: string | null }).choice : null}
+              onChange={(choice) => onChange(q.id, { type: 'choice', choice })}
+              {...(review ? { correct: q.answer.choice } : {})}
+            />
+          )}
+        </section>
+      ))}
+    </div>
+  )
+}
+
+function JournalQuestionInput({
+  q,
+  response,
+  onChange,
+  attemptUid,
+  review,
+}: {
+  q: Extract<SetQuestion, { type: 'journal' }>
+  response: QuestionResponse | undefined
+  onChange: (r: QuestionResponse) => void
+  attemptUid: string
+  review: boolean
+}) {
+  const choices = useMemo(() => choiceOrder(q.choices, attemptUid, q.id), [q, attemptUid])
+  const value: JournalResponse = response?.type === 'journal' ? response : EMPTY_JOURNAL
+  const maxRows = Math.max(MAX_ROWS, q.answer.debit.length, q.answer.credit.length)
+  return (
+    <div className="space-y-3">
+      <JournalInput
+        choices={choices}
+        value={value}
+        onChange={(v) => onChange({ type: 'journal', ...v })}
+        maxRows={maxRows}
+        {...(review ? { marks: markJournal(q.answer, value) } : {})}
+      />
+      {review && (
+        <div>
+          <p className="mb-1 text-sm font-bold text-emerald-700">正解</p>
+          <JournalTable debit={q.answer.debit} credit={q.answer.credit} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** 採点後の解説：問いごとの解説、作問用の仕訳、大問全体の解き方 */
+export function SetExplanation({ set }: { set: ExamSet }) {
+  return (
+    <div className="space-y-4">
+      <section className="rounded-lg bg-white p-3">
+        <h3 className="mb-2 font-bold">解き方</h3>
+        <p className="whitespace-pre-wrap text-sm leading-relaxed">{set.explanation}</p>
+      </section>
+      <section className="rounded-lg bg-white p-3">
+        <h3 className="mb-2 font-bold">欄ごとの解説</h3>
+        <ol className="space-y-3">
+          {set.questions.map((q) => (
+            <li key={q.id} className="text-sm leading-relaxed">
+              <p className="font-bold">
+                {q.type === 'numeric' ? q.answer.values.map((v) => v.label).join('・') : (q.question.split('\n')[0] ?? '')}
+              </p>
+              <p className="whitespace-pre-wrap">{q.explanation}</p>
+              {q.note !== '' && <p className="mt-1 whitespace-pre-wrap text-slate-500">{q.note}</p>}
+            </li>
+          ))}
+        </ol>
+      </section>
+      {set.workings && set.workings.length > 0 && (
+        <section className="rounded-lg bg-white p-3">
+          <h3 className="mb-2 font-bold">整理の仕訳</h3>
+          <ol className="space-y-3">
+            {set.workings.map((w, i) => (
+              <li key={i}>
+                <p className="mb-1 text-sm font-bold">{w.title}</p>
+                <JournalTable debit={w.entry.debit} credit={w.entry.credit} />
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+    </div>
+  )
+}

@@ -94,3 +94,8 @@ export function formatQuestionsFile(questions: unknown[]): string {
   if (questions.length === 0) return '[]\n'
   return `[\n${questions.map(formatQuestion).join(',\n')}\n]\n`
 }
+
+/** 大問セット・模試のファイル（1ファイル＝1つ）の書式。JSON をそのまま2字下げで書く（改行はLF、末尾に改行1つ） */
+export function formatSetFile(value: unknown): string {
+  return `${JSON.stringify(value, null, 2)}\n`
+}

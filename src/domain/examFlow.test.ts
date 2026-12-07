@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest'
+import {
+  availableMocks,
+  choiceOrder,
+  drillSets,
+  lastFinished,
+  nextAttemptNo,
+  takenMockSetIds,
+  unfinishedAttempt,
+} from './examFlow'
+import type { ExamAttempt } from './records'
+import type { ExamSet, MockExam } from './types'
+
+function set(id: string, part: ExamSet['part'], status: ExamSet['status'] = 'verified'): ExamSet {
+  return {
+    id,
+    part,
+    title: id,
+    revision2027: null,
+    status,
+    meta: { createdAt: '2026-12-07', updatedAt: '2026-12-07', rev: 1, author: 'claude' },
+    instructions: '',
+    materials: [],
+    questions: [],
+    explanation: '',
+  }
+}
+
+function attempt(overrides: Partial<ExamAttempt>): ExamAttempt {
+  return {
+    uid: 'u',
+    kind: 'drill',
+    targetId: 'S3-001',
+    revs: {},
+    attemptNo: 1,
+    startedAt: '2026-12-10T00:00:00.000Z',
+    updatedAt: '2026-12-10T00:00:00.000Z',
+    elapsedMs: 0,
+    pauses: 0,
+    responses: {},
+    ...overrides,
+  }
+}
+
+const mockSets = ['S1-101', 'S2-101', 'S3-101', 'S41-101', 'S42-101', 'S5-101']
+const mock: MockExam = { id: 'MOCK-01', title: '模試 第1回', minutes: 90, sets: mockSets }
+
+describe('availableMocks', () => {
+  it('中のセットが全部 verified の模試だけ。開発用の設定なら draft も', () => {
+    const sets = new Map(mockSets.map((id) => [id, set(id, '1')]))
+    expect(availableMocks([mock], sets, false)).toEqual([mock])
+    sets.set('S3-101', set('S3-101', '3', 'draft'))
+    expect(availableMocks([mock], sets, false)).toEqual([])
+    expect(availableMocks([mock], sets, true)).toEqual([mock])
+    sets.delete('S5-101')
+    expect(availableMocks([mock], sets, true)).toEqual([])
+  })
+})
+
+describe('受験の回数と途中の記録', () => {
+  const list = [
+    attempt({ uid: 'a', finishedAt: '2026-12-10T01:00:00.000Z' }),
+    attempt({ uid: 'b', finishedAt: '2026-12-11T01:00:00.000Z' }),
+    attempt({ uid: 'c', updatedAt: '2026-12-12T00:00:00.000Z' }),
+    attempt({ uid: 'd', targetId: 'S5-001', finishedAt: '2026-12-12T01:00:00.000Z' }),
+  ]
+  it('次は何回目か、途中の記録、最後の提出', () => {
+    expect(nextAttemptNo(list, 'drill', 'S3-001')).toBe(3)
+    expect(nextAttemptNo(list, 'mock', 'S3-001')).toBe(1)
+    expect(unfinishedAttempt(list, 'drill', 'S3-001')?.uid).toBe('c')
+    expect(unfinishedAttempt(list, 'drill', 'S5-001')).toBeNull()
+    expect(lastFinished(list, 'drill', 'S3-001')?.uid).toBe('b')
+  })
+})
+
+describe('drillSets', () => {
+  it('練習用のセットと、受けたあとの模試の大問を、大問の順に出す。draft は出さない', () => {
+    const sets = [set('S5-001', '5'), set('S3-001', '3'), set('S3-002', '3', 'draft'), set('S3-101', '3'), set('S1-101', '1')]
+    expect(drillSets(sets, new Set(), false).map((s) => s.id)).toEqual(['S3-001', 'S5-001'])
+    const taken = takenMockSetIds(
+      [attempt({ kind: 'mock', targetId: 'MOCK-01', finishedAt: '2026-12-10T01:00:00.000Z' })],
+      new Map([[mock.id, mock]]),
+    )
+    expect(drillSets(sets, taken, false).map((s) => s.id)).toEqual(['S1-101', 'S3-001', 'S3-101', 'S5-001'])
+  })
+
+  it('途中の模試は、受けたことにしない', () => {
+    expect(takenMockSetIds([attempt({ kind: 'mock', targetId: 'MOCK-01' })], new Map([[mock.id, mock]])).size).toBe(0)
+  })
+})
+
+describe('choiceOrder', () => {
+  it('同じ受験・同じ問いなら同じ並び。中身は変わらない', () => {
+    const choices = ['あ', 'い', 'う', 'え', 'お', 'か', 'き', 'く']
+    const a = choiceOrder(choices, 'uid1', 'S1-001-01')
+    expect(choiceOrder(choices, 'uid1', 'S1-001-01')).toEqual(a)
+    expect([...a].sort()).toEqual([...choices].sort())
+  })
+})

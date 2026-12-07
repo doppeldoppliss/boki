@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { JournalQuestion, NumericQuestion, ChoiceQuestion } from '../../src/domain/types'
-import { compareBlindAnswer, describeAnswer, markVerified, toBlindQuestion } from './blind'
+import type { ChoiceQuestion, ExamSet, JournalQuestion, NumericQuestion } from '../../src/domain/types'
+import { compareBlindAnswer, compareBlindCore, describeAnswer, markVerified, toBlindQuestion, toBlindSet } from './blind'
 
 const base = {
   field: 'commercial',
@@ -167,5 +167,61 @@ describe('describeAnswer', () => {
     expect(describeAnswer('numeric', numeric.answer)).toBe('予算差異＝5,000（貸方）、販売量＝1,000')
     expect(describeAnswer('choice', choice.answer)).toBe('定額法')
     expect(describeAnswer('journal', undefined)).toBe('（答えなし）')
+  })
+})
+
+describe('大問セット', () => {
+  const { status: _s, meta: _m, ...inner } = numeric
+  const set: ExamSet = {
+    id: 'S5-001',
+    part: '5',
+    title: '標準原価計算',
+    revision2027: null,
+    status: 'draft',
+    meta: { createdAt: '2026-12-07', updatedAt: '2026-12-07', rev: 3, author: 'claude' },
+    instructions: '次の資料から答えなさい。',
+    materials: [{ kind: 'text', text: '資料の文' }],
+    sheet: {
+      title: '答案',
+      rows: [
+        { heading: '差異' },
+        { label: '予算差異', blank: 'S5-001-01#0', accounts: ['製造間接費'] },
+        { label: '固定の行', fixed: 1000 },
+      ],
+    },
+    questions: [{ ...inner, id: 'S5-001-01' }],
+    workings: [{ title: '整理', entry: { debit: [{ account: '製造間接費', amount: 1 }], credit: [{ account: '現金', amount: 1 }] } }],
+    explanation: 'セットの解説',
+  }
+
+  it('toBlindSet：正解・解説・作問用の仕訳・欄の計算元を入れない。版はセットの rev', () => {
+    const blind = toBlindSet(set)
+    const text = JSON.stringify(blind)
+    expect(text).not.toContain('セットの解説')
+    expect(text).not.toContain('解説の文章')
+    expect(text).not.toContain('885000')
+    expect(text).not.toContain('workings')
+    expect(text).not.toContain('accounts')
+    expect(blind.sheet?.rows[1]).toEqual({ label: '予算差異', blank: 'S5-001-01#0' })
+    expect(blind.questions[0]?.rev).toBe(3)
+    expect(blind.questions[0]?.asks?.[0]?.directionOptions).toEqual(['借方', '貸方'])
+  })
+
+  it('compareBlindCore：セットの rev で照合する', () => {
+    const answer = {
+      values: [
+        { label: '予算差異', value: 5000, direction: '貸方' },
+        { label: '販売量', value: 1000 },
+      ],
+    }
+    expect(compareBlindCore(set.questions[0]!, 3, { id: 'S5-001-01', rev: 3, answer }).outcome).toBe('match')
+    expect(compareBlindCore(set.questions[0]!, 3, { id: 'S5-001-01', rev: 2, answer }).outcome).toBe('stale')
+  })
+
+  it('markVerified：大問セットにも使える', () => {
+    const v = markVerified(set, 'claude-blind', '2026-12-08')
+    expect(v.status).toBe('verified')
+    expect(v.meta.rev).toBe(3)
+    expect(v.meta.verifiedAt).toBe('2026-12-08')
   })
 })

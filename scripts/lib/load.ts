@@ -1,6 +1,6 @@
 // data/ 配下の読み込み（ファイルを触るのはここと各コマンドだけ。チェックの中身は validate.ts）
 import { execFileSync } from 'node:child_process'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { Issue, QuestionFile } from './validate'
 
@@ -15,6 +15,10 @@ export interface LoadedData {
   accounts: unknown
   topics: unknown
   files: LoadedFile[]
+  /** 大問セット（data/sets/**） */
+  sets: LoadedFile[]
+  /** 模試（data/mocks/*） */
+  mocks: LoadedFile[]
   /** JSONとして読めなかったファイル */
   parseIssues: Issue[]
 }
@@ -51,21 +55,29 @@ export function loadData(root: string = process.cwd()): LoadedData {
   const accounts = parse('data/accounts.json', readText(path.join(root, 'data/accounts.json')))
   const topics = parse('data/topics.json', readText(path.join(root, 'data/topics.json')))
 
-  const files: LoadedFile[] = []
-  for (const absolutePath of listJsonFiles(path.join(root, 'data/questions'))) {
-    const relative = path.relative(root, absolutePath).split(path.sep).join('/')
-    const text = readText(absolutePath)
-    const data = parse(relative, text)
-    if (data !== undefined) files.push({ path: relative, absolutePath, text, data })
+  const readDir = (dir: string): LoadedFile[] => {
+    const loaded: LoadedFile[] = []
+    const full = path.join(root, dir)
+    if (!existsSync(full)) return loaded
+    for (const absolutePath of listJsonFiles(full)) {
+      const relative = path.relative(root, absolutePath).split(path.sep).join('/')
+      const text = readText(absolutePath)
+      const data = parse(relative, text)
+      if (data !== undefined) loaded.push({ path: relative, absolutePath, text, data })
+    }
+    return loaded
   }
-  return { accounts, topics, files, parseIssues }
+  const files = readDir('data/questions')
+  const sets = readDir('data/sets')
+  const mocks = readDir('data/mocks')
+  return { accounts, topics, files, sets, mocks, parseIssues }
 }
 
 /**
  * 前回コミット（HEAD）時点の問題ファイルを読む。
  * git が使えない・まだコミットがないときは null（比較をあきらめる）。
  */
-export function loadBaseline(root: string = process.cwd()): QuestionFile[] | null {
+export function loadBaseline(root: string = process.cwd(), dir = 'data/questions'): QuestionFile[] | null {
   const git = (args: string[]): string =>
     execFileSync('git', args, {
       cwd: root,
@@ -74,7 +86,7 @@ export function loadBaseline(root: string = process.cwd()): QuestionFile[] | nul
       maxBuffer: 64 * 1024 * 1024,
     })
   try {
-    const paths = git(['ls-tree', '-r', '--name-only', 'HEAD', '--', 'data/questions'])
+    const paths = git(['ls-tree', '-r', '--name-only', 'HEAD', '--', dir])
       .split('\n')
       .filter((p) => p.endsWith('.json'))
     const files: QuestionFile[] = []

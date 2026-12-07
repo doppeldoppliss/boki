@@ -6,7 +6,7 @@ import type {
   Direction,
   JournalAnswer,
   NumericAnswer,
-  Question,
+  QuestionCore,
 } from './types'
 
 /** 仕訳の入力1行。科目未選択・金額未入力は null */
@@ -247,7 +247,7 @@ const SIDE_LABELS = { debit: '借方', credit: '貸方' } as const
  * - 数値：答えの欄が2つ以上あって一部だけ空の欄と、向き（借方/貸方・益/損）を選んでいない欄
  * 何も入れていない答えは、ここでは扱わない（「解答する」が押せない）
  */
-export function missingInputs(question: Question, response: QuestionResponse): string[] {
+export function missingInputs(question: QuestionCore, response: QuestionResponse): string[] {
   const missing: string[] = []
   if (question.type === 'journal' && response.type === 'journal') {
     for (const side of ['debit', 'credit'] as const) {
@@ -275,7 +275,7 @@ export function scoreChoice(correct: ChoiceAnswer, response: ChoiceResponse): bo
   return response.choice !== null && response.choice === correct.choice
 }
 
-export function scoreQuestion(question: Question, response: QuestionResponse): ScoreResult {
+export function scoreQuestion(question: QuestionCore, response: QuestionResponse): ScoreResult {
   if (question.type === 'journal' && response.type === 'journal') {
     return { correct: scoreJournal(question.answer, response) }
   }

@@ -118,6 +118,14 @@ export function HomeScreen() {
         </div>
       </section>
 
+      <Link to="/exam" className="flex items-center gap-3 rounded-xl bg-white p-4 shadow-sm">
+        <span className="min-w-0 flex-1">
+          <span className="block font-bold">大問まるごと・模試</span>
+          <span className="block text-sm text-slate-500">本試験と同じ形で、大問1つ分や90分の通しを解いて点を出す</span>
+        </span>
+        <span className="shrink-0 text-brand-700" aria-hidden="true">›</span>
+      </Link>
+
       <section className="rounded-xl bg-white p-4 shadow-sm">
         <h2 className="text-sm text-slate-500">目標：2027年3月中に合格</h2>
         <p className="mt-1">

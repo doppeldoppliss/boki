@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatQuestionsFile } from './format'
+import { formatQuestionsFile, formatSetFile } from './format'
 import { loadData } from './load'
 
 describe('formatQuestionsFile', () => {
@@ -60,6 +60,15 @@ describe('formatQuestionsFile', () => {
     expect(data.files.length).toBeGreaterThan(0)
     for (const file of data.files) {
       expect(formatQuestionsFile(file.data as unknown[]), file.path).toBe(file.text)
+    }
+  })
+})
+
+describe('formatSetFile', () => {
+  it('いまの大問セット・模試のファイルは、すべてこの書式どおりになっている', () => {
+    const data = loadData()
+    for (const file of [...data.sets, ...data.mocks]) {
+      expect(formatSetFile(file.data), file.path).toBe(file.text)
     }
   })
 })
