@@ -21,6 +21,7 @@
 
 - 置き場所：`data/questions/<field>/<topic>.json`（1ファイル＝1論点、中身は問題の配列）。`topic` は [data/topics.json](data/topics.json) の id。
 - 勘定科目は [data/accounts.json](data/accounts.json)（日商の標準・許容勘定科目表に合わせる）にある名前だけを使う。
+- 科目名・言葉・仕訳の書き方は本人の教科書（商業CPA・工業登川）に合わせる（方針書6章37）。一問一答は教科書の名前（減価償却累計額、車両、賃金、総合損益など）、大問セット・模試は本試験の資料の名前（建物減価償却累計額、本店の損益勘定など）。教科書が2通りを認めるものは、選択肢に片方だけ入れる。
 - ID は `C-`（商業）/`I-`（工業）＋論点の略号＋連番（例：`C-FIXED-001`、`I-MAT-001`）。一度使ったIDは変えない・再利用しない。出題をやめるときは `status: "retired"`。
 - 新しく作った問題は `status: "draft"`。別コンテキストでのブラインド解き直しで答えが一致したものだけ `verified` にする（下の「ブラインド解き直し」）。`status` を手で `verified` に書き換えない。
 - 問題文・資料・選択肢・正解など、解き方に関わる所を修正したら `meta.updatedAt` を更新し、`meta.rev` を +1 する。`verified` だった問題は `status` を `draft` に戻し、`meta.verifiedBy` / `verifiedAt` を消して、解き直しからやり直す（コミット済みの `verified` 問題を rev を上げずに変えると validate がエラーにする）。

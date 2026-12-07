@@ -1,3 +1,4 @@
+import { directionText } from '../domain/direction'
 import { formatAmount } from '../domain/amount'
 import { aggregateSide } from '../domain/scoring'
 import type { JournalLineInput } from '../domain/scoring'
@@ -60,7 +61,7 @@ function NumericList({ question }: { question: Extract<Question, { type: 'numeri
           <span className="ml-auto tabular-nums">
             {formatAmount(v.value)}
             {v.unit ?? ''}
-            {v.direction !== undefined && `（${v.direction}）`}
+            {v.direction !== undefined && `（${directionText(v.label, v.direction)}）`}
           </span>
         </li>
       ))}

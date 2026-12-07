@@ -3,12 +3,14 @@ import { formatAmount } from '../../domain/amount'
 import { choiceOrder } from '../../domain/examFlow'
 import { journalCorrections, markJournal, markNumeric, scoreQuestion } from '../../domain/scoring'
 import type { JournalResponse, NumericInput as NumericInputValue, NumericMark, QuestionResponse } from '../../domain/scoring'
+import { directionText } from '../../domain/direction'
 import { DIRECTION_PAIRS } from '../../domain/types'
 import type { ExamSet, NumericValue, SetQuestion } from '../../domain/types'
 import type { ReactNode } from 'react'
 import { JournalTable } from '../AnswerView'
 import { AmountInput } from '../AmountInput'
 import { ChoiceInput } from '../ChoiceInput'
+import { DirectionLabel } from '../DirectionLabel'
 import { EMPTY_JOURNAL, JournalInput } from '../JournalInput'
 
 const MAX_ROWS = 4
@@ -126,7 +128,7 @@ function ValueRow({
                 onClick={() => onChange({ direction: d })}
                 className={`h-10 min-w-14 px-3 text-sm ${current.direction === d ? 'bg-brand-700 font-bold text-white' : 'bg-white text-slate-700'}`}
               >
-                {d}
+                <DirectionLabel label={ask.label} direction={d} />
               </button>
             ))}
           </div>
@@ -137,7 +139,7 @@ function ValueRow({
           正解 {minus ? '△ ' : ''}
           {formatAmount(ask.value)}
           {ask.unit !== undefined && ask.unit !== '円' ? ask.unit : ''}
-          {ask.direction !== undefined ? `（${ask.direction}）` : ''}
+          {ask.direction !== undefined ? `（${directionText(ask.label, ask.direction)}）` : ''}
         </p>
       )}
       {wrong && explain}

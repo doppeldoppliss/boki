@@ -1,8 +1,10 @@
 import { formatAmount } from '../domain/amount'
 import type { NumericInput as NumericInputValue, NumericMark } from '../domain/scoring'
+import { directionText } from '../domain/direction'
 import { DIRECTION_PAIRS } from '../domain/types'
 import type { NumericValue } from '../domain/types'
 import { AmountInput } from './AmountInput'
+import { DirectionLabel } from './DirectionLabel'
 
 interface Props {
   /** 正解の定義（ラベル・単位・向きを問うかどうかだけ使う） */
@@ -81,7 +83,7 @@ export function NumericInput({ asks, value, onChange, marks, onComplete }: Props
                               : 'bg-white text-slate-700'
                         }`}
                       >
-                        {direction}
+                        <DirectionLabel label={ask.label} direction={direction} />
                       </button>
                     )
                   })}
@@ -93,7 +95,7 @@ export function NumericInput({ asks, value, onChange, marks, onComplete }: Props
               <p className="mt-1 text-sm font-bold text-emerald-800">
                 正：{formatAmount(ask.value)}
                 {ask.unit && ask.unit !== '円' ? ask.unit : ''}
-                {ask.direction ? `（${ask.direction}）` : ''}
+                {ask.direction ? `（${directionText(ask.label, ask.direction)}）` : ''}
               </p>
             )}
           </li>
