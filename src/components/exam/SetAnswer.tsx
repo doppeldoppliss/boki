@@ -237,6 +237,8 @@ function JournalQuestionInput({
 
 /** 採点後の解説：問いごとの解説、作問用の仕訳、大問全体の解き方 */
 export function SetExplanation({ set }: { set: ExamSet }) {
+  // 題名が「（作問用）」で始まる仕訳は、validate の計算し直しのためだけのもの（本支店の試算表の合算など）なので出さない
+  const workings = (set.workings ?? []).filter((w) => !w.title.startsWith('（作問用）'))
   return (
     <div className="space-y-4">
       <section className="rounded-lg bg-white p-3">
@@ -257,11 +259,11 @@ export function SetExplanation({ set }: { set: ExamSet }) {
           ))}
         </ol>
       </section>
-      {set.workings && set.workings.length > 0 && (
+      {workings.length > 0 && (
         <section className="rounded-lg bg-white p-3">
           <h3 className="mb-2 font-bold">整理の仕訳</h3>
           <ol className="space-y-3">
-            {set.workings.map((w, i) => (
+            {workings.map((w, i) => (
               <li key={i}>
                 <p className="mb-1 text-sm font-bold">{w.title}</p>
                 <JournalTable debit={w.entry.debit} credit={w.entry.credit} />
