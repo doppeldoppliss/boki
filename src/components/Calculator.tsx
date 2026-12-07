@@ -87,6 +87,19 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), Math.max(min, max))
 }
 
+/** 大きさを変えるためにつかむ角（tl＝左上、tr＝右上、bl＝左下、br＝右下） */
+type Corner = 'tl' | 'tr' | 'bl' | 'br'
+
+const CORNERS: { corner: Corner; className: string }[] = [
+  { corner: 'tl', className: 'left-0 top-0 cursor-nwse-resize' },
+  { corner: 'tr', className: 'right-0 top-0 cursor-nesw-resize' },
+  { corner: 'bl', className: 'left-0 bottom-0 cursor-nesw-resize' },
+  { corner: 'br', className: 'right-0 bottom-0 cursor-nwse-resize' },
+]
+
+/** 角の印（細い2本線）。角の向きに合わせて回す */
+const CORNER_ROTATE: Record<Corner, string> = { br: '', bl: 'rotate-90', tl: 'rotate-180', tr: '-rotate-90' }
+
 /** 電卓の窓の位置（左上）と幅。null は「まだ置いていない（右下に出す）」 */
 interface CalcBox {
   x: number
@@ -101,13 +114,23 @@ export function CalculatorButton() {
   const wide = useWideScreen()
   const [box, setBox] = useState<CalcBox | null>(null)
   const panelRef = useRef<HTMLDivElement>(null)
-  /** ドラッグ中の情報（見出しで動かす／右下の角で大きさを変える） */
+  /** ドラッグ中の情報（見出しで動かす／四隅の角で大きさを変える） */
   const drag = useRef<{
-    mode: 'move' | 'resize'
+    mode: 'move' | Corner
     startX: number
     startY: number
     from: CalcBox
+    fromHeight: number
   } | null>(null)
+
+  // 上の角で大きさを変えているときは、下の辺の位置を保つ（高さは幅で決まるので、描いたあとで合わせる）
+  useLayoutEffect(() => {
+    const d = drag.current
+    if (!open || !wide || box === null || !panelRef.current || !d || d.mode === 'move' || d.mode[0] !== 't') return
+    const h = panelRef.current.offsetHeight
+    const y = clamp(d.from.y + d.fromHeight - h, EDGE, window.innerHeight - h - EDGE)
+    if (y !== box.y) setBox({ ...box, y })
+  }, [open, wide, box])
 
   // 大きくして下にはみ出したら、上にずらして画面の中に収める
   useLayoutEffect(() => {
@@ -146,13 +169,13 @@ export function CalculatorButton() {
     return () => window.removeEventListener('resize', onResize)
   }, [open, wide])
 
-  const startDrag = (mode: 'move' | 'resize') => (e: React.PointerEvent<HTMLElement>) => {
-    if (!box || e.button !== 0) return
+  const startDrag = (mode: 'move' | Corner) => (e: React.PointerEvent<HTMLElement>) => {
+    if (!box || e.button !== 0 || !panelRef.current) return
     // 見出しの「閉じる」などのボタンを押したときは動かさない
     if (mode === 'move' && (e.target as HTMLElement).closest('button')) return
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current = { mode, startX: e.clientX, startY: e.clientY, from: box }
+    drag.current = { mode, startX: e.clientX, startY: e.clientY, from: box, fromHeight: panelRef.current.offsetHeight }
   }
   const onDragMove = (e: React.PointerEvent<HTMLElement>) => {
     const d = drag.current
@@ -167,10 +190,18 @@ export function CalculatorButton() {
         y: clamp(d.from.y + dy, EDGE, window.innerHeight - h - EDGE),
       })
     } else {
-      // 右端にあって広げられないときは、左にずらして広げる
+      // つかんだ角を外へ引けば大きく、内へ押せば小さくなる。横と縦のうち大きく動かしたほうで決める
+      // （縦の動きは、電卓の縦横の比で幅に直す）。つかんだ角の反対の角は動かさない
+      const left = d.mode[1] === 'l'
+      const top = d.mode[0] === 't'
+      const byX = left ? -dx : dx
+      const byY = ((top ? -dy : dy) * d.from.width) / d.fromHeight
+      const delta = Math.abs(byX) >= Math.abs(byY) ? byX : byY
       const screenWidth = document.documentElement.clientWidth
-      const width = clamp(d.from.width + dx, MIN_WIDTH, Math.min(MAX_WIDTH, screenWidth - EDGE * 2))
-      setBox({ ...d.from, width, x: clamp(d.from.x, EDGE, screenWidth - width - EDGE) })
+      const width = clamp(d.from.width + delta, MIN_WIDTH, Math.min(MAX_WIDTH, screenWidth - EDGE * 2))
+      const x = left ? d.from.x + d.from.width - width : d.from.x
+      // 画面の端にあって広げられないときは、内側にずらして広げる
+      setBox({ ...d.from, width, x: clamp(x, EDGE, screenWidth - width - EDGE) })
     }
   }
   const endDrag = () => {
@@ -339,22 +370,26 @@ export function CalculatorButton() {
                 </button>
               ))}
             </div>
-            {wide && (
-              <div
-                role="separator"
-                aria-label="電卓の大きさを変える"
-                title="ドラッグで大きさを変えられます"
-                onPointerDown={startDrag('resize')}
-                onPointerMove={onDragMove}
-                onPointerUp={endDrag}
-                onPointerCancel={endDrag}
-                className="absolute right-0 bottom-0 flex h-6 w-6 cursor-nwse-resize touch-none items-end justify-end p-1 text-slate-400"
-              >
-                <svg viewBox="0 0 10 10" className="h-3 w-3" aria-hidden="true">
-                  <path d="M9 1 L1 9 M9 5 L5 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                </svg>
-              </div>
-            )}
+            {/* 四隅のどこをつかんでも大きさを変えられる（つかんだ角の反対の角は動かない）。
+                見出しのボタンにかからないよう、つかむ所は角の小さな範囲にする */}
+            {wide &&
+              CORNERS.map(({ corner, className }) => (
+                <div
+                  key={corner}
+                  role="separator"
+                  aria-label="電卓の大きさを変える"
+                  title="ドラッグで大きさを変えられます"
+                  onPointerDown={startDrag(corner)}
+                  onPointerMove={onDragMove}
+                  onPointerUp={endDrag}
+                  onPointerCancel={endDrag}
+                  className={`absolute flex h-4 w-4 touch-none items-center justify-center text-slate-400 hover:text-brand-600 ${className}`}
+                >
+                  <svg viewBox="0 0 10 10" className={`h-2.5 w-2.5 ${CORNER_ROTATE[corner]}`} aria-hidden="true">
+                    <path d="M9 1 L1 9 M9 5 L5 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                  </svg>
+                </div>
+              ))}
           </div>,
           document.body,
         )}
