@@ -374,5 +374,645 @@
       "I-DEPT-006",
       "I-DEPT-007"
     ]
+  },
+  {
+    "id": "SIS-048",
+    "point": "クレジット売掛金の販売時と入金時",
+    "questions": [
+      "C-MERCH-002",
+      "C-MERCH-031"
+    ]
+  },
+  {
+    "id": "SIS-049",
+    "point": "割戻しの条件を満たす見込み（返金負債）と満たさない見込み",
+    "questions": [
+      "C-MERCH-006",
+      "C-MERCH-032"
+    ]
+  },
+  {
+    "id": "SIS-050",
+    "point": "手形の不渡りと不渡手形の回収",
+    "questions": [
+      "C-RECV-006",
+      "C-RECV-029"
+    ]
+  },
+  {
+    "id": "SIS-051",
+    "point": "売掛金の譲渡：銀行へ（債権売却損）と仕入先へ（買掛金と相殺）",
+    "questions": [
+      "C-RECV-018",
+      "C-RECV-030"
+    ]
+  },
+  {
+    "id": "SIS-052",
+    "point": "期日の決済：電子記録債務の支払いと電子記録債権の入金",
+    "questions": [
+      "C-RECV-010",
+      "C-RECV-031"
+    ]
+  },
+  {
+    "id": "SIS-053",
+    "point": "電子記録債権の譲渡：渡して支払う側と譲り受けて受け取る側",
+    "questions": [
+      "C-RECV-021",
+      "C-RECV-032"
+    ]
+  },
+  {
+    "id": "SIS-054",
+    "point": "当座預金の誤記入：引落しの過少記帳と入金の過少記帳",
+    "questions": [
+      "C-CASH-002",
+      "C-CASH-015"
+    ]
+  },
+  {
+    "id": "SIS-055",
+    "point": "未渡小切手（修正仕訳あり）と未取付小切手（仕訳なし）",
+    "questions": [
+      "C-CASH-003",
+      "C-CASH-016"
+    ]
+  },
+  {
+    "id": "SIS-056",
+    "point": "現金過不足：実際の有高が少ないときと多いとき",
+    "questions": [
+      "C-BASIC-003",
+      "C-BASIC-031"
+    ]
+  },
+  {
+    "id": "SIS-057",
+    "point": "仮払金の精算：残りを返金されるときと不足分を支払うとき",
+    "questions": [
+      "C-BASIC-018",
+      "C-BASIC-032"
+    ]
+  },
+  {
+    "id": "SIS-058",
+    "point": "手形の割引と裏書",
+    "questions": [
+      "C-RECV-005",
+      "C-RECV-004"
+    ]
+  },
+  {
+    "id": "SIS-059",
+    "point": "電子記録債権の割引と譲渡",
+    "questions": [
+      "C-RECV-003",
+      "C-RECV-002"
+    ]
+  },
+  {
+    "id": "SIS-060",
+    "point": "手形の更改：受け取った側と振り出した側",
+    "questions": [
+      "C-RECV-016",
+      "C-RECV-017"
+    ]
+  },
+  {
+    "id": "SIS-061",
+    "point": "不渡り：割り引いた手形の買戻しと裏書きした手形の支払い",
+    "questions": [
+      "C-RECV-023",
+      "C-RECV-024"
+    ]
+  },
+  {
+    "id": "SIS-062",
+    "point": "保証債務：取引先が返済した場合と代わりに支払った場合",
+    "questions": [
+      "C-RECV-014",
+      "C-RECV-015"
+    ]
+  },
+  {
+    "id": "SIS-063",
+    "point": "電子記録債権の発生と電子記録債務の発生",
+    "questions": [
+      "C-RECV-001",
+      "C-RECV-009"
+    ]
+  },
+  {
+    "id": "SIS-064",
+    "point": "営業外支払手形と営業外受取手形",
+    "questions": [
+      "C-RECV-007",
+      "C-RECV-025"
+    ]
+  },
+  {
+    "id": "SIS-065",
+    "point": "営業外電子記録債権と営業外電子記録債務",
+    "questions": [
+      "C-RECV-008",
+      "C-RECV-011"
+    ]
+  },
+  {
+    "id": "SIS-066",
+    "point": "返金負債：割戻しの確定と不成立",
+    "questions": [
+      "C-MERCH-012",
+      "C-MERCH-013"
+    ]
+  },
+  {
+    "id": "SIS-067",
+    "point": "契約資産の計上と売掛金への振替",
+    "questions": [
+      "C-MERCH-004",
+      "C-MERCH-005"
+    ]
+  },
+  {
+    "id": "SIS-068",
+    "point": "役務：仕掛品への振替と完了時の役務原価",
+    "questions": [
+      "C-MERCH-014",
+      "C-MERCH-010"
+    ]
+  },
+  {
+    "id": "SIS-069",
+    "point": "検収基準：発送時（仕訳なし）と検収時",
+    "questions": [
+      "C-MERCH-017",
+      "C-MERCH-015"
+    ]
+  },
+  {
+    "id": "SIS-070",
+    "point": "手付金：受け取った側（契約負債）と支払った側（前払金）",
+    "questions": [
+      "C-MERCH-003",
+      "C-MERCH-018"
+    ]
+  },
+  {
+    "id": "SIS-071",
+    "point": "発送費：当社負担と得意先負担（立替金）",
+    "questions": [
+      "C-MERCH-029",
+      "C-MERCH-030"
+    ]
+  },
+  {
+    "id": "SIS-072",
+    "point": "売上原価対立法：販売と返品",
+    "questions": [
+      "C-MERCH-001",
+      "C-MERCH-011"
+    ]
+  },
+  {
+    "id": "SIS-073",
+    "point": "保守サービス：代金の受取り（契約負債）と決算での売上計上",
+    "questions": [
+      "C-MERCH-008",
+      "C-MERCH-009"
+    ]
+  },
+  {
+    "id": "SIS-074",
+    "point": "当座預金の貸方残高：当座借越と借入金",
+    "questions": [
+      "C-CASH-005",
+      "C-CASH-013"
+    ]
+  },
+  {
+    "id": "SIS-075",
+    "point": "入金：振込の未通知（仕訳あり）と時間外預入（仕訳なし）",
+    "questions": [
+      "C-CASH-001",
+      "C-CASH-010"
+    ]
+  },
+  {
+    "id": "SIS-076",
+    "point": "引落しの未通知（仕訳あり）と銀行の誤記入（仕訳なし）",
+    "questions": [
+      "C-CASH-012",
+      "C-CASH-011"
+    ]
+  },
+  {
+    "id": "SIS-077",
+    "point": "社会保険料：給料から預かるときと納付するとき",
+    "questions": [
+      "C-BASIC-006",
+      "C-BASIC-020"
+    ]
+  },
+  {
+    "id": "SIS-078",
+    "point": "仕入の引取運賃（仕入に含める）と販売の発送費（費用）",
+    "questions": [
+      "C-BASIC-014",
+      "C-BASIC-002"
+    ]
+  },
+  {
+    "id": "SIS-079",
+    "point": "建設仮勘定：完成・引渡し時の振替と完成前の支払",
+    "questions": [
+      "C-FIXED-002",
+      "C-FIXED-059"
+    ]
+  },
+  {
+    "id": "SIS-080",
+    "point": "建設仮勘定の振替：全部完成と一部完成",
+    "questions": [
+      "C-FIXED-048",
+      "C-FIXED-061"
+    ]
+  },
+  {
+    "id": "SIS-081",
+    "point": "除却して保管（貯蔵品）と廃棄（廃棄費用）",
+    "questions": [
+      "C-FIXED-007",
+      "C-FIXED-019"
+    ]
+  },
+  {
+    "id": "SIS-082",
+    "point": "期中の除却：処分価値ありとなし",
+    "questions": [
+      "C-FIXED-055",
+      "C-FIXED-056"
+    ]
+  },
+  {
+    "id": "SIS-083",
+    "point": "火災：保険金額が帳簿価額以上と未満",
+    "questions": [
+      "C-FIXED-003",
+      "C-FIXED-047"
+    ]
+  },
+  {
+    "id": "SIS-084",
+    "point": "ソフトウェア：完成前の支払と完成後の振替",
+    "questions": [
+      "C-FIXED-011",
+      "C-FIXED-012"
+    ]
+  },
+  {
+    "id": "SIS-085",
+    "point": "割賦購入の利息：前払利息で処理する場合と支払利息で処理する場合",
+    "questions": [
+      "C-FIXED-009",
+      "C-FIXED-062"
+    ]
+  },
+  {
+    "id": "SIS-086",
+    "point": "割賦代金の支払：利息の振替がいる場合といらない場合",
+    "questions": [
+      "C-FIXED-010",
+      "C-FIXED-063"
+    ]
+  },
+  {
+    "id": "SIS-087",
+    "point": "割賦の利息の決算振替：前払利息から支払利息へと、支払利息から前払利息へ",
+    "questions": [
+      "C-FIXED-057",
+      "C-FIXED-058"
+    ]
+  },
+  {
+    "id": "SIS-088",
+    "point": "ソフトウェアの償却：完成後と完成前（仕訳なし）",
+    "questions": [
+      "C-FIXED-008",
+      "C-FIXED-064"
+    ]
+  },
+  {
+    "id": "SIS-089",
+    "point": "改良と修繕：修繕分を修繕費にする場合と修繕引当金を取り崩す場合",
+    "questions": [
+      "C-FIXED-014",
+      "C-FIXED-065"
+    ]
+  },
+  {
+    "id": "SIS-090",
+    "point": "研究開発にだけ使う機械とほかにも使う機械",
+    "questions": [
+      "C-FIXED-015",
+      "C-FIXED-066"
+    ]
+  },
+  {
+    "id": "SIS-091",
+    "point": "減価償却：直接法と間接法",
+    "questions": [
+      "C-FIXED-022",
+      "C-FIXED-067"
+    ]
+  },
+  {
+    "id": "SIS-092",
+    "point": "リース契約時：利子込み法と利子抜き法",
+    "questions": [
+      "C-LEASE-001",
+      "C-LEASE-002"
+    ]
+  },
+  {
+    "id": "SIS-093",
+    "point": "リース料の支払：利子込み法と利子抜き法",
+    "questions": [
+      "C-LEASE-004",
+      "C-LEASE-003"
+    ]
+  },
+  {
+    "id": "SIS-094",
+    "point": "オペレーティング・リース：支払時と決算の未払計上",
+    "questions": [
+      "C-LEASE-006",
+      "C-LEASE-010"
+    ]
+  },
+  {
+    "id": "SIS-095",
+    "point": "リース契約時：オペレーティング（仕訳なし）とファイナンス",
+    "questions": [
+      "C-LEASE-007",
+      "C-LEASE-015"
+    ]
+  },
+  {
+    "id": "SIS-096",
+    "point": "商品保証引当金：修理での取崩しと保証期間終了の戻入",
+    "questions": [
+      "C-PROV-005",
+      "C-PROV-012"
+    ]
+  },
+  {
+    "id": "SIS-097",
+    "point": "賞与の支給：源泉徴収なしとあり",
+    "questions": [
+      "C-PROV-002",
+      "C-PROV-014"
+    ]
+  },
+  {
+    "id": "SIS-098",
+    "point": "修繕引当金の取崩し：足りない場合と足りる場合",
+    "questions": [
+      "C-PROV-007",
+      "C-PROV-020"
+    ]
+  },
+  {
+    "id": "SIS-099",
+    "point": "商品保証引当金の設定：残高なしと洗替法で残高あり",
+    "questions": [
+      "C-PROV-004",
+      "C-PROV-021"
+    ]
+  },
+  {
+    "id": "SIS-100",
+    "point": "利益準備金の上限に届いていない場合と届いている場合",
+    "questions": [
+      "C-EQUITY-046",
+      "C-EQUITY-056"
+    ]
+  },
+  {
+    "id": "SIS-101",
+    "point": "配当を決議した日と支払った日",
+    "questions": [
+      "C-EQUITY-013",
+      "C-EQUITY-057"
+    ]
+  },
+  {
+    "id": "SIS-102",
+    "point": "マイナスの繰越利益剰余金を別途積立金でうめる場合とその他資本剰余金でうめる場合",
+    "questions": [
+      "C-EQUITY-012",
+      "C-EQUITY-058"
+    ]
+  },
+  {
+    "id": "SIS-103",
+    "point": "増資で全額を資本金にする場合と最低限度額だけを資本金にする場合",
+    "questions": [
+      "C-EQUITY-002",
+      "C-EQUITY-008"
+    ]
+  },
+  {
+    "id": "SIS-104",
+    "point": "株式申込証拠金を受け取った日と払込期日",
+    "questions": [
+      "C-EQUITY-016",
+      "C-EQUITY-005"
+    ]
+  },
+  {
+    "id": "SIS-105",
+    "point": "当期純利益の振替と当期純損失の振替",
+    "questions": [
+      "C-EQUITY-006",
+      "C-EQUITY-011"
+    ]
+  },
+  {
+    "id": "SIS-106",
+    "point": "創立費と開業費",
+    "questions": [
+      "C-EQUITY-014",
+      "C-EQUITY-015"
+    ]
+  },
+  {
+    "id": "SIS-107",
+    "point": "資本準備金をその他資本剰余金に振り替える場合と資本金に組み入れる場合",
+    "questions": [
+      "C-EQUITY-009",
+      "C-EQUITY-017"
+    ]
+  },
+  {
+    "id": "SIS-108",
+    "point": "2つの財源からの配当で準備金の上限が効かない場合と効く場合",
+    "questions": [
+      "C-EQUITY-018",
+      "C-EQUITY-047"
+    ]
+  },
+  {
+    "id": "SIS-109",
+    "point": "合併（株式を交付）と事業譲渡（預金で支払う）",
+    "questions": [
+      "C-MERGE-002",
+      "C-MERGE-013"
+    ]
+  },
+  {
+    "id": "SIS-110",
+    "point": "吸収合併でのれんが出る場合と負ののれん発生益が出る場合",
+    "questions": [
+      "C-MERGE-001",
+      "C-MERGE-003"
+    ]
+  },
+  {
+    "id": "SIS-111",
+    "point": "事業譲渡でのれんが出る場合と負ののれん発生益が出る場合",
+    "questions": [
+      "C-MERGE-005",
+      "C-MERGE-006"
+    ]
+  },
+  {
+    "id": "SIS-112",
+    "point": "時価で受け入れる合併でのれんと負ののれん",
+    "questions": [
+      "C-MERGE-007",
+      "C-MERGE-011"
+    ]
+  },
+  {
+    "id": "SIS-113",
+    "point": "手付金を前払金で計上する日と決算の換算替え",
+    "questions": [
+      "C-FX-008",
+      "C-FX-017"
+    ]
+  },
+  {
+    "id": "SIS-114",
+    "point": "あとから結ぶ為替予約で差損が出る場合と差益が出る場合",
+    "questions": [
+      "C-FX-005",
+      "C-FX-018"
+    ]
+  },
+  {
+    "id": "SIS-115",
+    "point": "輸入で為替予約がない場合と同時に予約する場合",
+    "questions": [
+      "C-FX-001",
+      "C-FX-004"
+    ]
+  },
+  {
+    "id": "SIS-116",
+    "point": "売掛金の為替予約を取引と同時に結ぶ場合とあとで結ぶ場合",
+    "questions": [
+      "C-FX-012",
+      "C-FX-013"
+    ]
+  },
+  {
+    "id": "SIS-117",
+    "point": "前払金を充てる輸入と前受金を充てる輸出",
+    "questions": [
+      "C-FX-009",
+      "C-FX-011"
+    ]
+  },
+  {
+    "id": "SIS-118",
+    "point": "過去の年度の税金：追徴と還付",
+    "questions": [
+      "C-TAX-009",
+      "C-TAX-014"
+    ]
+  },
+  {
+    "id": "SIS-119",
+    "point": "法人税等を中間申告で納める場合と確定申告で納める場合",
+    "questions": [
+      "C-TAX-003",
+      "C-TAX-015"
+    ]
+  },
+  {
+    "id": "SIS-120",
+    "point": "仕入のときの仮払消費税と売上のときの仮受消費税",
+    "questions": [
+      "C-TAX-006",
+      "C-TAX-007"
+    ]
+  },
+  {
+    "id": "SIS-121",
+    "point": "損金不算入（足し戻す）と益金不算入（差し引く）",
+    "questions": [
+      "C-TAX-005",
+      "C-TAX-011"
+    ]
+  },
+  {
+    "id": "SIS-122",
+    "point": "減価償却の超過額による一時差異が生じた期となくなった期",
+    "questions": [
+      "C-TXE-004",
+      "C-TXE-026"
+    ]
+  },
+  {
+    "id": "SIS-123",
+    "point": "永久差異だけ（仕訳なし）と、永久差異と一時差異がまざる場合",
+    "questions": [
+      "C-TXE-008",
+      "C-TXE-027"
+    ]
+  },
+  {
+    "id": "SIS-124",
+    "point": "貸倒引当金の一時差異が生じた期となくなった期",
+    "questions": [
+      "C-TXE-001",
+      "C-TXE-005"
+    ]
+  },
+  {
+    "id": "SIS-125",
+    "point": "その他有価証券の値上がりと値下がりの税効果",
+    "questions": [
+      "C-TXE-002",
+      "C-TXE-003"
+    ]
+  },
+  {
+    "id": "SIS-126",
+    "point": "その他有価証券の期首の振り戻し（値上がり分と値下がり分）",
+    "questions": [
+      "C-TXE-006",
+      "C-TXE-024"
+    ]
+  },
+  {
+    "id": "SIS-127",
+    "point": "一時差異が前期より増えた場合と減った場合",
+    "questions": [
+      "C-TXE-007",
+      "C-TXE-025"
+    ]
   }
 ]
