@@ -45,6 +45,8 @@ export function PlayScreen() {
   const [error, setError] = useState<string | null>(null)
   // 今日の分の進み具合（見出しに出し、復習が終わった・目安に届いたときに知らせる）
   const [progress, setProgress] = useState<DayProgress | null>(null)
+  // 解いている途中の答え（「終わる」で成績を見てから「続きを解く」で戻ったとき、入れかけの答えと選択肢の並びを戻す）
+  const draft = useRef<(Draft & { key: string }) | null>(null)
 
   useEffect(() => {
     Promise.all([repo.getSession(), repo.getSettings(), repo.getCards(), repo.getAttempts()])
@@ -228,7 +230,14 @@ export function PlayScreen() {
       <QuestionCard question={question} />
 
       {/* 解答したあとも入力欄をそのまま残し、採点結果の色を付ける */}
-      <AnswerForm key={`${question.id}-${session.index}`} question={question} outcome={outcome} onSubmit={(r) => void submit(r)} />
+      <AnswerForm
+        key={`${question.id}-${session.index}`}
+        question={question}
+        outcome={outcome}
+        onSubmit={(r) => void submit(r)}
+        draft={draft.current?.key === `${question.id}-${session.index}` ? draft.current : null}
+        onDraft={(d) => (draft.current = { ...d, key: `${question.id}-${session.index}` })}
+      />
 
       {outcome && (
         <ResultPanel
@@ -368,19 +377,36 @@ const FLASHES: Record<AttemptResult, { mark: string; text: string; style: string
  * 答えの入力欄。解答したあと（outcome あり）は、入力したときの形のまま読み取り専用にして、
  * 上に正誤の帯を出し、まちがえた欄を赤くする。
  */
+/** 解いている途中の答え（画面を作り直しても戻せるように、PlayScreen が持っておく） */
+interface Draft {
+  choices: string[]
+  journal: JournalResponse
+  numeric: NumericInputValue[]
+}
+
 function AnswerForm({
   question,
   outcome,
   onSubmit,
+  draft,
+  onDraft,
 }: {
   question: Question
   outcome: Outcome | null
   onSubmit: (response: QuestionResponse | null) => void
+  /** 前に入れかけていた答え（なければ null） */
+  draft: Draft | null
+  onDraft: (draft: Draft) => void
 }) {
-  // 選択肢は問題を出すたびに並べ替える（位置で覚えてしまうのを防ぐ）
-  const choices = useMemo(() => shuffle(question.choices), [question])
-  const [journal, setJournal] = useState<JournalResponse>(EMPTY_JOURNAL)
-  const [numeric, setNumeric] = useState<NumericInputValue[]>([])
+  // 選択肢は問題を出すたびに並べ替える（位置で覚えてしまうのを防ぐ）。入れかけから戻ったときは同じ並びにする
+  const choices = useMemo(() => draft?.choices ?? shuffle(question.choices), [question, draft])
+  const [journal, setJournal] = useState<JournalResponse>(draft?.journal ?? EMPTY_JOURNAL)
+  const [numeric, setNumeric] = useState<NumericInputValue[]>(draft?.numeric ?? [])
+  const saveDraft = useRef(onDraft)
+  saveDraft.current = onDraft
+  useEffect(() => {
+    saveDraft.current({ choices, journal, numeric })
+  }, [choices, journal, numeric])
   const [choice, setChoice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const card = useRef<HTMLElement>(null)

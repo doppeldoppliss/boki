@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { formatAmount } from '../../domain/amount'
 import { choiceOrder } from '../../domain/examFlow'
 import { journalCorrections, markJournal, markNumeric, scoreQuestion } from '../../domain/scoring'
@@ -23,6 +23,35 @@ interface Props {
   review?: boolean
 }
 
+/** 答案の中で、次に埋める欄の候補（金額・数値の欄と、科目を選ぶボタン） */
+const FIELD_SELECTOR = 'input[inputmode="numeric"]:not([readonly]), button[aria-label*="勘定科目："]:not(:disabled)'
+
+function isEmptyField(el: HTMLElement): boolean {
+  return el instanceof HTMLInputElement ? el.value === '' : (el.getAttribute('aria-label') ?? '').includes('勘定科目：未選択')
+}
+
+/**
+ * from（欄、または問いのまとまり）より後ろで、まだ埋めていない最初の欄へ移る（Enter で次の欄へ進むため）。
+ * 科目を選ぶボタンなら押して選ぶ欄を開き、金額の欄ならフォーカスを移す。埋める欄がもうなければ、フォーカスを外す
+ */
+function focusNextField(root: HTMLElement | null, from: Element | null): void {
+  if (!root) return
+  const fields = [...root.querySelectorAll<HTMLElement>(FIELD_SELECTOR)]
+  let at = -1
+  fields.forEach((el, i) => {
+    if (from && (el === from || from.contains(el))) at = i
+  })
+  const next = fields.slice(at + 1).find(isEmptyField)
+  if (!next) {
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    return
+  }
+  // 上の時計の帯に隠れないよう、欄のまとまりをまん中あたりまで動かす
+  next.closest('[data-unit]')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  if (next instanceof HTMLInputElement) next.focus({ preventScroll: true })
+  else next.click()
+}
+
 function numericValues(response: QuestionResponse | undefined, count: number): NumericInputValue[] {
   const values = response?.type === 'numeric' ? response.values : []
   return Array.from({ length: count }, (_, i) => values[i] ?? { value: null })
@@ -38,6 +67,7 @@ function ValueRow({
   onChange,
   mark,
   explain,
+  onEnter,
 }: {
   /** 答案の欄を指す印（「問いのID#番号」）。提出前の「この欄へ」・見直しの「落とした欄」から移るのに使う */
   unit: string
@@ -49,6 +79,8 @@ function ValueRow({
   mark?: NumericMark
   /** 見直しで、まちがえた欄のすぐ下に開ける解説 */
   explain?: ReactNode
+  /** 金額の欄で Enter を押したとき（次の欄へ進む） */
+  onEnter?: () => void
 }) {
   const review = mark !== undefined
   const wrong = mark !== undefined && (mark.value === 'wrong' || mark.direction === 'wrong')
@@ -73,6 +105,8 @@ function ValueRow({
           readOnly={review}
           mark={mark?.value ?? null}
           placeholder={ask.unit === '円' || ask.unit === undefined ? '金額' : '数値'}
+          enterKeyHint="next"
+          {...(onEnter ? { onEnter } : {})}
         />
         {ask.unit !== undefined && ask.unit !== '円' && <span className="w-6 text-xs text-slate-600">{ask.unit}</span>}
       </div>
@@ -138,6 +172,9 @@ export function SetAnswer({ set, responses, onChange, attemptUid, review = false
     return ids
   }, [set])
   const questionById = useMemo(() => new Map(set.questions.map((q) => [q.id, q])), [set])
+  // Enter で次の欄へ進む（本試験の画面の Tab と同じように、答案の欄を上から順にたどる）
+  const root = useRef<HTMLDivElement>(null)
+  const nextFromActive = () => focusNextField(root.current, document.activeElement)
 
   const updateValue = (q: Extract<SetQuestion, { type: 'numeric' }>, index: number, patch: Partial<NumericInputValue>) => {
     const values = numericValues(responses[q.id], q.answer.values.length).map((v, i) => (i === index ? { ...v, ...patch } : v))
@@ -154,7 +191,7 @@ export function SetAnswer({ set, responses, onChange, attemptUid, review = false
   )
 
   return (
-    <div className="space-y-5">
+    <div ref={root} className="space-y-5">
       {set.sheet && (
         <section className="rounded-lg border border-slate-300 bg-white px-3 py-2">
           <h3 className="border-b border-slate-200 pb-1 text-center font-bold">{set.sheet.title}</h3>
@@ -194,6 +231,7 @@ export function SetAnswer({ set, responses, onChange, attemptUid, review = false
                   minus={row.minus ?? false}
                   current={numericValues(responses[q.id], q.answer.values.length)[i2] ?? { value: null }}
                   onChange={(patch) => updateValue(q, i2, patch)}
+                  onEnter={nextFromActive}
                   {...(review ? { mark: marksOf(q)?.[i2] as NumericMark } : {})}
                 />
               )
@@ -221,12 +259,21 @@ export function SetAnswer({ set, responses, onChange, attemptUid, review = false
                   ask={ask}
                   current={numericValues(responses[q.id], q.answer.values.length)[i] ?? { value: null }}
                   onChange={(patch) => updateValue(q, i, patch)}
+                  onEnter={nextFromActive}
                   {...(review ? { mark: marksOf(q)?.[i] as NumericMark } : {})}
                 />
               ),
             )}
           {q.type === 'journal' && (
-            <JournalQuestionInput q={q} response={responses[q.id]} onChange={(r) => onChange(q.id, r)} attemptUid={attemptUid} review={review} />
+            <JournalQuestionInput
+              q={q}
+              response={responses[q.id]}
+              onChange={(r) => onChange(q.id, r)}
+              attemptUid={attemptUid}
+              review={review}
+              // この仕訳の欄を埋め終えたら、次の問いの欄へ
+              onComplete={() => focusNextField(root.current, root.current?.querySelector(`[data-unit="${CSS.escape(`${q.id}#0`)}"]`) ?? null)}
+            />
           )}
           {q.type === 'choice' && (
             <ChoiceInput
@@ -255,12 +302,14 @@ function JournalQuestionInput({
   onChange,
   attemptUid,
   review,
+  onComplete,
 }: {
   q: Extract<SetQuestion, { type: 'journal' }>
   response: QuestionResponse | undefined
   onChange: (r: QuestionResponse) => void
   attemptUid: string
   review: boolean
+  onComplete: () => void
 }) {
   const choices = useMemo(() => choiceOrder(q.choices, attemptUid, q.id), [q, attemptUid])
   const value: JournalResponse = response?.type === 'journal' ? response : EMPTY_JOURNAL
@@ -272,6 +321,7 @@ function JournalQuestionInput({
         value={value}
         onChange={(v) => onChange({ type: 'journal', ...v })}
         maxRows={maxRows}
+        onComplete={onComplete}
         {...(review ? { marks: markJournal(q.answer, value), corrections: journalCorrections(q.answer, value) } : {})}
       />
       {review && (
