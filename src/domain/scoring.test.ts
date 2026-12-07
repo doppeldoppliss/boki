@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { duplicatedAccounts, hasDuplicatedAccount, isSwapped, journalCorrections, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreChoice, scoreJournal, scoreNumeric, scoreQuestion } from './scoring'
+import { duplicatedAccounts, hasDuplicatedAccount, isSwapped, journalCorrections, journalTotals, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreChoice, scoreJournal, scoreNumeric, scoreQuestion, unbalancedTotals, withoutBlankLines } from './scoring'
 import type { JournalMarks, JournalResponse } from './scoring'
 import type { JournalAnswer, NumericAnswer, Question } from './types'
 
@@ -471,6 +471,30 @@ describe('isSwapped', () => {
         credit: [{ account: '製造間接費', amount: 2100 }],
       }),
     ).toBe(false)
+  })
+})
+
+describe('借方・貸方の合計', () => {
+  const line = (account: string | null, amount: number | null) => ({ account, amount })
+  it('金額を入れていない行は0として足す', () => {
+    const r: JournalResponse = { debit: [line('給料', 5000)], credit: [line('所得税預り金', 400), line('普通預金', null)] }
+    expect(journalTotals(r)).toEqual({ debit: 5000, credit: 400 })
+  })
+  it('合計が合わなければ、その合計を返す', () => {
+    const r: JournalResponse = { debit: [line('給料', 5000)], credit: [line('所得税預り金', 400)] }
+    expect(unbalancedTotals(r)).toEqual({ debit: 5000, credit: 400 })
+  })
+  it('合っていれば null', () => {
+    const r: JournalResponse = { debit: [line('給料', 5000)], credit: [line('所得税預り金', 400), line('普通預金', 4600)] }
+    expect(unbalancedTotals(r)).toBeNull()
+  })
+  it('withoutBlankLines：何も入れていない行を除き、各側に1行は残す', () => {
+    const r: JournalResponse = { debit: [line(null, null), line('給料', 5000), line(null, null)], credit: [line(null, null)] }
+    expect(withoutBlankLines(r)).toEqual({ debit: [line('給料', 5000)], credit: [line(null, null)] })
+  })
+  it('片側に金額をまだ入れていなければ null（入れている途中）', () => {
+    const r: JournalResponse = { debit: [line('給料', 5000)], credit: [line('普通預金', null)] }
+    expect(unbalancedTotals(r)).toBeNull()
   })
 })
 

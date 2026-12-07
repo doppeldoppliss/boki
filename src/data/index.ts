@@ -9,13 +9,21 @@ const questionModules = import.meta.glob<Question[]>('../../data/questions/**/*.
   import: 'default',
 })
 
-export const allQuestions: Question[] = Object.values(questionModules).flat()
+export const topics = topicsJson as Topic[]
+
+const topicOrder = new Map(topics.map((t, i) => [t.id, i]))
+
+/**
+ * 全問題。論点の並び（data/topics.json の順）にそろえる。論点の中は問題データの順のまま。
+ * 新しい問題はこの並びで上の論点から出す（domain/session.ts の pickNext）
+ */
+export const allQuestions: Question[] = Object.values(questionModules)
+  .flat()
+  .sort((a, b) => (topicOrder.get(a.topic) ?? topics.length) - (topicOrder.get(b.topic) ?? topics.length))
 
 export const questionById = new Map(allQuestions.map((q) => [q.id, q]))
 
 export const accounts = accountsJson as Account[]
-
-export const topics = topicsJson as Topic[]
 
 export const topicById = new Map(topics.map((t) => [t.id, t]))
 

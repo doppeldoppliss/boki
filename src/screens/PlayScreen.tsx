@@ -8,12 +8,13 @@ import { keepFocus } from '../components/keyLayers'
 import { NumericInput } from '../components/NumericInput'
 import { Sentences } from '../components/Sentences'
 import { FIELD_NAMES, allQuestions, questionById, topicById } from '../data'
+import { formatAmount } from '../domain/amount'
 import { BOX_INTERVAL_DAYS, applyAnswer, daysBetween, studyDay } from '../domain/leitner'
 import type { CardState } from '../domain/leitner'
 import { dailyPace, dayMilestone, progressAfter } from '../domain/pace'
 import type { DayProgress } from '../domain/pace'
 import type { Attempt, AttemptResult, SessionState, StudySettings } from '../domain/records'
-import { aggregateSide, hasDuplicatedAccount, isSwapped, journalCorrections, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreQuestion } from '../domain/scoring'
+import { aggregateSide, hasDuplicatedAccount, isSwapped, journalCorrections, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreQuestion, unbalancedTotals, withoutBlankLines } from '../domain/scoring'
 import type { JournalResponse, NumericInput as NumericInputValue, QuestionResponse, ScoreResult } from '../domain/scoring'
 import { dueQuestions, lapNumber, matchSetup, missedIds, pickForReview, pickNext, playable, shuffle, startRetry } from '../domain/session'
 import { summarizeBoxes } from '../domain/stats'
@@ -425,17 +426,20 @@ function AnswerForm({
   let response: QuestionResponse
   let input: React.ReactNode
   if (question.type === 'journal') {
-    response = { type: 'journal', ...journal }
+    // 足したまま何も入れなかった行は、答えに含めない（採点後の表示にも出さない）
+    const filled = withoutBlankLines(journal)
+    response = { type: 'journal', ...filled }
     const maxRows = Math.max(MAX_ROWS, question.answer.debit.length, question.answer.credit.length)
     const marks = scored?.type === 'journal' ? markJournal(question.answer, scored) : undefined
     const corrections = scored?.type === 'journal' && outcome?.result === 'wrong' ? journalCorrections(question.answer, scored) : undefined
     input = (
       <JournalInput
         choices={choices}
-        value={journal}
+        value={outcome ? filled : journal}
         onChange={setJournal}
         maxRows={maxRows}
         onComplete={() => trySubmitRef.current()}
+        balanceCheck
         {...(marks ? { marks } : {})}
         {...(corrections ? { corrections } : {})}
       />
@@ -462,14 +466,15 @@ function AnswerForm({
   }
 
   // 入れ忘れらしい欄があれば、採点の前に一度だけ知らせる（そのままもう一度押せば採点する）
-  const [warning, setWarning] = useState<{ key: string; items: string[]; at: number } | null>(null)
+  const [warning, setWarning] = useState<{ key: string; items: string[]; totals: { debit: number; credit: number } | null; at: number } | null>(null)
   const responseKey = JSON.stringify(response)
   const warned = warning !== null && warning.key === responseKey ? warning : null
   const trySubmit = () => {
     if (busy) return
     const items = missingInputs(question, response)
-    if (items.length > 0 && warned === null) {
-      setWarning({ key: responseKey, items, at: performance.now() })
+    const totals = response.type === 'journal' ? unbalancedTotals(response) : null
+    if ((items.length > 0 || totals !== null) && warned === null) {
+      setWarning({ key: responseKey, items, totals, at: performance.now() })
       return
     }
     // 知らせた直後の2回目の押しまちがいでは採点しない
@@ -575,7 +580,13 @@ function AnswerForm({
           note={
             warned ? (
               <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
-                まだ入れていない欄があります：{warned.items.join('、')}。このまま採点するときは、もう一度「解答する」を押してください。
+                {warned.items.length > 0 && <>まだ入れていない欄があります：{warned.items.join('、')}。</>}
+                {warned.totals && (
+                  <>
+                    借方の合計（{formatAmount(warned.totals.debit)}）と貸方の合計（{formatAmount(warned.totals.credit)}）が合っていません。
+                  </>
+                )}
+                このまま採点するときは、もう一度「解答する」を押してください。
               </p>
             ) : question.type === 'choice' ? (
               <p className="mb-2 text-center text-xs text-slate-500">選択肢を押すと、すぐ採点します。</p>

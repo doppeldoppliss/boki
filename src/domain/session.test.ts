@@ -7,6 +7,7 @@ import {
   lapNumber,
   matchSetup,
   missedIds,
+  nextNewTopic,
   pickForReview,
   pickNext,
   playable,
@@ -188,6 +189,39 @@ describe('matchSetup / pickNext', () => {
   it('同じ優先度の中では順番が混ざる', () => {
     const orders = new Set([1, 2, 3, 4, 5, 6, 7, 8].map((seed) => run(new Map(), fixed, 4, seed).join('')))
     expect(orders.size).toBeGreaterThan(1)
+  })
+})
+
+describe('まだ解いていない問題は論点の並びの上から出す', () => {
+  const basics = [makeQuestion('B1', { topic: 'basics' }), makeQuestion('B2', { topic: 'basics' })]
+  const closing = [makeQuestion('C1', { topic: 'closing' }), makeQuestion('C2', { topic: 'closing' })]
+  const pool = [...basics, ...closing]
+  const options = { topics: ['closing', 'basics'], excludeRevised: false }
+
+  it('上の論点の新しい問題を解き終えるまで、下の論点の新しい問題は出さない', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const random = seededRandom(seed)
+      const first = pickNext(pool, new Map(), options, today, [], random)
+      const second = pickNext(pool, new Map(), options, today, [first?.id ?? ''], random)
+      expect([first?.topic, second?.topic]).toEqual(['basics', 'basics'])
+    }
+  })
+
+  it('期日が来た復習は、論点にかかわらず新しい問題より先に出す', () => {
+    const cards = cardsOf(makeCard('C2', { dueDay: today }))
+    expect(pickNext(pool, cards, options, today, [], seededRandom(3))?.id).toBe('C2')
+  })
+
+  it('上の論点を解き終えていれば、下の論点から出す', () => {
+    const cards = cardsOf(makeCard('B1', { box: 2, dueDay: '2026-12-13' }), makeCard('B2', { box: 2, dueDay: '2026-12-13' }))
+    expect(pickNext(pool, cards, options, today, [], seededRandom(5))?.topic).toBe('closing')
+  })
+
+  it('nextNewTopic：範囲の中で次に出る新しい問題の論点', () => {
+    expect(nextNewTopic(pool, new Map())).toBe('basics')
+    const cards = cardsOf(makeCard('B1'), makeCard('B2'))
+    expect(nextNewTopic(pool, cards)).toBe('closing')
+    expect(nextNewTopic(pool, cardsOf(makeCard('B1'), makeCard('B2'), makeCard('C1'), makeCard('C2')))).toBeNull()
   })
 })
 

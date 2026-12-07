@@ -29,12 +29,15 @@ export function SetupScreen() {
   const parts = normalizeParts(options.parts)
   // 論点ごとの問数は、選んだ大問に当てはまる問題だけを数える。大問ごとの問数は、論点の選択に関係なく数える
   const countByTopic = new Map<string, number>()
+  // 論点ごとに、一度でも解いた問題の数（過去問道場の「網羅度」のように、どこまで進んだかを見て選べるように）
+  const solvedByTopic = new Map<string, number>()
   const countByPart = new Map<ExamPart, number>()
   for (const q of pool) {
     if (options.excludeRevised && q.revision2027 !== null) continue
     for (const part of examPartsOf(q)) countByPart.set(part, (countByPart.get(part) ?? 0) + 1)
     if (!matchesParts(q, parts)) continue
     countByTopic.set(q.topic, (countByTopic.get(q.topic) ?? 0) + 1)
+    if (data.cards.has(q.id)) solvedByTopic.set(q.topic, (solvedByTopic.get(q.topic) ?? 0) + 1)
   }
   const selected = new Set(options.topics)
   const matched = matchSetup(pool, options).length
@@ -72,6 +75,10 @@ export function SetupScreen() {
 
   return (
     <div className="space-y-4 pb-16">
+      <p className="px-1 text-sm leading-relaxed text-slate-600">
+        講義で習った論点だけを選ぶと、そこから出します。新しい問題は、選んだ論点のうち上のものから順に出ます。
+      </p>
+
       <section className="rounded-xl bg-white p-4 shadow-sm">
         <div className="mb-1 flex items-center justify-between">
           <h2 className="font-bold">大問でしぼる</h2>
@@ -129,6 +136,7 @@ export function SetupScreen() {
             <ul className="divide-y divide-slate-100">
               {fieldTopics.map((t) => {
                 const count = countByTopic.get(t.id) ?? 0
+                const solved = solvedByTopic.get(t.id) ?? 0
                 return (
                   <li key={t.id}>
                     <label className={`flex min-h-12 items-center gap-3 py-2 text-sm ${count === 0 ? 'text-slate-500' : ''}`}>
@@ -142,7 +150,14 @@ export function SetupScreen() {
                       {/* 本試験の大問は名前の下に出す（スマホで論点名が3行に折れないように） */}
                       <span className="min-w-0 flex-1">
                         {t.name}
-                        <span className="block text-xs text-slate-500">本試験 第{t.examSections.join('・')}問</span>
+                        <span className="block text-xs text-slate-500">
+                          本試験 第{t.examSections.join('・')}問
+                          {count > 0 && solved > 0 && (
+                            <span className={solved === count ? 'text-emerald-700' : ''}>
+                              ・{solved === count ? '全問解いた' : `解いた ${solved}問`}
+                            </span>
+                          )}
+                        </span>
                       </span>
                       <span className="w-10 shrink-0 text-right tabular-nums">{count}問</span>
                     </label>
@@ -157,7 +172,7 @@ export function SetupScreen() {
       <section className="rounded-xl bg-white p-4 shadow-sm">
         <h2 className="mb-2 font-bold">出題のしかた</h2>
         <p className="text-sm leading-relaxed text-slate-600">
-          問数は決めません。「終わる」を押すまで、選んだ範囲から1問ずつ出し続けます。全問を一巡したら2周目に入り、間違えた問題から出します。
+          問数は決めません。「終わる」を押すまで、選んだ範囲から1問ずつ出し続けます。復習の期日が来た問題を先に出し、まだ解いていない問題は上の論点から順に出します。全問を一巡したら2周目に入り、間違えた問題から出します。
         </p>
         {/* 2027年3月に受けるなら使わない設定なので、たたんでおく（付けたままなら開いて見せる） */}
         <details className="mt-2 rounded-lg bg-slate-50 px-3" open={options.excludeRevised}>

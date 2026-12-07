@@ -108,6 +108,31 @@ export function hasIncompleteLine(response: JournalResponse): boolean {
   return response.debit.some(isIncompleteLine) || response.credit.some(isIncompleteLine)
 }
 
+/** 科目も金額も入れていない行を除く（各側に1行は残す）。採点の前に、足したまま使わなかった行を消すため */
+export function withoutBlankLines(response: JournalResponse): JournalResponse {
+  const keep = (lines: readonly JournalLineInput[]): JournalLineInput[] => {
+    const filled = lines.filter((line) => (line.account !== null && line.account !== '') || line.amount !== null)
+    return filled.length > 0 ? filled : [{ account: null, amount: null }]
+  }
+  return { debit: keep(response.debit), credit: keep(response.credit) }
+}
+
+/** 借方・貸方それぞれの金額の合計（金額を入れていない行は0） */
+export function journalTotals(response: JournalResponse): { debit: number; credit: number } {
+  const sum = (lines: readonly JournalLineInput[]) => lines.reduce((total, line) => total + (line.amount ?? 0), 0)
+  return { debit: sum(response.debit), credit: sum(response.credit) }
+}
+
+/**
+ * 借方と貸方の合計が合っていないとき、その合計を返す（合っていれば null）。
+ * どちらかの側に金額をまだ1つも入れていないときは、入れている途中なので null
+ */
+export function unbalancedTotals(response: JournalResponse): { debit: number; credit: number } | null {
+  const totals = journalTotals(response)
+  if (totals.debit === 0 || totals.credit === 0) return null
+  return totals.debit === totals.credit ? null : totals
+}
+
 /**
  * 仕訳：科目と金額の組が完全一致なら正解。行の順番は問わない。
  * 同じ側に同じ科目を2行以上入れたら、合計が合っていても不正解（本試験に合わせる。docs/plan.md 2章C）。

@@ -131,6 +131,8 @@ export function startEndless(
  * - 回数が同じなら、次の優先順で選ぶ：
  *   1) 復習の期日が来た問題  2) まだ解いていない問題  3) 期日前の問題（箱が小さい順）  4) 習得した問題
  *   （2周目以降は、この出題で間違えた問題＝箱1 が先に来る）
+ * - まだ解いていない問題は、論点の並び（pool の中で先に出てくる論点）の上から出す。初めて学ぶ人に、
+ *   基礎の論点より先に決算整理や連結が出ないように（過去問道場の「分野指定」のように、習った論点だけを選んでもらう前提）
  * - 優先度も同じなら、乱数で選ぶ
  * - 直前に出した問題は、ほかに問題があるかぎり続けて出さない
  * - 同じ資料（groupId）の問いは、問題データの順に続けて出す。資料の問いをすべて出し終えるまで、ほかの問題をはさまない
@@ -162,6 +164,10 @@ export function pickNext(
     if (card.mastered) return 30
     return 20 + card.box
   }
+  /** 論点の並び（pool の中で最初に出てくる順）。まだ解いていない問題だけ、これで並べる */
+  const topicRank = new Map<string, number>()
+  for (const q of pool) if (!topicRank.has(q.topic)) topicRank.set(q.topic, topicRank.size)
+  const order = (q: Question, rankOfQ: number): number => (rankOfQ === 10 ? (topicRank.get(q.topic) ?? 0) : 0)
   /** 今日の分（期日が来た問題・まだ解いていない問題） */
   const forToday = (q: Question): boolean => rank(q) <= 10
 
@@ -181,7 +187,7 @@ export function pickNext(
 
   const [first] = shuffle(candidates, random)
     .map((q) => ({ q, times: timesOf(q), rank: rank(q) }))
-    .sort((a, b) => a.times - b.times || a.rank - b.rank)
+    .sort((a, b) => a.times - b.times || a.rank - b.rank || order(a.q, a.rank) - order(b.q, b.rank))
   const picked = first?.q ?? null
 
   // 資料つきの問いが選ばれたら、その資料の最初の問い（まだ出した回数が少ないもの）から始める。
@@ -193,6 +199,11 @@ export function pickNext(
     return group.find((q) => timesOf(q) === fewest && q.id !== last && (!onlyToday || forToday(q))) ?? picked
   }
   return picked
+}
+
+/** 範囲の中で、次に出る新しい問題の論点（まだ解いていない問題がなければ null）。pool は論点の並び順 */
+export function nextNewTopic(matched: readonly Question[], cards: ReadonlyMap<string, CardState>): string | null {
+  return matched.find((q) => !cards.has(q.id))?.topic ?? null
 }
 
 /** 出題の中でまちがえた問題（「わからない」を含む）のID。同じ問題は1回だけ、最初に出た順 */
