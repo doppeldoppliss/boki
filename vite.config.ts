@@ -38,6 +38,9 @@ export default defineConfig({
         // manifest.webmanifest はプラグインが自分で一覧に足すので、ここには入れない。入れると同じファイルが
         // 版ちがいで2回登録され、サービスワーカーがエラーになって何も保存されない（npm run build が確かめる）
         globPatterns: ['**/*.{js,css,html,svg,png,ico}'],
+        // 問題・大問セット・模試が増えてJSが2MB（既定の上限）を超えたので、上限を上げる。
+        // 上限を超えたファイルは保存されず、通信のない場所で開けなくなる（2026-12-07 時点で約2.2MB、gzipで約0.45MB）
+        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
       },
     }),
   ],
