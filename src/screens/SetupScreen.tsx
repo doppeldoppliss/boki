@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { FIELD_NAMES, allQuestions, topics } from '../data'
-import { LECTURE_OF_TOPIC } from '../data/lectures'
 import { EXAM_PARTS, examPartsOf, matchesParts, normalizeParts } from '../domain/examPart'
 import type { ExamPart } from '../domain/examPart'
 import type { SetupOptions } from '../domain/records'
@@ -140,12 +139,7 @@ export function SetupScreen() {
                         disabled={count === 0}
                         onChange={() => toggleTopic(t.id)}
                       />
-                      <span className="flex-1">
-                        {t.name}
-                        {LECTURE_OF_TOPIC[t.id] !== undefined && (
-                          <span className="block text-xs text-slate-500">講義 {LECTURE_OF_TOPIC[t.id]}</span>
-                        )}
-                      </span>
+                      <span className="flex-1">{t.name}</span>
                       <span className="shrink-0 text-xs text-slate-500">本試験 第{t.examSections.join('・')}問</span>
                       <span className="w-10 shrink-0 text-right tabular-nums">{count}問</span>
                     </label>
