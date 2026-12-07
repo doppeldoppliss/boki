@@ -1,5 +1,5 @@
 // 1日の目安（docs/plan.md 6章 #15）。受験日から逆算して、今日新しく解く問題数を出す。純粋関数。
-import { addDays, daysBetween } from './leitner'
+import { addDays, daysBetween, isDue } from './leitner'
 import type { CardState } from './leitner'
 import type { Attempt } from './records'
 import type { Question } from './types'
@@ -55,4 +55,33 @@ export function dailyPace(
   const atStart = unseen + newDone
   const days = daysBetween(today, deadline) + 1
   return { newTarget: Math.ceil(atStart / days), newDone, unseen, deadline }
+}
+
+/** 解く画面に出す、今日の分の進み具合 */
+export interface DayProgress {
+  /** 期日の来た復習の残り（出題の範囲の中で数える） */
+  dueLeft: number
+  /** 今日初めて解いた問題の数 */
+  newDone: number
+  /** 今日新しく解く問題の目安 */
+  newTarget: number
+}
+
+/**
+ * 1問解いたあとの進み具合。prev は解く前の復習箱の状態（初めての問題なら undefined）、card は解いたあとの状態。
+ * - 期日の来ていた問題を解いて期日が先に延びたら、復習の残りを1つ減らす（まちがえても翌日に延びるので減る）
+ * - 初めて解いた問題なら、今日の新しい問題を1つ増やす
+ */
+export function progressAfter(progress: DayProgress, prev: CardState | undefined, card: CardState, today: string, rev: number): DayProgress {
+  if (!prev) return { ...progress, newDone: progress.newDone + 1 }
+  if (isDue(prev, today, rev) && !isDue(card, today, rev)) return { ...progress, dueLeft: Math.max(0, progress.dueLeft - 1) }
+  return progress
+}
+
+/** その1問で、今日の区切りに届いたか：review＝復習が終わった、goal＝復習も新しい問題の目安も終わった */
+export function dayMilestone(before: DayProgress, after: DayProgress): 'review' | 'goal' | null {
+  const done = (p: DayProgress) => p.dueLeft === 0 && p.newDone >= p.newTarget
+  if (!done(before) && done(after)) return 'goal'
+  if (before.dueLeft > 0 && after.dueLeft === 0) return 'review'
+  return null
 }

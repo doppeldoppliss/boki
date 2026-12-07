@@ -5,13 +5,17 @@ import { CalculatorButton } from '../components/Calculator'
 import { ChoiceInput } from '../components/ChoiceInput'
 import { EMPTY_JOURNAL, JournalInput } from '../components/JournalInput'
 import { NumericInput } from '../components/NumericInput'
+import { Sentences } from '../components/Sentences'
 import { FIELD_NAMES, allQuestions, questionById, topicById } from '../data'
 import { BOX_INTERVAL_DAYS, applyAnswer, daysBetween, studyDay } from '../domain/leitner'
 import type { CardState } from '../domain/leitner'
+import { dailyPace, dayMilestone, progressAfter } from '../domain/pace'
+import type { DayProgress } from '../domain/pace'
 import type { Attempt, AttemptResult, SessionState, StudySettings } from '../domain/records'
 import { aggregateSide, hasDuplicatedAccount, isSwapped, journalCorrections, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreQuestion } from '../domain/scoring'
 import type { JournalResponse, NumericInput as NumericInputValue, QuestionResponse, ScoreResult } from '../domain/scoring'
 import { dueQuestions, lapNumber, matchSetup, missedIds, pickForReview, pickNext, playable, shuffle, startRetry } from '../domain/session'
+import { summarizeBoxes } from '../domain/stats'
 import type { Question } from '../domain/types'
 import { repo } from '../storage'
 
@@ -25,6 +29,8 @@ interface Outcome {
   card: CardState
   /** この問題を解き終えたあとの出題の状態（保存済み） */
   next: SessionState
+  /** この1問で、今日の復習が終わった・今日の目安に届いた */
+  milestone: 'review' | 'goal' | null
 }
 
 export function PlayScreen() {
@@ -36,10 +42,19 @@ export function PlayScreen() {
   // 「終わる」を押して、今回の成績を見ているところか
   const [ending, setEnding] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // 今日の分の進み具合（見出しに出し、復習が終わった・目安に届いたときに知らせる）
+  const [progress, setProgress] = useState<DayProgress | null>(null)
 
   useEffect(() => {
-    Promise.all([repo.getSession(), repo.getSettings()])
-      .then(([loadedSession, loadedSettings]) => {
+    Promise.all([repo.getSession(), repo.getSettings(), repo.getCards(), repo.getAttempts()])
+      .then(([loadedSession, loadedSettings, cardList, attempts]) => {
+        const pool = playable(allQuestions, loadedSettings.includeDraft)
+        const cards = new Map(cardList.map((c) => [c.questionId, c]))
+        const today = studyDay(new Date())
+        // 復習の残りは、出題の範囲の中で数える（「すぐ始める」は範囲の外の問題を出さないため）
+        const scope = loadedSession?.setup ? matchSetup(pool, loadedSession.setup) : pool
+        const pace = dailyPace(pool, cards, attempts, today)
+        setProgress({ dueLeft: summarizeBoxes(scope, cards, today).due, newDone: pace?.newDone ?? 0, newTarget: pace?.newTarget ?? 0 })
         setSettings(loadedSettings)
         setSession(loadedSession)
       })
@@ -163,8 +178,15 @@ export function PlayScreen() {
       await repo.recordAnswer(attempt, card)
       // 解答した時点で「次の問題から」に進めて保存する（解説を読んでいる途中で中断しても、同じ問題が二重に記録されない）
       const next = await advance(result, now)
+      let milestone: Outcome['milestone'] = null
+      if (progress) {
+        const after = progressAfter(progress, prev, card, studyDay(now), question.meta.rev)
+        // まちがえた問題の解き直しでは知らせない（今日の分とは別の練習のため）
+        if (session.mode !== 'retry') milestone = dayMilestone(progress, after)
+        setProgress(after)
+      }
       // 画面は動かさず、入力した答えをその場に残す（見える位置への調整は AnswerForm がする）
-      setOutcome({ result, response, score, card, next })
+      setOutcome({ result, response, score, card, next, milestone })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
@@ -177,6 +199,7 @@ export function PlayScreen() {
           session={session}
           current={current}
           matched={matchSetup(playable(allQuestions, settings.includeDraft), session.setup).length}
+          progress={progress}
           onEnd={() => {
             setEnding(true)
             window.scrollTo(0, 0)
@@ -211,6 +234,8 @@ export function PlayScreen() {
           question={question}
           outcome={outcome}
           isLast={outcome.next.index >= outcome.next.questionIds.length}
+          endless={endless}
+          progress={progress}
           onNext={() => show(outcome.next)}
         />
       )}
@@ -223,6 +248,7 @@ function EndlessHeader({
   session,
   current,
   matched,
+  progress,
   onEnd,
 }: {
   /** いま表示している問題の位置を持つ状態 */
@@ -230,6 +256,7 @@ function EndlessHeader({
   /** 成績を数える状態（解説を見ているあいだは、その問題も含む） */
   current: SessionState
   matched: number
+  progress: DayProgress | null
   onEnd: () => void
 }) {
   const answered = current.results.length
@@ -246,6 +273,15 @@ function EndlessHeader({
           </span>
           <span className="block text-xs text-slate-500">
             範囲 {matched} 問{lap > 1 && `・${lap}周目`}
+            {/* 期日の復習が残っているあいだは残りの数、終わったら今日の新しい問題の数 */}
+            {progress &&
+              (progress.dueLeft > 0 ? (
+                <>・復習 残り{progress.dueLeft}問</>
+              ) : progress.newTarget > 0 ? (
+                <span className={progress.newDone >= progress.newTarget ? 'font-bold text-emerald-700' : ''}>
+                  ・新しい問題 {progress.newDone}/{progress.newTarget}
+                </span>
+              ) : null)}
           </span>
         </p>
         <div className="flex gap-2">
@@ -573,23 +609,6 @@ function ActionBar({ children, note = null }: { children: React.ReactNode; note?
   )
 }
 
-/** 解説を1文ずつ行に分けて出す（揺れる車内でも、どの式を読んでいたか見失いにくくする）。データは変えない */
-function Sentences({ text, className = 'text-base' }: { text: string; className?: string }) {
-  const sentences = text
-    .split(/(?<=。)(?![」』）)])/)
-    .map((s) => s.trim())
-    .filter((s) => s !== '')
-  return (
-    <div className="space-y-1.5">
-      {sentences.map((s, i) => (
-        <p key={i} className={`whitespace-pre-wrap leading-relaxed ${className}`}>
-          {s}
-        </p>
-      ))}
-    </div>
-  )
-}
-
 function nextReviewText(card: CardState, now: Date): string {
   if (card.mastered) return '習得しました。この問題は復習に出なくなります。'
   const days = daysBetween(studyDay(now), card.dueDay)
@@ -599,7 +618,21 @@ function nextReviewText(card: CardState, now: Date): string {
   return days === interval ? `次の復習は${when}（箱${card.box}・間隔${interval}日）` : `次の復習は${when}（箱${card.box}）`
 }
 
-function ResultPanel({ question, outcome, isLast, onNext }: { question: Question; outcome: Outcome; isLast: boolean; onNext: () => void }) {
+function ResultPanel({
+  question,
+  outcome,
+  isLast,
+  endless,
+  progress,
+  onNext,
+}: {
+  question: Question
+  outcome: Outcome
+  isLast: boolean
+  endless: boolean
+  progress: DayProgress | null
+  onNext: () => void
+}) {
   const [flagged, setFlagged] = useState<boolean | null>(null)
 
   // PCのキーボード：Enter＝次の問題へ（採点直後の2回押しで解説を飛ばさないよう、少し待ってから受ける）
@@ -620,15 +653,32 @@ function ResultPanel({ question, outcome, isLast, onNext }: { question: Question
     void repo.getFlags().then((flags) => setFlagged(flags.some((f) => f.questionId === question.id)))
   }, [question.id])
 
+  const [flagBusy, setFlagBusy] = useState(false)
+  const [flagError, setFlagError] = useState(false)
   const toggleFlag = async () => {
-    if (flagged === null) return
-    if (flagged) await repo.removeFlag(question.id)
-    else await repo.setFlag({ questionId: question.id, rev: question.meta.rev, flaggedAt: new Date().toISOString() })
-    setFlagged(!flagged)
+    if (flagged === null || flagBusy) return
+    setFlagBusy(true)
+    try {
+      if (flagged) await repo.removeFlag(question.id)
+      else await repo.setFlag({ questionId: question.id, rev: question.meta.rev, flaggedAt: new Date().toISOString() })
+      setFlagged(!flagged)
+      setFlagError(false)
+    } catch {
+      setFlagError(true)
+    } finally {
+      setFlagBusy(false)
+    }
   }
 
   return (
     <>
+      {outcome.milestone && (
+        <p className="rounded-xl border-2 border-emerald-500 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-900" role="status">
+          {outcome.milestone === 'goal'
+            ? '今日の目安に届きました。続けても、ここで終えてもかまいません。'
+            : `期日の来た復習を、すべて解き終えました。${endless && progress && progress.newDone < progress.newTarget ? `ここからは新しい問題が出ます（今日の目安はあと${progress.newTarget - progress.newDone}問）。` : ''}`}
+        </p>
+      )}
       <section className="rounded-xl bg-white shadow-sm">
         <div className="space-y-4 p-4">
           {/* 解説を読みながら問題を確かめられるよう、ここにも問題文を（たたんで）置く */}
@@ -665,6 +715,7 @@ function ResultPanel({ question, outcome, isLast, onNext }: { question: Question
       <button
         type="button"
         onClick={() => void toggleFlag()}
+        disabled={flagBusy}
         aria-pressed={flagged ?? false}
         className={`h-12 w-full rounded-lg border text-sm ${
           flagged ? 'border-amber-500 bg-amber-50 font-bold text-amber-900' : 'border-slate-300 bg-white text-slate-600'
@@ -672,6 +723,11 @@ function ResultPanel({ question, outcome, isLast, onNext }: { question: Question
       >
         {flagged ? '疑義の印を付けました（押すと外す）' : 'この問題・解説はおかしい？ 疑義の印を付ける'}
       </button>
+      {flagError && (
+        <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm font-bold text-rose-800" role="alert">
+          疑義の印を保存できませんでした。ブラウザの容量や設定を確かめてください。
+        </p>
+      )}
 
       <ActionBar>
         <button type="button" onClick={onNext} className="h-12 flex-1 rounded-lg bg-brand-700 font-bold text-white">

@@ -1,11 +1,26 @@
 import { Link, useNavigate } from 'react-router'
-import { FIELD_NAMES, allQuestions, questionById, topics } from '../data'
+import { FIELD_NAMES, allQuestions, questionById, topicById, topics } from '../data'
 import { EXAM_PARTS, normalizeParts, partNames } from '../domain/examPart'
+import type { ExamPart } from '../domain/examPart'
 import { daysBetween, studyDay } from '../domain/leitner'
 import { EXAM_DAY, GOAL_DAY, LAP_DAY, dailyPace } from '../domain/pace'
-import type { SessionState } from '../domain/records'
+import type { SessionState, SetupOptions } from '../domain/records'
 import { REVIEW_LIMIT, initialSetup, matchSetup, pickForReview, playable, startEndless } from '../domain/session'
-import { RECENT_LIMIT, accuracyByField, accuracyByPart, accuracyOf, rate, recentAttempts, summarizeBoxes } from '../domain/stats'
+import {
+  RECENT_LIMIT,
+  accuracyByField,
+  accuracyByPart,
+  accuracyByTopic,
+  accuracyOf,
+  dueForecast,
+  rate,
+  recentAttempts,
+  recentAttemptsByTopic,
+  studyCalendar,
+  studyStreak,
+  summarizeBoxes,
+  weakTopics,
+} from '../domain/stats'
 import { useStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
 
@@ -17,6 +32,14 @@ function monthDay(day: string): string {
 /** 切り捨てで出す（69.6％を「70％」と出すと、70％未満の色と食い違うため） */
 export function percent(value: number | null): string {
   return value === null ? '—' : `${Math.floor(value * 100)}％`
+}
+
+/** 学習カレンダーのマスの色（その日に解いた回数で濃くする） */
+function calendarColor(count: number): string {
+  if (count === 0) return 'bg-slate-100'
+  if (count < 10) return 'bg-teal-200'
+  if (count < 30) return 'bg-teal-400'
+  return 'bg-teal-600'
 }
 
 export function HomeScreen() {
@@ -34,12 +57,17 @@ export function HomeScreen() {
 
   const today = studyDay(new Date())
   const pool = playable(allQuestions, data.settings.includeDraft)
+  const poolIds = new Set(pool.map((q) => q.id))
   const boxes = summarizeBoxes(pool, data.cards, today)
+  const forecast = dueForecast(pool, data.cards, today)
   // 正答率は直近の解答で出し、通算は小さく添える（はじめのころのまちがいが、いつまでも残らないように）
   const recent = recentAttempts(data.attempts, questionById)
   const overall = { recent: accuracyOf(recent), total: accuracyOf(data.attempts.filter((a) => questionById.has(a.questionId))) }
   const byField = { recent: accuracyByField(recent, questionById), total: accuracyByField(data.attempts, questionById) }
   const byPart = { recent: accuracyByPart(recent, questionById), total: accuracyByPart(data.attempts, questionById) }
+  // 苦手論点は、論点ごとの直近の解答で決める（記録画面と同じ）
+  const byTopic = accuracyByTopic(recentAttemptsByTopic(data.attempts, questionById), questionById)
+  const weak = weakTopics(byTopic).filter((id) => pool.some((q) => q.topic === id))
   // 「すぐ始める」の範囲：前回「範囲を選ぶ」で選んだ範囲。初めてならすべての論点
   const setup = initialSetup(pool, data.settings.lastSetup)
   const matchedQuestions = matchSetup(pool, setup)
@@ -48,23 +76,36 @@ export function HomeScreen() {
   const matchedTopics = new Set(matchedQuestions.map((q) => q.topic)).size
   // 「すぐ始める」は範囲の中の問題しか出さないので、範囲の外にある期日の問題は「今日の復習だけ」で出す
   const dueOutside = boxes.due - summarizeBoxes(matchedQuestions, data.cards, today).due
-  const allTopics = setup.topics.length === new Set(pool.map((q) => q.topic)).size
+  const allTopicIds = [...new Set(pool.map((q) => q.topic))]
+  const allTopics = setup.topics.length === allTopicIds.length
   const setupParts = normalizeParts(setup.parts)
   const daysLeft = daysBetween(today, GOAL_DAY)
   const pace = dailyPace(pool, data.cards, data.attempts, today)
+  // 今日解いた問題（新しい問題と、それ以外＝復習や解き直し）
+  const answeredToday = new Set(data.attempts.filter((a) => a.day === today && poolIds.has(a.questionId)).map((a) => a.questionId)).size
+  const newDone = pace?.newDone ?? 0
+  const newLeft = pace ? Math.max(0, pace.newTarget - pace.newDone) : 0
+  const doneToday = answeredToday
+  const planToday = doneToday + boxes.due + newLeft
+  const dayDone = boxes.due === 0 && newLeft === 0
+  const streak = studyStreak(new Set(data.attempts.map((a) => a.day)), today)
+  const calendar = studyCalendar(data.attempts, today)
   // 一度でも解いた問題の割合（全問を一巡できているか）
   const solved = pool.length - boxes.unseen
   const solvedRate = pool.length === 0 ? null : solved / pool.length
   const draft = allQuestions.filter((q) => q.status === 'draft').length
   const verified = allQuestions.filter((q) => q.status === 'verified').length
+  const excludeRevised = data.settings.lastSetup?.excludeRevised ?? false
 
-  /** 範囲を選び直さずに、問数を決めない出題をすぐ始める */
-  const startNow = async () => {
-    const next = startEndless(pool, data.cards, setup, new Date())
+  /** 問数を決めない出題を始める（「前回選んだ範囲」は変えない） */
+  const startWith = async (options: SetupOptions) => {
+    const next = startEndless(pool, data.cards, options, new Date())
     if (!next) return
     await repo.saveSession(next)
     navigate('/play')
   }
+  const startPart = (part: ExamPart) => startWith({ topics: allTopicIds, excludeRevised, parts: [part] })
+  const startTopic = (topic: string) => startWith({ topics: [topic], excludeRevised })
 
   const startReview = async () => {
     const picked = pickForReview(pool, data.cards, today)
@@ -83,31 +124,63 @@ export function HomeScreen() {
   return (
     <div className="space-y-4">
       <section className="rounded-xl bg-white p-4 shadow-sm">
-        <h2 className="text-sm text-slate-500">今日の復習</h2>
-        <p className="mt-1 text-3xl font-bold">
-          {boxes.due}
-          <span className="ml-1 text-base font-normal">問</span>
-          {boxes.due > REVIEW_LIMIT && <span className="ml-2 text-sm font-normal text-slate-500">（「今日の復習だけ」は1回{REVIEW_LIMIT}問まで）</span>}
-        </p>
-        <div className="mt-4 space-y-2">
+        <h2 className="text-sm text-slate-500">今日の分</h2>
+        <dl className="mt-2 space-y-1.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <dt className="text-sm font-bold">① 復習</dt>
+            <dd className="tabular-nums">
+              {boxes.due === 0 ? (
+                <b className="text-emerald-700">終わりました</b>
+              ) : (
+                <>
+                  残り <b className="text-2xl">{boxes.due}</b>
+                  <span className="text-sm">問</span>
+                </>
+              )}
+            </dd>
+          </div>
+          {pace && (
+            <div className="flex items-baseline justify-between gap-2">
+              <dt className="text-sm font-bold">② 新しい問題</dt>
+              <dd className="tabular-nums">
+                {pace.newTarget === 0 ? (
+                  <b className="text-emerald-700">全問解き終えました</b>
+                ) : (
+                  <>
+                    <b className={`text-2xl ${newLeft === 0 ? 'text-emerald-700' : ''}`}>{newDone}</b>
+                    <span className="text-sm"> ／ {pace.newTarget}問</span>
+                  </>
+                )}
+              </dd>
+            </div>
+          )}
+        </dl>
+        <div className="mt-2 h-2 overflow-hidden rounded bg-slate-100" aria-hidden="true">
+          <div className={`h-full ${dayDone ? 'bg-emerald-500' : 'bg-brand-600'}`} style={{ width: `${planToday === 0 ? 0 : (doneToday / planToday) * 100}%` }} />
+        </div>
+        {dayDone && <p className="mt-2 text-sm font-bold text-emerald-700">今日の分は終わりました。続けて解いてもかまいません。</p>}
+        <div className="mt-3 space-y-2">
           <button
             type="button"
-            onClick={() => void startNow()}
+            onClick={() => void startWith(setup)}
             disabled={matched === 0}
-            className="block w-full rounded-lg bg-brand-700 py-4 text-center text-lg font-bold text-white disabled:bg-slate-200 disabled:text-slate-400"
+            className="block w-full rounded-lg bg-brand-700 py-4 text-center text-lg font-bold text-white disabled:bg-slate-200 disabled:text-slate-500"
           >
             すぐ始める
           </button>
           <p className="text-sm text-slate-500">
-            範囲：{allTopics ? 'すべての論点' : `前回選んだ${matchedTopics}論点`}{setupParts.length > 0 && `の${partNames(setupParts)}向け`}（{matched}問{setup.excludeRevised && '・2027年改定の問題を除く'}）。{'復習の期日が来た問題から先に出ます。'}
+            範囲：{allTopics ? 'すべての論点' : `前回選んだ${matchedTopics}論点`}
+            {setupParts.length > 0 && `の${partNames(setupParts)}向け`}（{matched}問
+            {setup.excludeRevised && <b className="text-amber-700">・2027年改定の問題を除く</b>}）。復習の期日が来た問題から先に出し、そのあと新しい問題を出します。
             {dueOutside > 0 && `この範囲の外にも、期日の来た問題が${dueOutside}問あります（「今日の復習だけ」で出ます）。`}
+            {boxes.due > REVIEW_LIMIT && `「今日の復習だけ」は1回${REVIEW_LIMIT}問までです。`}
           </p>
           <div className="grid grid-cols-2 gap-2 pt-1">
             <button
               type="button"
               onClick={() => void startReview()}
               disabled={boxes.due === 0}
-              className="rounded-lg border border-brand-700 py-3 text-center font-bold text-brand-700 disabled:border-0 disabled:bg-slate-200 disabled:text-slate-400"
+              className="rounded-lg border border-brand-700 py-3 text-center font-bold text-brand-700 disabled:border-0 disabled:bg-slate-200 disabled:text-slate-500"
             >
               今日の復習だけ
             </button>
@@ -116,6 +189,30 @@ export function HomeScreen() {
             </Link>
           </div>
         </div>
+        {weak.length > 0 && (
+          <div className="mt-4 border-t border-slate-100 pt-3">
+            <h3 className="text-sm font-bold">苦手な論点</h3>
+            <ul className="mt-1 space-y-1 text-sm">
+              {weak.slice(0, 2).map((id) => {
+                const a = byTopic.get(id)
+                return (
+                  <li key={id} className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1">{topicById.get(id)?.name ?? id}</span>
+                    <span className="font-bold text-rose-700">{a ? percent(rate(a)) : ''}</span>
+                    <button type="button" onClick={() => void startTopic(id)} className="h-10 shrink-0 rounded-lg border border-brand-700 px-3 text-sm font-bold text-brand-700">
+                      解く
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+            {weak.length > 2 && (
+              <Link to="/records" className="mt-1 inline-flex h-10 items-center text-sm font-bold text-brand-700">
+                ほかに{weak.length - 2}論点あります（記録で見る ›）
+              </Link>
+            )}
+          </div>
+        )}
       </section>
 
       <Link to="/exam" className="flex items-center gap-3 rounded-xl bg-white p-4 shadow-sm">
@@ -142,37 +239,12 @@ export function HomeScreen() {
         </p>
         <p className="mt-1 text-xs text-slate-500">ネット試験は3月4日〜31日。1回目は3月中旬までに受けると、受け直しができます。</p>
         {pace && (
-          <div className="mt-3 rounded-lg bg-slate-50 p-3">
-            <h3 className="text-sm font-bold">今日の目安</h3>
-            <dl className="mt-1 grid grid-cols-2 gap-2">
-              <div>
-                <dt className="text-xs text-slate-500">新しく解く問題</dt>
-                <dd>
-                  {pace.newTarget === 0 ? (
-                    <b>全問解き終えました</b>
-                  ) : (
-                    <>
-                      <b className={`text-2xl ${pace.newDone >= pace.newTarget ? 'text-emerald-600' : ''}`}>{pace.newDone}</b>
-                      <span className="text-sm"> ／ {pace.newTarget}問</span>
-                    </>
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-slate-500">復習（残り）</dt>
-                <dd>
-                  <b className={`text-2xl ${boxes.due === 0 ? 'text-emerald-600' : ''}`}>{boxes.due}</b>
-                  <span className="text-sm">問</span>
-                </dd>
-              </div>
-            </dl>
-            <p className="mt-2 text-xs text-slate-500">
-              {pace.deadline === LAP_DAY
-                ? `${monthDay(EXAM_DAY)}に受けるとして、${monthDay(LAP_DAY)}までに全問（あと${pace.unseen}問）を一度解き終えるペースです。そのあとの4週間は復習と仕上げに使います。`
-                : `${monthDay(pace.deadline)}までに、まだ解いていない問題（あと${pace.unseen}問）を一度解き終えるペースです。`}
-              {pace.newTarget > 0 && '「すぐ始める」で、復習のあとに新しい問題が出ます。'}
-            </p>
-          </div>
+          <p className="mt-2 text-xs text-slate-500">
+            新しい問題の目安は、
+            {pace.deadline === LAP_DAY
+              ? `${monthDay(EXAM_DAY)}に受けるとして、${monthDay(LAP_DAY)}までに全問（あと${pace.unseen}問）を一度解き終えるペースです。そのあとの4週間は復習と仕上げに使います。`
+              : `${monthDay(pace.deadline)}までに、まだ解いていない問題（あと${pace.unseen}問）を一度解き終えるペースです。`}
+          </p>
         )}
         <div className="mt-3">
           <div className="flex items-baseline justify-between text-sm">
@@ -184,6 +256,45 @@ export function HomeScreen() {
           <div className="mt-1 h-2 overflow-hidden rounded bg-slate-100">
             <div className="h-full bg-brand-600" style={{ width: `${(solvedRate ?? 0) * 100}%` }} />
           </div>
+        </div>
+        <div className="mt-4">
+          <div className="flex items-baseline justify-between text-sm">
+            <span className="font-bold">続けた日数</span>
+            <span>
+              <b className="text-base tabular-nums">{streak.days}</b>日
+              {!streak.today && streak.days > 0 && <span className="ml-1 text-xs text-slate-500">（今日解くと{streak.days + 1}日）</span>}
+            </span>
+          </div>
+          {/* 直近5週間。解いた回数でマスを濃くする */}
+          <table className="mt-2 w-full table-fixed border-separate border-spacing-1 text-center text-[11px] text-slate-500">
+            <thead>
+              <tr>
+                {['月', '火', '水', '木', '金', '土', '日'].map((w) => (
+                  <th key={w} className="font-normal">
+                    {w}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {calendar.map((week) => (
+                <tr key={week[0]?.day}>
+                  {week.map((d) => (
+                    <td
+                      key={d.day}
+                      title={`${monthDay(d.day)}：${d.count}回`}
+                      className={`h-6 rounded ${d.future ? '' : calendarColor(d.count)} ${d.day === today ? 'ring-2 ring-brand-700' : ''}`}
+                    >
+                      <span className="sr-only">
+                        {monthDay(d.day)} {d.count}回
+                      </span>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-1 text-xs text-slate-500">1週間に1日までなら、休んでも続けた日数は切れません。マスは解いた回数が多い日ほど濃くなります。</p>
         </div>
       </section>
 
@@ -225,36 +336,48 @@ export function HomeScreen() {
 
       <section className="rounded-xl bg-white p-4 shadow-sm">
         <h2 className="text-sm text-slate-500">大問別の正答率（直近{RECENT_LIMIT}回）</h2>
-        <ul className="mt-2 space-y-2">
+        <ul className="mt-2 space-y-1">
           {EXAM_PARTS.map((part) => {
             const a = byPart.recent.get(part.id) ?? { attempts: 0, correct: 0 }
             const r = rate(a)
             const total = rate(byPart.total.get(part.id) ?? { attempts: 0, correct: 0 })
+            const low = r !== null && r < 0.7
+            const available = matchSetup(pool, { topics: allTopicIds, excludeRevised, parts: [part.id] }).length > 0
             return (
               <li key={part.id}>
-                <div className="flex items-baseline justify-between text-sm">
-                  <span>
-                    <b>{part.name}</b>
-                    <span className="ml-2 text-xs text-slate-500">
-                      {part.summary}・{part.points}点
+                {/* 行を押すと、その大問の練習になる問題だけを解く（「前回選んだ範囲」は変えない） */}
+                <button
+                  type="button"
+                  onClick={() => void startPart(part.id)}
+                  disabled={!available}
+                  aria-label={`${part.name}の問題を解く（正答率 ${percent(r)}）`}
+                  className="-mx-2 block min-h-12 w-[calc(100%+1rem)] rounded-lg px-2 py-1.5 text-left hover:bg-slate-50 disabled:opacity-60"
+                >
+                  <span className="flex items-baseline justify-between gap-2 text-sm">
+                    <span className="min-w-0">
+                      <b>{part.name}</b>
+                      <span className="ml-2 text-xs text-slate-500">
+                        {part.summary}・{part.points}点
+                      </span>
+                    </span>
+                    <span className="shrink-0">
+                      <b>{percent(r)}</b>
+                      <span className="ml-2 inline-block w-10 text-right text-xs text-slate-500">{a.attempts}回</span>
                     </span>
                   </span>
-                  <span className="shrink-0">
-                    <b>{percent(r)}</b>
-                    <span className="ml-2 inline-block w-10 text-right text-xs text-slate-500">{a.attempts}回</span>
+                  <span className="mt-1 flex items-center gap-2">
+                    <span className="h-1.5 flex-1 overflow-hidden rounded bg-slate-100">
+                      <span className={`block h-full ${r !== null && r >= 0.7 ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${(r ?? 0) * 100}%` }} />
+                    </span>
+                    <span className="w-16 shrink-0 text-right text-xs text-slate-500">通算 {percent(total)}</span>
+                    <span className={`w-12 shrink-0 text-right text-xs font-bold text-brand-700 ${low ? '' : 'opacity-60'}`}>{low ? '練習 ›' : '›'}</span>
                   </span>
-                </div>
-                <div className="mt-1 flex items-center gap-2">
-                  <div className="h-1.5 flex-1 overflow-hidden rounded bg-slate-100">
-                    <div className={`h-full ${r !== null && r >= 0.7 ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${(r ?? 0) * 100}%` }} />
-                  </div>
-                  <span className="w-16 shrink-0 text-right text-xs text-slate-400">通算 {percent(total)}</span>
-                </div>
+                </button>
               </li>
             )
           })}
         </ul>
-        <p className="mt-2 text-xs text-slate-500">配点の大きい大問から、70％を超えるようにしていきます。大問は「範囲を選ぶ」でしぼれます。</p>
+        <p className="mt-2 text-xs text-slate-500">配点の大きい大問から、70％を超えるようにしていきます。行を押すと、その大問の練習になる問題だけを解けます。</p>
       </section>
 
       <section className="rounded-xl bg-white p-4 shadow-sm">
@@ -271,7 +394,12 @@ export function HomeScreen() {
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-xs text-slate-500">正解すると次の箱へ進み、復習の間隔が 1・3・7・14・30日 と延びます。間違えると箱1に戻ります。日付は朝4時に切り替わります。</p>
+        <p className="mt-2 text-sm">
+          これからの復習：明日 <b className="tabular-nums">{forecast.tomorrow}</b>問・7日以内 <b className="tabular-nums">{forecast.week}</b>問
+        </p>
+        <p className="mt-2 text-xs text-slate-500">
+          初めて正解した問題は3日後に出ます。そのあと期日に正解するたびに7・14・30日後へ延び、30日後にも正解すると習得（もう出ません）。まちがえると翌日にもう一度出ます。期日より前に正解しても、箱は進みません。日付は朝4時に切り替わります。
+        </p>
       </section>
 
       <section className="rounded-xl bg-white p-4 shadow-sm">

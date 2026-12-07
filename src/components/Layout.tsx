@@ -1,9 +1,11 @@
 import { NavLink, Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { useAppUpdate } from '../hooks/useAppUpdate'
 
+// 2つ目はホームのボタンと同じ名前にする（同じ画面を別の名前で呼ばない）
 const tabs = [
   { to: '/', label: 'ホーム', end: true },
-  { to: '/setup', label: '出題', end: false },
+  { to: '/setup', label: '範囲を選ぶ', end: false },
+  { to: '/exam', label: '大問・模試', end: false },
   { to: '/records', label: '記録', end: false },
 ]
 
@@ -13,11 +15,12 @@ export function Layout() {
   // 模試・大問まるごとを解く画面は、資料と答案を横に並べられるよう広くする
   const exam = pathname === '/exam/play'
   const playing = pathname === '/play' || exam
-  useAppUpdate(playing)
+  const updated = useAppUpdate(playing, pathname)
 
   return (
     <div className={`mx-auto flex min-h-dvh flex-col ${exam ? 'max-w-6xl' : 'max-w-3xl'}`}>
-      <header className="sticky top-0 z-10 bg-brand-700 px-4 pt-[env(safe-area-inset-top)] text-white">
+      {/* ダークモードでは、色の入れかえで明るくならないよう、暗い緑の帯のままにする */}
+      <header className="sticky top-0 z-10 bg-brand-700 px-4 pt-[env(safe-area-inset-top)] text-white dark:bg-[#042f2e] dark:text-[#ccfbf1]">
         {/* 模試・大問まるごとを解く画面では、答案の高さを空けるため題名の帯を出さない（時計・提出の帯がその代わり） */}
         {!exam && <h1 className="py-3 text-base font-bold">簿記2級 一問一答</h1>}
       </header>
@@ -28,6 +31,15 @@ export function Layout() {
       {/* 画面を変えたら、いちばん上から見せる（「戻る」では前の位置にもどる） */}
       <ScrollRestoration />
 
+      {updated && (
+        <p
+          role="status"
+          className="fixed inset-x-4 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-sm rounded-lg bg-slate-800 px-3 py-2 text-center text-sm text-white shadow-lg"
+        >
+          アプリを新しい版にしました
+        </p>
+      )}
+
       {!playing && (
         <nav className="fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)]">
           <ul className="mx-auto flex max-w-3xl">
@@ -37,7 +49,7 @@ export function Layout() {
                   to={t.to}
                   end={t.end}
                   className={({ isActive }) =>
-                    `block py-3 text-center text-sm ${
+                    `block py-3 text-center text-sm whitespace-nowrap ${
                       isActive ? 'font-bold text-brand-700' : 'text-slate-500'
                     }`
                   }

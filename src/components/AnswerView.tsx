@@ -29,7 +29,7 @@ export function JournalTable({ debit, credit }: { debit: readonly JournalLineInp
         <span className="whitespace-nowrap tabular-nums">{formatAmount(line.amount)}</span>
       </div>
     ) : (
-      d.length === 0 && c.length === 0 && <span className="text-slate-400">（入力なし）</span>
+      d.length === 0 && c.length === 0 && <span className="text-slate-500">（入力なし）</span>
     )
   return (
     <table className="w-full table-fixed border-collapse text-sm">

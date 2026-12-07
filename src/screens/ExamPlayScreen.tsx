@@ -451,12 +451,26 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
   const elapsed = elapsedOf(timer.current, now)
   const overtime = target.minutes !== null && remaining === 0 ? elapsed - target.minutes * 60_000 : 0
 
+  // 提出の保存中は、ボタンを押せなくする（二度押しで同じ記録を2回保存しないように）
+  const [submitting, setSubmitting] = useState(false)
   const submit = async () => {
+    if (submitting) return
+    setSubmitting(true)
     timer.current = stopTimer(timer.current, Date.now())
     const attempt = snapshot({ finishedAt: new Date().toISOString() })
     finished.current = true
-    await repo.saveExamAttempt(attempt)
-    onFinish(attempt)
+    try {
+      await repo.saveExamAttempt(attempt)
+      onFinish(attempt)
+    } catch {
+      // 保存できなかったら、解いている途中に戻す（時計も再び進める）
+      finished.current = false
+      timer.current = resumeTimer(timer.current, Date.now())
+      setSaveError(true)
+      setConfirming(false)
+      setLimitNotice(false)
+      setSubmitting(false)
+    }
   }
 
   const leave = () => {
@@ -696,7 +710,7 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
             <button type="button" data-autofocus onClick={() => setConfirming(false)} className="flex-1 rounded-lg border border-slate-300 py-3">
               もどる
             </button>
-            <button type="button" onClick={() => void submit()} className="flex-1 rounded-lg bg-brand-700 py-3 font-bold text-white">
+            <button type="button" onClick={() => void submit()} disabled={submitting} className="flex-1 rounded-lg bg-brand-700 py-3 font-bold text-white disabled:bg-slate-300">
               提出する
             </button>
           </div>
@@ -712,7 +726,7 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
             <button type="button" onClick={() => setLimitNotice(false)} className="flex-1 rounded-lg border border-slate-300 py-3">
               時間外で続ける
             </button>
-            <button type="button" onClick={() => void submit()} className="flex-1 rounded-lg bg-brand-700 py-3 font-bold text-white">
+            <button type="button" onClick={() => void submit()} disabled={submitting} className="flex-1 rounded-lg bg-brand-700 py-3 font-bold text-white disabled:bg-slate-300">
               提出する
             </button>
           </div>

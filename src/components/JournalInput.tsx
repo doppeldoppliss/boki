@@ -153,11 +153,11 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
                               ? 'border-2 border-emerald-500 bg-emerald-50 text-emerald-900'
                               : line.account
                                 ? 'border border-slate-300 bg-white'
-                                : 'border border-dashed border-slate-400 bg-white text-slate-500'
+                                : 'border border-dashed border-slate-400 bg-white text-slate-600'
                         }`}
                       >
                         <span className="line-clamp-3 text-xs min-[360px]:line-clamp-2 min-[360px]:text-sm @2xl:text-base">
-                          {line.account ?? (marked ? '未選択' : '科目を選ぶ')}
+                          {line.account ?? (marked ? '未選択' : '＋ 科目を選ぶ')}
                         </span>
                       </button>
                       <div className="flex items-center gap-2">

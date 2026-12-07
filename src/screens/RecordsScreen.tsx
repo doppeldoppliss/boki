@@ -1,10 +1,23 @@
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { CorrectAnswer } from '../components/AnswerView'
+import { Sentences } from '../components/Sentences'
 import { allQuestions, questionById, topicById, topics } from '../data'
 import { studyDay } from '../domain/leitner'
 import { buildExport, mergeRecords, parseExport } from '../domain/records'
+import type { SessionState } from '../domain/records'
 import { playable, startEndless } from '../domain/session'
-import { WEAK_MIN_ATTEMPTS, accuracyByTopic, coverageByTopic, rate, weakTopics } from '../domain/stats'
+import {
+  MISTAKE_DAYS,
+  TOPIC_RECENT_LIMIT,
+  WEAK_MIN_ATTEMPTS,
+  accuracyByTopic,
+  coverageByTopic,
+  rate,
+  recentAttemptsByTopic,
+  recentMistakes,
+  weakTopics,
+} from '../domain/stats'
 import { useStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
 import { percent } from './HomeScreen'
@@ -18,8 +31,12 @@ export function RecordsScreen() {
   if (error) return <div className="rounded-xl bg-white p-4 text-slate-600 shadow-sm">記録の保存領域が使えません（{error}）。</div>
   if (!data) return <div className="p-4 text-slate-500">読み込み中…</div>
 
-  const byTopic = accuracyByTopic(data.attempts, questionById)
+  // 論点ごとの正答率と苦手の判定は、論点ごとの直近の解答で出す（同じ日の解き直しは1回目だけ）。通算は小さく添える
+  const byTopic = accuracyByTopic(recentAttemptsByTopic(data.attempts, questionById), questionById)
+  const byTopicTotal = accuracyByTopic(data.attempts, questionById)
   const weak = weakTopics(byTopic)
+  const today = studyDay(new Date())
+  const mistakes = recentMistakes(data.attempts, questionById, today)
   // 論点ごとに、一度でも解いた問題の数（過去問道場の「達成度」にあたる）
   const coverage = coverageByTopic(playable(allQuestions, data.settings.includeDraft), data.cards)
   const poolTopics = topics.filter((t) => coverage.has(t.id))
@@ -64,6 +81,14 @@ export function RecordsScreen() {
     navigate('/play')
   }
 
+  /** まちがいノートの問題を、まとめて解き直す（「まちがえた問題だけ解き直す」と同じ。問数を決める出題） */
+  const retryMistakes = async () => {
+    if (mistakes.length === 0) return
+    const next: SessionState = { mode: 'retry', questionIds: mistakes.map((m) => m.questionId), index: 0, results: [], startedAt: new Date().toISOString() }
+    await repo.saveSession(next)
+    navigate('/play')
+  }
+
   const toggleDraft = async (includeDraft: boolean) => {
     await repo.saveSettings({ ...data.settings, includeDraft })
     reload()
@@ -75,7 +100,7 @@ export function RecordsScreen() {
         <h2 className="font-bold">苦手論点</h2>
         {weak.length === 0 ? (
           <p className="mt-2 text-sm text-slate-500">
-            {WEAK_MIN_ATTEMPTS}回以上解いて正答率が70％未満の論点が、ここに出ます。いまはありません。
+            {WEAK_MIN_ATTEMPTS}回以上解いて、直近の正答率が70％未満の論点が、ここに出ます。いまはありません。
           </p>
         ) : (
           <ul className="mt-2 space-y-2 text-sm">
@@ -96,12 +121,65 @@ export function RecordsScreen() {
       </section>
 
       <section className="rounded-xl bg-white p-4 shadow-sm">
+        <h2 className="font-bold">まちがいノート（{mistakes.length}）</h2>
+        {mistakes.length === 0 ? (
+          <p className="mt-2 text-sm text-slate-500">直近{MISTAKE_DAYS}日に解いて、最後にまちがえた（「わからない」をふくむ）問題がここに並びます。いまはありません。</p>
+        ) : (
+          <>
+            <p className="mt-1 text-xs text-slate-500">
+              直近{MISTAKE_DAYS}日に解いて、最後にまちがえた問題です。あとで正解すると外れます。行を押すと、正解と解説を読み直せます。
+            </p>
+            <button type="button" onClick={() => void retryMistakes()} className="mt-2 h-12 w-full rounded-lg border border-brand-700 font-bold text-brand-700">
+              この{mistakes.length}問を解き直す
+            </button>
+            <ul className="mt-2 divide-y divide-slate-100 text-sm">
+              {mistakes.map((m) => {
+                const q = questionById.get(m.questionId)
+                if (!q) return null
+                return (
+                  <li key={m.questionId}>
+                    <details className="group py-2">
+                      <summary className="flex cursor-pointer list-none gap-2 [&::-webkit-details-marker]:hidden">
+                        <span className={`w-5 shrink-0 text-center font-bold ${m.result === 'wrong' ? 'text-rose-700' : 'text-slate-500'}`}>{m.result === 'wrong' ? '×' : '？'}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-xs text-slate-500">
+                            {Number(m.day.slice(5, 7))}月{Number(m.day.slice(8, 10))}日・{topicById.get(q.topic)?.name ?? q.topic}・{q.id}
+                          </span>
+                          <span className="line-clamp-2 group-open:line-clamp-none">{q.question}</span>
+                        </span>
+                        <span className="shrink-0 self-center text-xs font-bold text-brand-700 group-open:hidden">解説</span>
+                      </summary>
+                      <div className="mt-2 ml-7 space-y-3 rounded-lg bg-slate-50 p-3">
+                        {q.context && <p className="whitespace-pre-wrap rounded bg-white p-2 text-sm leading-relaxed">{q.context}</p>}
+                        <div>
+                          <h3 className="mb-1 text-xs font-bold text-slate-500">正解</h3>
+                          <CorrectAnswer question={q} />
+                        </div>
+                        <div>
+                          <h3 className="mb-1 text-xs font-bold text-slate-500">解説</h3>
+                          <Sentences text={q.explanation} className="text-sm" />
+                        </div>
+                      </div>
+                    </details>
+                  </li>
+                )
+              })}
+            </ul>
+            <p className="mt-1 text-xs text-slate-500">解き直しで正解しても、復習の予定は変わりません（期日が来たら復習に出ます）。</p>
+          </>
+        )}
+      </section>
+
+      <section className="rounded-xl bg-white p-4 shadow-sm">
         <h2 className="font-bold">論点ごとの正答率と進み具合</h2>
-        <p className="mt-1 text-xs text-slate-500">バーの右は、その論点で一度でも解いた問題の数です。</p>
+        <p className="mt-1 text-xs text-slate-500">
+          正答率は論点ごとの直近{TOPIC_RECENT_LIMIT}回（同じ日の解き直しは1回目だけ）で出し、通算を小さく添えています。バーの右は、その論点で一度でも解いた問題の数です。
+        </p>
         <ul className="mt-2 divide-y divide-slate-100 text-sm">
           {poolTopics.map((t) => {
             const a = byTopic.get(t.id) ?? { attempts: 0, correct: 0 }
             const r = rate(a)
+            const total = rate(byTopicTotal.get(t.id) ?? { attempts: 0, correct: 0 })
             const c = coverage.get(t.id) ?? { solved: 0, total: 0 }
             return (
               <li key={t.id} className="py-2">
@@ -110,7 +188,7 @@ export function RecordsScreen() {
                   <span className="shrink-0">
                     <b>{percent(r)}</b>
                     <span className="ml-2 text-xs text-slate-500">
-                      {a.correct}/{a.attempts}回
+                      {a.correct}/{a.attempts}回・通算 {percent(total)}
                     </span>
                   </span>
                 </div>
@@ -118,7 +196,7 @@ export function RecordsScreen() {
                   <div className="h-1.5 flex-1 overflow-hidden rounded bg-slate-100">
                     <div className={`h-full ${r !== null && r >= 0.7 ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${(r ?? 0) * 100}%` }} />
                   </div>
-                  <span className={`w-24 shrink-0 text-right text-xs tabular-nums ${c.solved === c.total ? 'text-emerald-700' : 'text-slate-400'}`}>
+                  <span className={`w-24 shrink-0 text-right text-xs tabular-nums ${c.solved === c.total ? 'text-emerald-700' : 'text-slate-500'}`}>
                     解いた {c.solved}/{c.total}問
                   </span>
                 </div>

@@ -69,7 +69,7 @@ export function AmountInput({
             : ok
               ? 'border-2 border-emerald-500 bg-emerald-50 text-emerald-900'
               : 'border border-slate-300 bg-white'
-        } ${readOnly ? '' : 'focus:border-brand-600 focus:ring-2 focus:ring-brand-100'} ${className}`}
+        } ${readOnly ? '' : 'focus:border-brand-600 focus:ring-2 focus:ring-brand-600/30'} ${className}`}
       />
       {notice && (
         <span role="alert" className="fixed inset-x-4 bottom-28 z-30 mx-auto max-w-sm rounded-lg bg-slate-800 px-3 py-2 text-center text-sm text-white shadow-lg">

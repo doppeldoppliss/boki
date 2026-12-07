@@ -1,7 +1,7 @@
 // 学習記録の集計（正答率・苦手論点・復習箱の内訳）。純粋関数。
 import { examPartsOf } from './examPart'
 import type { ExamPart } from './examPart'
-import { isDue } from './leitner'
+import { addDays, daysBetween, isDue } from './leitner'
 import type { CardState } from './leitner'
 import type { Attempt } from './records'
 import type { Field, Question } from './types'
@@ -156,4 +156,143 @@ export function summarizeBoxes(
     else summary.boxes[card.box - 1] = (summary.boxes[card.box - 1] ?? 0) + 1
   }
   return summary
+}
+
+/** 論点ごとの正答率・苦手の判定に使う、論点ごとの直近の解答の回数 */
+export const TOPIC_RECENT_LIMIT = 20
+
+/**
+ * 論点ごとに、直近の解答を新しいほうから perTopic 回まで返す（並びは古い順）。
+ * 同じ問題を同じ学習日に2回以上解いたときは、その日の1回目だけを数える（recentAttempts と同じ）。
+ * 全体の直近200回で切ると、論点が多いので1論点あたりの回数が足りなくなるため、論点ごとに切る。
+ */
+export function recentAttemptsByTopic(
+  attempts: readonly Attempt[],
+  questionById: ReadonlyMap<string, Question>,
+  perTopic: number = TOPIC_RECENT_LIMIT,
+): Attempt[] {
+  const firsts = recentAttempts(attempts, questionById, Number.POSITIVE_INFINITY)
+  const byTopic = new Map<string, Attempt[]>()
+  for (const a of firsts) {
+    const topic = questionById.get(a.questionId)?.topic
+    if (topic === undefined) continue
+    const list = byTopic.get(topic) ?? []
+    list.push(a)
+    byTopic.set(topic, list)
+  }
+  const kept = new Set([...byTopic.values()].flatMap((list) => list.slice(-perTopic)))
+  return firsts.filter((a) => kept.has(a))
+}
+
+/** これから来る復習の数（今日の分は入れない） */
+export interface DueForecast {
+  /** 明日、期日が来る問題 */
+  tomorrow: number
+  /** 明日から7日以内に期日が来る問題（明日の分も含む） */
+  week: number
+}
+
+export function dueForecast(pool: readonly Question[], cards: ReadonlyMap<string, CardState>, today: string): DueForecast {
+  const result: DueForecast = { tomorrow: 0, week: 0 }
+  const tomorrow = addDays(today, 1)
+  const weekEnd = addDays(today, 7)
+  for (const q of pool) {
+    const card = cards.get(q.id)
+    // 今日の復習に入る問題（修正された問題も）は数えない
+    if (!card || isDue(card, today, q.meta.rev) || card.mastered) continue
+    if (card.dueDay === tomorrow) result.tomorrow++
+    if (card.dueDay <= weekEnd) result.week++
+  }
+  return result
+}
+
+/** 1週間に1日までは、休んでも続けた日数が切れない（休んだ日どうしは7日以上あける） */
+export const STREAK_REST_GAP = 7
+
+export interface Streak {
+  /** 続けて解いた日数（休んでよい日は数えない） */
+  days: number
+  /** 今日もう解いたか */
+  today: boolean
+}
+
+/**
+ * 続けて解いた日数。今日まだ解いていなくても、昨日まで続いていれば切れていない（今日は終わっていないため）。
+ * 1日だけの休みは、前の休みから7日以上あいていれば、切れずに続く。2日続けて休むと切れる。
+ */
+export function studyStreak(studyDays: Iterable<string>, today: string): Streak {
+  const days = new Set(studyDays)
+  const studiedToday = days.has(today)
+  let cursor = studiedToday ? today : addDays(today, -1)
+  let count = 0
+  let lastRest: string | null = null
+  for (;;) {
+    if (days.has(cursor)) {
+      count++
+      cursor = addDays(cursor, -1)
+      continue
+    }
+    const before = addDays(cursor, -1)
+    const restAllowed = days.has(before) && (lastRest === null || daysBetween(cursor, lastRest) >= STREAK_REST_GAP)
+    if (!restAllowed) break
+    lastRest = cursor
+    cursor = before
+  }
+  return { days: count, today: studiedToday }
+}
+
+export interface CalendarDay {
+  day: string
+  /** その日に解いた回数 */
+  count: number
+  /** 今日より先の日 */
+  future: boolean
+}
+
+/** 学習カレンダー：今日をふくむ週までの weeks 週間を、月曜始まりの週ごとに並べる */
+export function studyCalendar(attempts: readonly Attempt[], today: string, weeks = 5): CalendarDay[][] {
+  const counts = new Map<string, number>()
+  for (const a of attempts) counts.set(a.day, (counts.get(a.day) ?? 0) + 1)
+  // 0＝日曜 … 6＝土曜。月曜始まりにずらす
+  const weekday = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7
+  const start = addDays(today, -weekday - (weeks - 1) * 7)
+  return Array.from({ length: weeks }, (_, w) =>
+    Array.from({ length: 7 }, (_, d) => {
+      const day = addDays(start, w * 7 + d)
+      return { day, count: counts.get(day) ?? 0, future: day > today }
+    }),
+  )
+}
+
+/** まちがいノートに出す日数（今日をふくむ） */
+export const MISTAKE_DAYS = 14
+
+export interface Mistake {
+  questionId: string
+  result: Exclude<Attempt['result'], 'correct'>
+  /** 最後に解いた学習日 */
+  day: string
+}
+
+/**
+ * まちがいノート：直近 days 日のうちに解いて、最後の解答がまちがい・わからないだった問題。
+ * 最後に解いた日時が新しい順。そのあと正解した問題は入れない。
+ */
+export function recentMistakes(
+  attempts: readonly Attempt[],
+  questionById: ReadonlyMap<string, Question>,
+  today: string,
+  days: number = MISTAKE_DAYS,
+): Mistake[] {
+  const from = addDays(today, -(days - 1))
+  const latest = new Map<string, Attempt>()
+  for (const a of attempts) {
+    if (!questionById.has(a.questionId)) continue
+    const known = latest.get(a.questionId)
+    if (!known || a.answeredAt > known.answeredAt) latest.set(a.questionId, a)
+  }
+  return [...latest.values()]
+    .filter((a) => a.result !== 'correct' && a.day >= from && a.day <= today)
+    .sort((x, y) => (x.answeredAt < y.answeredAt ? 1 : x.answeredAt > y.answeredAt ? -1 : 0))
+    .map((a) => ({ questionId: a.questionId, result: a.result as Mistake['result'], day: a.day }))
 }

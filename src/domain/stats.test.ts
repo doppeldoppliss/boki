@@ -6,6 +6,11 @@ import {
   accuracyByTopic,
   accuracyOf,
   coverageByTopic,
+  dueForecast,
+  recentAttemptsByTopic,
+  recentMistakes,
+  studyCalendar,
+  studyStreak,
   rate,
   recentAttempts,
   summarizeBoxes,
@@ -151,5 +156,84 @@ describe('coverageByTopic（論点ごとの解いた問題の数）', () => {
     expect(result.get('securities')).toEqual({ solved: 0, total: 1 })
     expect(result.get('materials')).toEqual({ solved: 1, total: 1 })
     expect(result.size).toBe(3)
+  })
+})
+
+describe('recentAttemptsByTopic（論点ごとの直近の解答）', () => {
+  it('同じ日の解き直しは1回目だけを数え、論点ごとに新しいほうから決めた回数だけ残す', () => {
+    const attempts = [
+      makeAttempt('F1', 'wrong', { day: '2026-12-01', answeredAt: '2026-12-01T01:00:00.000Z' }),
+      makeAttempt('F1', 'correct', { day: '2026-12-01', answeredAt: '2026-12-01T01:05:00.000Z' }), // 同じ日の解き直し
+      makeAttempt('F2', 'correct', { day: '2026-12-02', answeredAt: '2026-12-02T01:00:00.000Z' }),
+      makeAttempt('F1', 'correct', { day: '2026-12-03', answeredAt: '2026-12-03T01:00:00.000Z' }),
+      makeAttempt('S1', 'wrong', { day: '2026-12-01', answeredAt: '2026-12-01T02:00:00.000Z' }),
+    ]
+    const kept = recentAttemptsByTopic(attempts, byId, 2)
+    // fixed-assets は新しい2回（12/2 の F2、12/3 の F1）だけ。古いまちがいは窓の外に出る
+    expect(accuracyByTopic(kept, byId).get('fixed-assets')).toEqual({ attempts: 2, correct: 2 })
+    expect(accuracyByTopic(kept, byId).get('securities')).toEqual({ attempts: 1, correct: 0 })
+    expect(accuracyByTopic(recentAttemptsByTopic(attempts, byId), byId).get('fixed-assets')).toEqual({ attempts: 3, correct: 2 })
+  })
+})
+
+describe('dueForecast（明日以降の復習）', () => {
+  const pool = [makeQuestion('A'), makeQuestion('B'), makeQuestion('C'), makeQuestion('D'), makeQuestion('E', { meta: { ...makeQuestion('E').meta, rev: 2 } })]
+  it('明日と7日以内の数を出す。今日の分・習得・修正された問題は入れない', () => {
+    const cards = new Map(
+      [
+        makeCard('A', { dueDay: '2026-12-11' }), // 明日
+        makeCard('B', { dueDay: '2026-12-17' }), // 7日後
+        makeCard('C', { dueDay: '2026-12-10' }), // 今日
+        makeCard('D', { dueDay: '2026-12-18' }), // 8日後
+        makeCard('E', { dueDay: '2026-12-11' }), // 修正された（今日の復習に入る）
+      ].map((c) => [c.questionId, c]),
+    )
+    expect(dueForecast(pool, cards, '2026-12-10')).toEqual({ tomorrow: 1, week: 2 })
+  })
+})
+
+describe('studyStreak（続けた日数）', () => {
+  it('今日まで続いた日を数える。今日まだなら昨日までで数える', () => {
+    expect(studyStreak(['2026-12-08', '2026-12-09', '2026-12-10'], '2026-12-10')).toEqual({ days: 3, today: true })
+    expect(studyStreak(['2026-12-08', '2026-12-09'], '2026-12-10')).toEqual({ days: 2, today: false })
+    expect(studyStreak([], '2026-12-10')).toEqual({ days: 0, today: false })
+  })
+  it('1日の休みは切れない。2日続けて休む・7日のうちに2回休むと切れる', () => {
+    expect(studyStreak(['2026-12-07', '2026-12-09', '2026-12-10'], '2026-12-10').days).toBe(3)
+    expect(studyStreak(['2026-12-06', '2026-12-09', '2026-12-10'], '2026-12-10').days).toBe(2)
+    // 12/8 と 12/5 の2回休み（あいだが3日）は、近いほうの休みまでで切れる
+    expect(studyStreak(['2026-12-03', '2026-12-04', '2026-12-06', '2026-12-07', '2026-12-09', '2026-12-10'], '2026-12-10').days).toBe(4)
+    // 休みのあいだが7日以上なら続く
+    const days = ['2026-12-01', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09', '2026-12-11']
+    expect(studyStreak(days, '2026-12-11').days).toBe(9)
+  })
+})
+
+describe('studyCalendar（学習カレンダー）', () => {
+  it('今日をふくむ週までを月曜始まりで並べ、日ごとの回数を数える', () => {
+    // 2026-12-10 は木曜
+    const weeks = studyCalendar([makeAttempt('A', 'correct', { day: '2026-12-10' }), makeAttempt('B', 'wrong', { day: '2026-12-10' }), makeAttempt('A', 'correct', { day: '2026-11-30' })], '2026-12-10', 2)
+    expect(weeks).toHaveLength(2)
+    expect(weeks[0]?.[0]).toEqual({ day: '2026-11-30', count: 1, future: false })
+    expect(weeks[1]?.[0]?.day).toBe('2026-12-07')
+    expect(weeks[1]?.[3]).toEqual({ day: '2026-12-10', count: 2, future: false })
+    expect(weeks[1]?.[4]?.future).toBe(true)
+  })
+})
+
+describe('recentMistakes（まちがいノート）', () => {
+  it('直近の日数のうちで、最後の解答がまちがい・わからないの問題を新しい順に出す', () => {
+    const attempts = [
+      makeAttempt('F1', 'wrong', { day: '2026-12-08', answeredAt: '2026-12-08T01:00:00.000Z' }),
+      makeAttempt('F1', 'correct', { day: '2026-12-09', answeredAt: '2026-12-09T01:00:00.000Z' }), // あとで正解
+      makeAttempt('F2', 'unknown', { day: '2026-12-09', answeredAt: '2026-12-09T02:00:00.000Z' }),
+      makeAttempt('S1', 'wrong', { day: '2026-12-10', answeredAt: '2026-12-10T01:00:00.000Z' }),
+      makeAttempt('M1', 'wrong', { day: '2026-11-20', answeredAt: '2026-11-20T01:00:00.000Z' }), // 古い
+      makeAttempt('GONE', 'wrong', { day: '2026-12-10', answeredAt: '2026-12-10T02:00:00.000Z' }),
+    ]
+    expect(recentMistakes(attempts, byId, '2026-12-10')).toEqual([
+      { questionId: 'S1', result: 'wrong', day: '2026-12-10' },
+      { questionId: 'F2', result: 'unknown', day: '2026-12-09' },
+    ])
   })
 })

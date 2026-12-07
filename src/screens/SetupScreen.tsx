@@ -131,7 +131,7 @@ export function SetupScreen() {
                 const count = countByTopic.get(t.id) ?? 0
                 return (
                   <li key={t.id}>
-                    <label className={`flex min-h-12 items-center gap-3 py-2 text-sm ${count === 0 ? 'text-slate-400' : ''}`}>
+                    <label className={`flex min-h-12 items-center gap-3 py-2 text-sm ${count === 0 ? 'text-slate-500' : ''}`}>
                       <input
                         type="checkbox"
                         className="h-5 w-5 shrink-0 accent-brand-700"
@@ -139,8 +139,11 @@ export function SetupScreen() {
                         disabled={count === 0}
                         onChange={() => toggleTopic(t.id)}
                       />
-                      <span className="flex-1">{t.name}</span>
-                      <span className="shrink-0 text-xs text-slate-500">本試験 第{t.examSections.join('・')}問</span>
+                      {/* 本試験の大問は名前の下に出す（スマホで論点名が3行に折れないように） */}
+                      <span className="min-w-0 flex-1">
+                        {t.name}
+                        <span className="block text-xs text-slate-500">本試験 第{t.examSections.join('・')}問</span>
+                      </span>
                       <span className="w-10 shrink-0 text-right tabular-nums">{count}問</span>
                     </label>
                   </li>
@@ -156,15 +159,22 @@ export function SetupScreen() {
         <p className="text-sm leading-relaxed text-slate-600">
           問数は決めません。「終わる」を押すまで、選んだ範囲から1問ずつ出し続けます。全問を一巡したら2周目に入り、間違えた問題から出します。
         </p>
-        <label className="mt-2 flex min-h-12 items-center gap-3 text-sm">
-          <input
-            type="checkbox"
-            className="h-5 w-5 shrink-0 accent-brand-700"
-            checked={options.excludeRevised}
-            onChange={(e) => setOptions({ ...options, excludeRevised: e.target.checked })}
-          />
-          <span>2027年改定で廃止・変更の問題を除く（2027年4月以降に受験するとき用）</span>
-        </label>
+        {/* 2027年3月に受けるなら使わない設定なので、たたんでおく（付けたままなら開いて見せる） */}
+        <details className="mt-2 rounded-lg bg-slate-50 px-3" open={options.excludeRevised}>
+          <summary className="flex min-h-11 cursor-pointer items-center text-sm text-slate-600">くわしい設定</summary>
+          <label className="flex min-h-12 items-center gap-3 pb-2 text-sm">
+            <input
+              type="checkbox"
+              className="h-5 w-5 shrink-0 accent-brand-700"
+              checked={options.excludeRevised}
+              onChange={(e) => setOptions({ ...options, excludeRevised: e.target.checked })}
+            />
+            <span>
+              2027年改定で廃止・変更の問題を除く
+              <span className="block text-xs text-slate-500">2027年4月以降に受けるとき用。3月に受けるなら付けないでください（紙の手形などの問題も3月の試験に出ます）。</span>
+            </span>
+          </label>
+        </details>
       </section>
 
       <div className="fixed inset-x-0 bottom-[calc(2.9rem+env(safe-area-inset-bottom))] z-10 border-t border-slate-200 bg-white/95 px-4 py-2 backdrop-blur">
