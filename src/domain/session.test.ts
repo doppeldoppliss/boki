@@ -230,13 +230,34 @@ describe('同じ資料（groupId）の問いを続けて出す', () => {
     }
   })
 
-  it('資料の途中の問いだけ期日が来ていても、資料の最初の問いから出す', () => {
+  it('今日の分が残っているあいだは、資料の中でも期日が来た問いだけを出す（期日前の問いははさまない）', () => {
+    // G1・G3 は期日が来ている。G2・H1・H2・C は期日前。A・B はまだ解いていない
+    const due = new Set(['G1', 'G3'])
+    const cards = cardsOf(
+      ...pool
+        .filter((q) => q.id !== 'A' && q.id !== 'B')
+        .map((q) => makeCard(q.id, { box: 3, dueDay: due.has(q.id) ? '2026-12-01' : '2026-12-20' })),
+    )
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const asked = run(cards, pool, 4, seed)
+      expect(asked.slice(0, 2)).toEqual(['G1', 'G3'])
+      expect([...asked.slice(2)].sort()).toEqual(['A', 'B'])
+    }
+  })
+
+  it('資料の途中の問いだけ期日が来ているときは、その問いから出す', () => {
     const cards = cardsOf(
       ...pool.map((q) => makeCard(q.id, { box: 3, dueDay: q.id === 'G3' ? '2026-12-01' : '2026-12-20' })),
     )
-    for (const seed of [1, 2, 3]) {
-      expect(run(cards, pool, 3, seed)).toEqual(['G1', 'G2', 'G3'])
-    }
+    for (const seed of [1, 2, 3]) expect(run(cards, pool, 1, seed)).toEqual(['G3'])
+  })
+
+  it('今日の分を解き終えたあとの練習では、資料の残りの問いも続けて出す', () => {
+    // 期日が来ているのは G2 だけ。ほかはすべて期日前
+    const cards = cardsOf(
+      ...pool.map((q) => makeCard(q.id, { box: 3, dueDay: q.id === 'G2' ? '2026-12-01' : '2026-12-20' })),
+    )
+    for (const seed of [1, 2, 3]) expect(run(cards, pool, 3, seed)).toEqual(['G2', 'G1', 'G3'])
   })
 
   it('2周目以降も、資料ごとにまとめて出す', () => {

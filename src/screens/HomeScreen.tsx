@@ -242,7 +242,7 @@ export function HomeScreen() {
           <p className="mt-2 text-xs text-slate-500">
             新しい問題の目安は、
             {pace.deadline === LAP_DAY
-              ? `${monthDay(EXAM_DAY)}に受けるとして、${monthDay(LAP_DAY)}までに全問（あと${pace.unseen}問）を一度解き終えるペースです。そのあとの4週間は復習と仕上げに使います。`
+              ? `${monthDay(EXAM_DAY)}に受けるとして、${monthDay(LAP_DAY)}までに全問（あと${pace.unseen}問）を一度解き終えるペースです。2月からは一問一答を復習だけにして、大問まるごと・模試に時間を回します。`
               : `${monthDay(pace.deadline)}までに、まだ解いていない問題（あと${pace.unseen}問）を一度解き終えるペースです。`}
           </p>
         )}

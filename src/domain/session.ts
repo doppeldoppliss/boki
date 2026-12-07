@@ -134,6 +134,8 @@ export function startEndless(
  * - 優先度も同じなら、乱数で選ぶ
  * - 直前に出した問題は、ほかに問題があるかぎり続けて出さない
  * - 同じ資料（groupId）の問いは、問題データの順に続けて出す。資料の問いをすべて出し終えるまで、ほかの問題をはさまない
+ * - ただし、今日の分（期日が来た問題・まだ解いていない問題）が残っているあいだは、資料の中でも今日の分の問いだけを出す
+ *   （期日前の問いまでまとめて出すと、1日の量がほぼ倍になり、期日前に解いても箱が進まないため。どの問いも資料だけで解ける）
  * 設定に合う問題が1問もなければ null。
  */
 export function pickNext(
@@ -153,15 +155,6 @@ export function pickNext(
   for (const id of asked) times.set(id, (times.get(id) ?? 0) + 1)
   const timesOf = (q: Question): number => times.get(q.id) ?? 0
 
-  // 直前の問題と同じ資料の問いが残っていれば、その続きを出す
-  const lastQuestion = matched.find((q) => q.id === last)
-  if (lastQuestion?.groupId !== undefined) {
-    const rest = matched.find(
-      (q) => q.groupId === lastQuestion.groupId && q.id !== last && timesOf(q) < timesOf(lastQuestion),
-    )
-    if (rest) return rest
-  }
-
   const rank = (q: Question): number => {
     const card = cards.get(q.id)
     if (!card) return 10
@@ -169,17 +162,35 @@ export function pickNext(
     if (card.mastered) return 30
     return 20 + card.box
   }
+  /** 今日の分（期日が来た問題・まだ解いていない問題） */
+  const forToday = (q: Question): boolean => rank(q) <= 10
+
+  // 直前の問題と同じ資料の問いが残っていれば、その続きを出す
+  const lastQuestion = matched.find((q) => q.id === last)
+  if (lastQuestion?.groupId !== undefined) {
+    const groupId = lastQuestion.groupId
+    const rest = matched.filter((q) => q.groupId === groupId && q.id !== last && timesOf(q) < timesOf(lastQuestion))
+    const todays = rest.find(forToday)
+    if (todays) return todays
+    // ほかに今日の分が残っていれば、期日前の問いは飛ばす（今日の分を解き終えたあとの練習なら、資料の続きを出す）
+    const othersForToday = candidates.some(
+      (q) => q.groupId !== groupId && timesOf(q) < timesOf(lastQuestion) && forToday(q),
+    )
+    if (rest[0] && !othersForToday) return rest[0]
+  }
 
   const [first] = shuffle(candidates, random)
     .map((q) => ({ q, times: timesOf(q), rank: rank(q) }))
     .sort((a, b) => a.times - b.times || a.rank - b.rank)
   const picked = first?.q ?? null
 
-  // 資料つきの問いが選ばれたら、その資料の最初の問い（まだ出した回数が少ないもの）から始める
+  // 資料つきの問いが選ばれたら、その資料の最初の問い（まだ出した回数が少ないもの）から始める。
+  // 今日の分として選ばれたときは、資料の中の今日の分の問いから
   if (picked?.groupId !== undefined) {
     const group = matched.filter((q) => q.groupId === picked.groupId)
     const fewest = Math.min(...group.map(timesOf))
-    return group.find((q) => timesOf(q) === fewest && q.id !== last) ?? picked
+    const onlyToday = forToday(picked)
+    return group.find((q) => timesOf(q) === fewest && q.id !== last && (!onlyToday || forToday(q))) ?? picked
   }
   return picked
 }

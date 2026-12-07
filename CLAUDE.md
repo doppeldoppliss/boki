@@ -5,6 +5,7 @@
 - 仕様書：[docs/spec.md](docs/spec.md)
 - 開発方針（仕様書を補う決定事項）：[docs/plan.md](docs/plan.md)
 - 本試験の大問別の構造：[docs/exam-structure.md](docs/exam-structure.md)
+- 学習のマイルストーン（本人の受験日程。開発と並行して追う）：[docs/plan.md](docs/plan.md) 1章「学習のマイルストーン」
 
 ## 守ること
 

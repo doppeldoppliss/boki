@@ -1,5 +1,5 @@
 // 1日の目安（docs/plan.md 6章 #15）。受験日から逆算して、今日新しく解く問題数を出す。純粋関数。
-import { addDays, daysBetween, isDue } from './leitner'
+import { daysBetween, isDue } from './leitner'
 import type { CardState } from './leitner'
 import type { Attempt } from './records'
 import type { Question } from './types'
@@ -8,8 +8,11 @@ import type { Question } from './types'
 export const GOAL_DAY = '2027-03-31'
 /** 仮の受験日。落ちても3月中に受け直せる日 */
 export const EXAM_DAY = '2027-03-14'
-/** 全問を一度解き終える期限。受験日までの4週間は復習と仕上げに使う */
-export const LAP_DAY = addDays(EXAM_DAY, -28)
+/**
+ * 全問を一度解き終える期限。2月は一問一答の復習を軽くして、大問まるごと・模試（2/7・2/21・3/1ごろ）に時間を回す
+ * （docs/plan.md 6章 #15。2026-12-07 に2月14日から前倒し）
+ */
+export const LAP_DAY = '2027-01-31'
 
 export interface DailyPace {
   /** 今日新しく解く問題の目安（一巡し終えていれば 0） */
@@ -18,7 +21,7 @@ export interface DailyPace {
   newDone: number
   /** まだ一度も解いていない問題の数 */
   unseen: number
-  /** 一巡の期限にしている日（2月14日を過ぎたら受験日、それも過ぎたら3月31日） */
+  /** 一巡の期限にしている日（1月31日を過ぎたら受験日、それも過ぎたら3月31日） */
   deadline: string
 }
 

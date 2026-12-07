@@ -96,12 +96,25 @@ export function matchesWhenMerged(correct: JournalAnswer, response: JournalRespo
   )
 }
 
+/** 科目と金額の片方だけを入れた行（書きかけ）か。金額0は入れていない扱い */
+export function isIncompleteLine(line: JournalLineInput): boolean {
+  const hasAccount = line.account !== null && line.account !== ''
+  const hasAmount = line.amount !== null && line.amount !== 0
+  return hasAccount !== hasAmount
+}
+
+/** 書きかけの行があるか */
+export function hasIncompleteLine(response: JournalResponse): boolean {
+  return response.debit.some(isIncompleteLine) || response.credit.some(isIncompleteLine)
+}
+
 /**
  * 仕訳：科目と金額の組が完全一致なら正解。行の順番は問わない。
- * 同じ側に同じ科目を2行以上入れたら、合計が合っていても不正解（本試験に合わせる。docs/plan.md 2章C）
+ * 同じ側に同じ科目を2行以上入れたら、合計が合っていても不正解（本試験に合わせる。docs/plan.md 2章C）。
+ * 科目と金額の片方だけを入れた行が残っていても不正解（提出前に「入れていない欄があります」と知らせたうえで、そのまま採点したとき）
  */
 export function scoreJournal(correct: JournalAnswer, response: JournalResponse): boolean {
-  return !hasDuplicatedAccount(response) && matchesWhenMerged(correct, response)
+  return !hasDuplicatedAccount(response) && !hasIncompleteLine(response) && matchesWhenMerged(correct, response)
 }
 
 /** 数値：すべての値が整数で一致し、向き（借方/貸方・益/損）を問う値は向きも一致して正解 */
@@ -229,7 +242,7 @@ function examineSide(
   for (const i of rest) {
     const first = [...missing][0]
     if (first === undefined) {
-      // 足りない科目が残っていない＝正解にない余分な行（色を付けた行だけ。書きかけで採点しない行には何も出さない）
+      // 足りない科目が残っていない＝正解にない余分な行
       if (marks[i]?.account === 'wrong') fixes[i] = { extra: true }
       continue
     }
@@ -237,6 +250,14 @@ function examineSide(
     marks[i] = { account: 'wrong', amount: 'wrong' }
     fixes[i] = { account: first[0], amount: first[1] }
   }
+  // まだ色の付いていない書きかけの行（科目だけ・金額だけ）は、余分な行としてまちがいにする（scoreJournal も不正解にする）
+  lines.forEach((line, i) => {
+    const mark = marks[i]
+    if (isIncompleteLine(line) && mark?.account === null && mark.amount === null) {
+      marks[i] = { account: 'wrong', amount: 'wrong' }
+      fixes[i] = { extra: true }
+    }
+  })
 
   return {
     mark: { lines: marks, missing: missing.size },

@@ -55,19 +55,22 @@ describe('scoreJournal', () => {
     ])]).toEqual(['現金'])
   })
 
-  it('科目未選択・金額未入力の行は無視する', () => {
+  it('科目も金額も入れていない行は無視する', () => {
     expect(
       scoreJournal(sale, {
-        debit: [
-          ...sale.debit,
-          { account: null, amount: null },
-          { account: '現金', amount: null },
-          { account: null, amount: 5000 },
-          { account: '現金', amount: 0 },
-        ],
-        credit: [...sale.credit, { account: '', amount: 100 }],
+        debit: [...sale.debit, { account: null, amount: null }, { account: '', amount: 0 }],
+        credit: [...sale.credit, { account: null, amount: null }],
       }),
     ).toBe(true)
+  })
+
+  it('科目と金額の片方だけを入れた行（書きかけ）が残っていると不正解', () => {
+    const withLine = (line: { account: string | null; amount: number | null }) =>
+      scoreJournal(sale, { debit: [...sale.debit, line], credit: [...sale.credit] })
+    expect(withLine({ account: '現金', amount: null })).toBe(false)
+    expect(withLine({ account: null, amount: 5000 })).toBe(false)
+    expect(withLine({ account: '現金', amount: 0 })).toBe(false)
+    expect(scoreJournal(sale, { debit: [...sale.debit], credit: [...sale.credit, { account: '', amount: 100 }] })).toBe(false)
   })
 
   it('金額が違えば不正解', () => {
@@ -320,12 +323,14 @@ describe('markJournal（まちがえた欄を調べる）', () => {
     expect(marks.debit).toEqual({ lines: [{ account: 'wrong', amount: 'ok' }], missing: 0 })
   })
 
-  it('採点で無視される行（正解に関係のない書きかけの行）には色を付けない', () => {
-    const marks = markJournal(cash, {
-      debit: [...cash.debit, { account: '仕入', amount: null }, { account: null, amount: 300 }, { account: '現金', amount: 0 }],
+  it('正解に関係のない書きかけの行は、余分な行としてまちがいにする（空の行には色を付けない）', () => {
+    const response = {
+      debit: [...cash.debit, { account: '仕入', amount: null }, { account: null, amount: 300 }, { account: null, amount: null }],
       credit: [...cash.credit],
-    })
-    expect(marks.debit).toEqual({ lines: [ok, none, none, none], missing: 0 })
+    }
+    const wrong = { account: 'wrong', amount: 'wrong' }
+    expect(markJournal(cash, response).debit).toEqual({ lines: [ok, wrong, wrong, none], missing: 0 })
+    expect(journalCorrections(cash, response).debit.lines).toEqual([null, { extra: true }, { extra: true }, null])
   })
 
   it('採点が正解のときだけ、まちがいの欄と足りない行がなくなる', () => {
