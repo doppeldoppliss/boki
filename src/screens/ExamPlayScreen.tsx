@@ -21,6 +21,7 @@ import type { ExamSet } from '../domain/types'
 import { loadStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
 import { loadUiPref, saveUiPref } from '../storage/uiPrefs'
+import { closeLayer, isTopLayer, openLayer } from '../components/keyLayers'
 
 type Kind = ExamAttempt['kind']
 type Responses = Record<string, QuestionResponse>
@@ -278,8 +279,10 @@ function Modal({ children, label, onClose }: { children: ReactNode; label: strin
     // 開いたら中にフォーカスを移し（キーボード・読み上げで操作できるように）、Esc で閉じる
     const before = document.activeElement as HTMLElement | null
     ;(ref.current?.querySelector<HTMLElement>('[data-autofocus]') ?? ref.current?.querySelector<HTMLElement>('button'))?.focus()
+    // ダイアログが2つ重なったとき（確認の途中で制限時間になったとき）は、手前の1つだけを Esc で閉じる
+    const layer = openLayer()
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || !isTopLayer(layer)) return
       e.preventDefault()
       e.stopPropagation()
       close.current()
@@ -287,6 +290,7 @@ function Modal({ children, label, onClose }: { children: ReactNode; label: strin
     window.addEventListener('keydown', onKey, true)
     return () => {
       window.removeEventListener('keydown', onKey, true)
+      closeLayer(layer)
       before?.focus?.({ preventScroll: true })
     }
   }, [])

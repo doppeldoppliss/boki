@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type CalcKey, type CalcState, displayOf, initialCalc, pressKey } from './calculator'
+import { type CalcKey, type CalcState, displayOf, initialCalc, pressKey, takesEnter } from './calculator'
 
 /** "12+3=" のように打った結果の表示。× は *、÷ は /、⌫ は < で書く */
 function run(keys: string, from: CalcState = initialCalc): string {
@@ -77,5 +77,17 @@ describe('電卓（押した順に計算する）', () => {
     expect(run('5/0=3+')).toBe('E')
     expect(run('5/0=C7')).toBe('7')
     expect(run('999999999999*10=')).toBe('E')
+  })
+})
+
+describe('takesEnter（Enter を「＝」として受けるか）', () => {
+  const run = (keys: CalcKey[]) => keys.reduce((s, k) => pressKey(s, k), initialCalc)
+  it('演算を押して「＝」の前なら受け、計算し終えたあと・数字だけのときは画面にゆずる', () => {
+    expect(takesEnter(initialCalc)).toBe(false)
+    expect(takesEnter(run(['5', '0']))).toBe(false)
+    expect(takesEnter(run(['5', '0', '*']))).toBe(true)
+    expect(takesEnter(run(['5', '0', '*', '1', '0', '0']))).toBe(true)
+    expect(takesEnter(run(['5', '0', '*', '1', '0', '0', '=']))).toBe(false)
+    expect(takesEnter(run(['5', '/', '0', '=']))).toBe(false)
   })
 })

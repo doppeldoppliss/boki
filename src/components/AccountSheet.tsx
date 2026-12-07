@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { closeLayer, isTopLayer, openLayer } from './keyLayers'
 
 interface Props {
   title: string
@@ -19,10 +20,13 @@ export function AccountSheet({ title, choices, selected, onSelect, onClose }: Pr
   latest.current = { choices, onSelect, onClose }
 
   useEffect(() => {
+    // 選ぶ欄が2つ開いていても、キーはいちばん新しく開いた欄だけが受ける
+    const layer = openLayer()
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.ctrlKey || e.metaKey || e.altKey || !isTopLayer(layer)) return
       const target = e.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
+      // Esc は、金額の欄に入力中でも閉じる
+      if (e.key !== 'Escape' && target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
       if (e.key === 'Escape') {
         // いちばん手前のこの欄だけを閉じる（電卓などは閉じない）
         e.preventDefault()
@@ -40,7 +44,10 @@ export function AccountSheet({ title, choices, selected, onSelect, onClose }: Pr
     }
     // 電卓や画面のショートカットより先に受ける
     window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      closeLayer(layer)
+    }
   }, [])
 
   // 開いた欄が見えるところまでだけスクロールする（上の問題文はできるだけ画面に残す）。

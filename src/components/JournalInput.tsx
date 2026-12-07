@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { formatAmount } from '../domain/amount'
 import type { JournalCorrections, JournalLineInput, JournalMarks, JournalResponse, LineCorrection } from '../domain/scoring'
 import { AccountSheet } from './AccountSheet'
 import { AmountInput } from './AmountInput'
+import { keepFocus } from './keyLayers'
 
 type Side = 'debit' | 'credit'
 
@@ -83,8 +84,10 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
     setRemoved(null)
   }
 
+  // 模試の第1問のように仕訳の欄が画面に5つ並ぶと、同じ名前の欄がいくつもあるので、この仕訳の中だけで探す
+  const root = useRef<HTMLDivElement>(null)
   const focusAmount = (side: Side, index: number) =>
-    document.querySelector<HTMLInputElement>(`input[aria-label="${SIDE_NAMES[side]}${index + 1}行目の金額"]`)?.focus()
+    root.current?.querySelector<HTMLInputElement>(`input[aria-label="${SIDE_NAMES[side]}${index + 1}行目の金額"]`)?.focus()
 
   /**
    * 金額の欄で Enter を押したとき：次にまだ埋めていない欄へ進む（科目なら選ぶ欄を開き、金額なら移る）。
@@ -117,7 +120,7 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
 
   return (
     // 枠の幅で並べ方を決める（@container）
-    <div className="@container">
+    <div ref={root} className="@container">
       <div className="grid grid-cols-2 gap-2 @2xl:gap-4">
         {(['debit', 'credit'] as const).map((side) => (
           <section key={side} aria-label={SIDE_NAMES[side]} className="min-w-0">
@@ -206,7 +209,7 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
               </div>
             )}
             {!marked && value[side].length < maxRows && (
-              <button type="button" onClick={() => addLine(side)} className="mt-2 h-10 px-1 text-sm font-bold text-brand-700">
+              <button type="button" onMouseDown={keepFocus} onClick={() => addLine(side)} className="mt-2 h-10 px-1 text-sm font-bold text-brand-700">
                 ＋ 行を追加
               </button>
             )}

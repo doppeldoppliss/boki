@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { type CalcKey, type CalcOp, displayOf, initialCalc, pressKey } from '../domain/calculator'
+import { type CalcKey, type CalcOp, displayOf, initialCalc, pressKey, takesEnter } from '../domain/calculator'
 import { loadUiPref, saveUiPref } from '../storage/uiPrefs'
+import { anyLayerOpen, keepFocus } from './keyLayers'
 
 const OP_LABEL: Record<CalcOp, string> = {
   '+': '＋',
@@ -176,6 +177,8 @@ interface CalcBox {
 export function CalculatorButton({ onOpen }: { onOpen?: () => void } = {}) {
   const [open, setOpen] = useState(false)
   const [state, setState] = useState(initialCalc)
+  const stateRef = useRef(state)
+  stateRef.current = state
   const wide = useWideScreen()
   // 前に置いた位置と大きさで開く（画面の外に出ないように、開いたときに直す）
   const [box, setBox] = useState<CalcBox | null>(() => loadUiPref('calcBox'))
@@ -347,15 +350,19 @@ export function CalculatorButton({ onOpen }: { onOpen?: () => void } = {}) {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
       // 勘定科目を選ぶ欄が開いているあいだは、キー（Esc・数字）をその欄にゆずる
       if (pickerOpen()) return
+      // Esc は、模試の確認ダイアログなどが開いているあいだはそちらにゆずる。答えの欄に入力中でも電卓を閉じる
+      if (e.key === 'Escape') {
+        if (!anyLayerOpen()) setOpen(false)
+        return
+      }
       // 答えの入力欄に打っているときは、電卓に取らない
       const target = e.target as HTMLElement | null
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return
-      if (e.key === 'Escape') {
-        setOpen(false)
-        return
-      }
       const key = keyFromKeyboard(e)
       if (key === null) return
+      // Enter は、計算の途中（演算を押して「＝」の前）だけ「＝」にする。それ以外は画面の操作
+      // （解答する・次の問題へ）にゆずる（電卓を開いたままでも Enter で次へ進めるように）
+      if (e.key === 'Enter' && !takesEnter(stateRef.current)) return
       // 電卓の外のボタン・リンクにいるときの Enter は、そのボタンを押す操作に残す（「解答する」「次の問題へ」など）
       const insidePanel = target !== null && panelRef.current?.contains(target) === true
       if (key === '=' && e.key === 'Enter' && target?.closest('button, a, [role="button"]') && !insidePanel) return
@@ -371,6 +378,8 @@ export function CalculatorButton({ onOpen }: { onOpen?: () => void } = {}) {
     <>
       <button
         type="button"
+        // マウスで押してもフォーカスを残さない（残ると、次の Enter で電卓が開け閉めされ、「次の問題へ」に進めない）
+        onMouseDown={keepFocus}
         onClick={() => {
           if (!open) onOpen?.()
           setOpen(!open)
@@ -399,9 +408,10 @@ export function CalculatorButton({ onOpen }: { onOpen?: () => void } = {}) {
                     }
                 : { bottom: barHeight }
             }
-            // PCでは、電卓のキーを押しても答えの欄からフォーカスを外さない（「欄に入れる」がその欄に入れられるように）
+            // PCでは、電卓のボタンを押してもフォーカスを移さない。答えの欄にいればそこに残り（「欄に入れる」がその欄に入れられる）、
+            // 電卓のボタンにフォーカスが残って Enter でそのボタンがもう一度押される（「次の問題へ」に進めない）こともなくなる
             onMouseDown={(e) => {
-              if (wide && isAmountInput(document.activeElement) && (e.target as HTMLElement).closest('button')) e.preventDefault()
+              if (wide && (e.target as HTMLElement).closest('button')) e.preventDefault()
             }}
             className={
               wide

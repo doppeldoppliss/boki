@@ -4,6 +4,7 @@ import { CorrectAnswer, RevisionBadge } from '../components/AnswerView'
 import { CalculatorButton } from '../components/Calculator'
 import { ChoiceInput } from '../components/ChoiceInput'
 import { EMPTY_JOURNAL, JournalInput } from '../components/JournalInput'
+import { keepFocus } from '../components/keyLayers'
 import { NumericInput } from '../components/NumericInput'
 import { Sentences } from '../components/Sentences'
 import { FIELD_NAMES, allQuestions, questionById, topicById } from '../data'
@@ -310,8 +311,8 @@ function shortcutAllowed(e: KeyboardEvent): boolean {
   const t = e.target as HTMLElement | null
   if (!t) return true
   if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return false
-  // ボタン・リンクの上の Enter は、そのボタンを押す操作にまかせる
-  if (e.key === 'Enter' && t.closest('button, a, summary, [role="button"]')) return false
+  // ボタン・リンクの上の Enter は、そのボタンを押す操作にまかせる（押せなくなったボタン＝採点後の選択肢の上では、画面のショートカットにする）
+  if (e.key === 'Enter' && t.closest('button:not(:disabled), a[href], summary, [role="button"]:not([aria-disabled="true"])')) return false
   return true
 }
 
@@ -557,6 +558,8 @@ function AnswerForm({
         >
           <button
             type="button"
+            // マウスで押してもフォーカスを残さない（1回押したあとの Enter で「わからない」が確定しないように）
+            onMouseDown={keepFocus}
             onClick={pressUnknown}
             disabled={busy}
             className={`h-12 flex-1 rounded-lg border text-sm ${armed ? 'border-amber-500 bg-amber-50 font-bold text-amber-900' : 'border-slate-300 bg-white text-slate-600'}`}
@@ -683,7 +686,7 @@ function ResultPanel({
         <div className="space-y-4 p-4">
           {/* 解説を読みながら問題を確かめられるよう、ここにも問題文を（たたんで）置く */}
           <details className="rounded-lg bg-slate-50 p-3">
-            <summary className="cursor-pointer text-sm font-bold text-brand-800">問題文を見る</summary>
+            <summary onMouseDown={keepFocus} className="cursor-pointer text-sm font-bold text-brand-800">問題文を見る</summary>
             {question.context && <p className="mt-2 whitespace-pre-wrap rounded bg-white p-2 text-sm leading-relaxed">{question.context}</p>}
             <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{question.question}</p>
           </details>
@@ -706,7 +709,7 @@ function ResultPanel({
           )}
           <p className="text-sm text-slate-500">{nextReviewText(outcome.card, new Date(outcome.card.lastAnsweredAt))}</p>
           {/* 解説を読んだあと、資料や問題文を確かめに戻る（採点すると問題文は画面の上に流れているため） */}
-          <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="h-10 text-sm font-bold text-brand-700">
+          <button type="button" onMouseDown={keepFocus} onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="h-10 text-sm font-bold text-brand-700">
             ↑ 問題文を見直す
           </button>
         </div>
@@ -714,6 +717,7 @@ function ResultPanel({
 
       <button
         type="button"
+        onMouseDown={keepFocus}
         onClick={() => void toggleFlag()}
         disabled={flagBusy}
         aria-pressed={flagged ?? false}

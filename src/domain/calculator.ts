@@ -152,3 +152,11 @@ export function displayOf(s: CalcState): string {
   }
   return formatFrac(s.acc ?? ZERO)
 }
+
+/**
+ * キーボードの Enter を電卓の「＝」として受けるか。演算（＋−×÷）を押して、まだ「＝」を押していないときだけ受ける。
+ * それ以外（計算し終えた・数字だけ）の Enter は、画面の操作（解答する・次の問題へ など）にゆずる。
+ */
+export function takesEnter(state: CalcState): boolean {
+  return state.op !== null && !state.error
+}
