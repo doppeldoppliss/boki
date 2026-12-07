@@ -203,7 +203,6 @@ export function PlayScreen() {
           session={session}
           current={current}
           matched={matchSetup(playable(allQuestions, settings.includeDraft), session.setup).length}
-          progress={progress}
           onEnd={() => {
             setEnding(true)
             window.scrollTo(0, 0)
@@ -259,7 +258,6 @@ function EndlessHeader({
   session,
   current,
   matched,
-  progress,
   onEnd,
 }: {
   /** いま表示している問題の位置を持つ状態 */
@@ -267,7 +265,6 @@ function EndlessHeader({
   /** 成績を数える状態（解説を見ているあいだは、その問題も含む） */
   current: SessionState
   matched: number
-  progress: DayProgress | null
   onEnd: () => void
 }) {
   const answered = current.results.length
@@ -284,15 +281,6 @@ function EndlessHeader({
           </span>
           <span className="block text-xs text-slate-500">
             範囲 {matched} 問{lap > 1 && `・${lap}周目`}
-            {/* 期日の復習が残っているあいだは残りの数、終わったら今日の新しい問題の数 */}
-            {progress &&
-              (progress.dueLeft > 0 ? (
-                <>・復習 残り{progress.dueLeft}問</>
-              ) : progress.newTarget > 0 ? (
-                <span className={progress.newDone >= progress.newTarget ? 'font-bold text-emerald-700' : ''}>
-                  ・新しい問題 {progress.newDone}/{progress.newTarget}
-                </span>
-              ) : null)}
           </span>
         </p>
         <div className="flex gap-2">
@@ -713,10 +701,11 @@ function ResultPanel({
   return (
     <>
       {outcome.milestone && (
-        <p className="rounded-xl border-2 border-emerald-500 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-900" role="status">
+        // 区切りの知らせは、解説の上に1行だけ控えめに出す
+        <p className="px-1 text-sm text-emerald-700" role="status">
           {outcome.milestone === 'goal'
-            ? '今日の目安に届きました。続けても、ここで終えてもかまいません。'
-            : `期日の来た復習を、すべて解き終えました。${endless && progress && progress.newDone < progress.newTarget ? `ここからは新しい問題が出ます（今日の目安はあと${progress.newTarget - progress.newDone}問）。` : ''}`}
+            ? '今日の目安に届きました。'
+            : `今日の復習が済みました。${endless && progress && progress.newDone < progress.newTarget ? 'ここからは新しい問題が出ます。' : ''}`}
         </p>
       )}
       <section className="rounded-xl bg-white shadow-sm">

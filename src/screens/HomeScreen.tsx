@@ -57,7 +57,6 @@ export function HomeScreen() {
 
   const today = studyDay(new Date())
   const pool = playable(allQuestions, data.settings.includeDraft)
-  const poolIds = new Set(pool.map((q) => q.id))
   const boxes = summarizeBoxes(pool, data.cards, today)
   const forecast = dueForecast(pool, data.cards, today)
   // 正答率は直近の解答で出し、通算は小さく添える（はじめのころのまちがいが、いつまでも残らないように）
@@ -83,12 +82,8 @@ export function HomeScreen() {
   const setupParts = normalizeParts(setup.parts)
   const daysLeft = daysBetween(today, GOAL_DAY)
   const pace = dailyPace(pool, data.cards, data.attempts, today)
-  // 今日解いた問題（新しい問題と、それ以外＝復習や解き直し）
-  const answeredToday = new Set(data.attempts.filter((a) => a.day === today && poolIds.has(a.questionId)).map((a) => a.questionId)).size
   const newDone = pace?.newDone ?? 0
   const newLeft = pace ? Math.max(0, pace.newTarget - pace.newDone) : 0
-  const doneToday = answeredToday
-  const planToday = doneToday + boxes.due + newLeft
   const dayDone = boxes.due === 0 && newLeft === 0
   const streak = studyStreak(new Set(data.attempts.map((a) => a.day)), today)
   const calendar = studyCalendar(data.attempts, today)
@@ -126,42 +121,23 @@ export function HomeScreen() {
   return (
     <div className="space-y-4">
       <section className="rounded-xl bg-white p-4 shadow-sm">
-        <h2 className="text-sm text-slate-500">今日の分</h2>
-        <dl className="mt-2 space-y-1.5">
-          <div className="flex items-baseline justify-between gap-2">
-            <dt className="text-sm font-bold">① 復習</dt>
-            <dd className="tabular-nums">
-              {boxes.due === 0 ? (
-                <b className="text-emerald-700">終わりました</b>
-              ) : (
-                <>
-                  残り <b className="text-2xl">{boxes.due}</b>
-                  <span className="text-sm">問</span>
-                </>
-              )}
-            </dd>
-          </div>
-          {pace && (
-            <div className="flex items-baseline justify-between gap-2">
-              <dt className="text-sm font-bold">② 新しい問題</dt>
-              <dd className="tabular-nums">
-                {pace.newTarget === 0 ? (
-                  <b className="text-emerald-700">全問解き終えました</b>
-                ) : (
-                  <>
-                    <b className={`text-2xl ${newLeft === 0 ? 'text-emerald-700' : ''}`}>{newDone}</b>
-                    <span className="text-sm"> ／ {pace.newTarget}問</span>
-                  </>
-                )}
-              </dd>
-            </div>
+        {/* 今日の目安は、ノルマに見えないよう1行で控えめに出す（過去問道場のように、主役は「解き始める」ボタン） */}
+        <p className="mb-2 text-sm text-slate-500 tabular-nums">
+          {pace === null || pace.newTarget === 0 ? (
+            boxes.due > 0 ? (
+              <>今日の復習 {boxes.due}問</>
+            ) : (
+              '今日の復習はありません'
+            )
+          ) : dayDone ? (
+            <span className="text-emerald-700">今日の目安は済みました（新しい問題 {newDone}問）</span>
+          ) : (
+            <>
+              今日の目安：{boxes.due > 0 && <>復習 {boxes.due}問・</>}新しい問題 {newDone}／{pace.newTarget}問
+            </>
           )}
-        </dl>
-        <div className="mt-2 h-2 overflow-hidden rounded bg-slate-100" aria-hidden="true">
-          <div className={`h-full ${dayDone ? 'bg-emerald-500' : 'bg-brand-600'}`} style={{ width: `${planToday === 0 ? 0 : (doneToday / planToday) * 100}%` }} />
-        </div>
-        {dayDone && <p className="mt-2 text-sm font-bold text-emerald-700">今日の分は終わりました。続けて解いてもかまいません。</p>}
-        <div className="mt-3 space-y-2">
+        </p>
+        <div className="space-y-2">
           <button
             type="button"
             onClick={() => void startWith(setup)}
