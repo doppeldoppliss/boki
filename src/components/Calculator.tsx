@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { type CalcKey, type CalcOp, displayOf, initialCalc, pressKey } from '../domain/calculator'
+import { loadUiPref, saveUiPref } from '../storage/uiPrefs'
 
 const OP_LABEL: Record<CalcOp, string> = {
   '+': '＋',
@@ -87,18 +88,52 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), Math.max(min, max))
 }
 
-/** 大きさを変えるためにつかむ角（tl＝左上、tr＝右上、bl＝左下、br＝右下） */
-type Corner = 'tl' | 'tr' | 'bl' | 'br'
+/**
+ * 大きさを変えるためにつかむ所。h は横の向き（-1＝左の辺、1＝右の辺、0＝横には動かさない）、v は縦の向き（-1＝上、1＝下）。
+ * 角は両方、辺は片方だけ。つかんだ所の反対側は動かさない
+ */
+interface Grip {
+  key: string
+  h: -1 | 0 | 1
+  v: -1 | 0 | 1
+  className: string
+  /** 角の印（細い2本線）の向き。辺には印を出さない */
+  rotate?: string
+}
 
-const CORNERS: { corner: Corner; className: string }[] = [
-  { corner: 'tl', className: 'left-0 top-0 cursor-nwse-resize' },
-  { corner: 'tr', className: 'right-0 top-0 cursor-nesw-resize' },
-  { corner: 'bl', className: 'left-0 bottom-0 cursor-nesw-resize' },
-  { corner: 'br', className: 'right-0 bottom-0 cursor-nwse-resize' },
+// 角は窓の外側に少しはみ出させて、キーを押す場所とぶつからないようにする（指で触る端末では広くする）
+const CORNER = 'h-7 w-7 pointer-coarse:h-11 pointer-coarse:w-11'
+const GRIPS: Grip[] = [
+  { key: 'tl', h: -1, v: -1, className: `${CORNER} -left-2.5 -top-2.5 cursor-nwse-resize`, rotate: 'rotate-180' },
+  { key: 'tr', h: 1, v: -1, className: `${CORNER} -right-2.5 -top-2.5 cursor-nesw-resize`, rotate: '-rotate-90' },
+  { key: 'bl', h: -1, v: 1, className: `${CORNER} -left-2.5 -bottom-2.5 cursor-nesw-resize`, rotate: 'rotate-90' },
+  { key: 'br', h: 1, v: 1, className: `${CORNER} -right-2.5 -bottom-2.5 cursor-nwse-resize`, rotate: '' },
+  { key: 'l', h: -1, v: 0, className: 'inset-y-5 -left-1.5 w-3 cursor-ew-resize' },
+  { key: 'r', h: 1, v: 0, className: 'inset-y-5 -right-1.5 w-3 cursor-ew-resize' },
+  { key: 't', h: 0, v: -1, className: 'inset-x-5 -top-1.5 h-3 cursor-ns-resize' },
+  { key: 'b', h: 0, v: 1, className: 'inset-x-5 -bottom-1.5 h-3 cursor-ns-resize' },
 ]
 
-/** 角の印（細い2本線）。角の向きに合わせて回す */
-const CORNER_ROTATE: Record<Corner, string> = { br: '', bl: 'rotate-90', tl: 'rotate-180', tr: '-rotate-90' }
+/** 勘定科目を選ぶ欄が開いているか（開いているあいだは、キーをその欄にゆずる） */
+function pickerOpen(): boolean {
+  return document.querySelector('[data-account-picker]') !== null
+}
+
+/** 最後にさわった数字の入力欄（「欄に入れる」の入れ先） */
+let lastAmountInput: HTMLInputElement | null = null
+if (typeof document !== 'undefined') {
+  document.addEventListener('focusin', (e) => {
+    const t = e.target
+    if (t instanceof HTMLInputElement && t.inputMode === 'numeric' && !t.readOnly) lastAmountInput = t
+  })
+}
+
+/** React が管理する入力欄に、打ったのと同じように値を入れる */
+function fillInput(input: HTMLInputElement, text: string): void {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+  setter?.call(input, text)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
 
 /** 電卓の窓の位置（左上）と幅。null は「まだ置いていない（右下に出す）」 */
 interface CalcBox {
@@ -108,29 +143,56 @@ interface CalcBox {
 }
 
 /** 解いている画面の見出しに置く「電卓」ボタン。押すと電卓が出る（スマホは画面の下、PCは動かせる窓）。値と位置は閉じても残る */
-export function CalculatorButton() {
+export function CalculatorButton({ onOpen }: { onOpen?: () => void } = {}) {
   const [open, setOpen] = useState(false)
   const [state, setState] = useState(initialCalc)
   const wide = useWideScreen()
-  const [box, setBox] = useState<CalcBox | null>(null)
+  // 前に置いた位置と大きさで開く（画面の外に出ないように、開いたときに直す）
+  const [box, setBox] = useState<CalcBox | null>(() => loadUiPref('calcBox'))
   const panelRef = useRef<HTMLDivElement>(null)
-  /** ドラッグ中の情報（見出しで動かす／四隅の角で大きさを変える） */
+  /** ドラッグ中の情報（見出しで動かす／角・辺で大きさを変える） */
   const drag = useRef<{
-    mode: 'move' | Corner
+    mode: 'move' | Grip
     startX: number
     startY: number
     from: CalcBox
     fromHeight: number
   } | null>(null)
+  // スマホでは、下の「解答する」などの帯の上に出す（電卓を開いたまま採点できるように）
+  const [barHeight, setBarHeight] = useState(0)
 
-  // 上の角で大きさを変えているときは、下の辺の位置を保つ（高さは幅で決まるので、描いたあとで合わせる）
+  // 上の角・辺で大きさを変えているときは、下の辺の位置を保つ（高さは幅で決まるので、描いたあとで合わせる）
   useLayoutEffect(() => {
     const d = drag.current
-    if (!open || !wide || box === null || !panelRef.current || !d || d.mode === 'move' || d.mode[0] !== 't') return
+    if (!open || !wide || box === null || !panelRef.current || !d || d.mode === 'move' || d.mode.v !== -1) return
     const h = panelRef.current.offsetHeight
     const y = clamp(d.from.y + d.fromHeight - h, EDGE, window.innerHeight - h - EDGE)
     if (y !== box.y) setBox({ ...box, y })
   }, [open, wide, box])
+
+  // 前に置いた位置が、いまの画面からはみ出していたら中に戻す
+  useLayoutEffect(() => {
+    if (!open || !wide || box === null || !panelRef.current) return
+    const screenWidth = document.documentElement.clientWidth
+    const width = clamp(box.width, MIN_WIDTH, Math.min(MAX_WIDTH, screenWidth - EDGE * 2))
+    const x = clamp(box.x, EDGE, screenWidth - width - EDGE)
+    const y = clamp(box.y, EDGE, window.innerHeight - panelRef.current.offsetHeight - EDGE)
+    if (width !== box.width || x !== box.x || y !== box.y) setBox({ x, y, width })
+    // 開いたときだけ確かめる
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, wide])
+
+  useEffect(() => {
+    if (!open || wide) return
+    const measure = () => setBarHeight(document.querySelector<HTMLElement>('[data-action-bar]')?.offsetHeight ?? 0)
+    measure()
+    window.addEventListener('resize', measure)
+    const timer = window.setInterval(measure, 500)
+    return () => {
+      window.removeEventListener('resize', measure)
+      window.clearInterval(timer)
+    }
+  }, [open, wide])
 
   // 大きくして下にはみ出したら、上にずらして画面の中に収める
   useLayoutEffect(() => {
@@ -169,7 +231,7 @@ export function CalculatorButton() {
     return () => window.removeEventListener('resize', onResize)
   }, [open, wide])
 
-  const startDrag = (mode: 'move' | Corner) => (e: React.PointerEvent<HTMLElement>) => {
+  const startDrag = (mode: 'move' | Grip) => (e: React.PointerEvent<HTMLElement>) => {
     if (!box || e.button !== 0 || !panelRef.current) return
     // 見出しの「閉じる」などのボタンを押したときは動かさない
     if (mode === 'move' && (e.target as HTMLElement).closest('button')) return
@@ -190,13 +252,13 @@ export function CalculatorButton() {
         y: clamp(d.from.y + dy, EDGE, window.innerHeight - h - EDGE),
       })
     } else {
-      // つかんだ角を外へ引けば大きく、内へ押せば小さくなる。横と縦のうち大きく動かしたほうで決める
-      // （縦の動きは、電卓の縦横の比で幅に直す）。つかんだ角の反対の角は動かさない
-      const left = d.mode[1] === 'l'
-      const top = d.mode[0] === 't'
-      const byX = left ? -dx : dx
-      const byY = ((top ? -dy : dy) * d.from.width) / d.fromHeight
-      const delta = Math.abs(byX) >= Math.abs(byY) ? byX : byY
+      // つかんだ角・辺を外へ引けば大きく、内へ押せば小さくなる。横と縦のうち大きく動かしたほうで決める
+      // （縦の動きは、電卓の縦横の比で幅に直す）。つかんだ所の反対側は動かさない
+      const { h: hv, v: vv } = d.mode
+      const left = hv === -1
+      const byX = hv * dx
+      const byY = (vv * dy * d.from.width) / d.fromHeight
+      const delta = hv === 0 ? byY : vv === 0 ? byX : Math.abs(byX) >= Math.abs(byY) ? byX : byY
       const screenWidth = document.documentElement.clientWidth
       const width = clamp(d.from.width + delta, MIN_WIDTH, Math.min(MAX_WIDTH, screenWidth - EDGE * 2))
       const x = left ? d.from.x + d.from.width - width : d.from.x
@@ -207,6 +269,12 @@ export function CalculatorButton() {
   const endDrag = () => {
     drag.current = null
   }
+  // 置いた位置と大きさは覚えておき、次に開いたとき（次の問題・模試の画面でも）同じところに出す
+  useEffect(() => {
+    if (!box || drag.current) return
+    const t = window.setTimeout(() => saveUiPref('calcBox', box), 300)
+    return () => window.clearTimeout(t)
+  }, [box])
   /** −・＋ボタンで大きさを変える（右下の角を保ったまま広げ、画面からはみ出さないようにする） */
   const resizeBy = (delta: number) => {
     setBox((b) => {
@@ -215,6 +283,13 @@ export function CalculatorButton() {
       const width = clamp(b.width + delta, MIN_WIDTH, Math.min(MAX_WIDTH, screenWidth - EDGE * 2))
       return { ...b, width, x: clamp(b.x - (width - b.width), EDGE, screenWidth - width - EDGE) }
     })
+  }
+  /** 表示している答えが0以上の整数なら、最後にさわった数字の欄に入れる */
+  const displayed = displayOf(state).replace(/,/g, '')
+  const fillable = /^\d+$/.test(displayed)
+  const fillLast = () => {
+    if (!fillable || !lastAmountInput || !lastAmountInput.isConnected) return
+    fillInput(lastAmountInput, displayed)
   }
   // PCではキーの高さと文字を幅に合わせる（4列、すき間8px、左右の余白12pxずつ）
   const columnWidth = ((box?.width ?? DEFAULT_WIDTH) - 24 - 24) / 4
@@ -233,27 +308,37 @@ export function CalculatorButton() {
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
+      // 勘定科目を選ぶ欄が開いているあいだは、キー（Esc・数字）をその欄にゆずる
+      if (pickerOpen()) return
       // 答えの入力欄に打っているときは、電卓に取らない
       const target = e.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return
       if (e.key === 'Escape') {
         setOpen(false)
         return
       }
       const key = keyFromKeyboard(e)
-      if (key === null || e.ctrlKey || e.metaKey || e.altKey) return
+      if (key === null) return
+      // 電卓の外のボタン・リンクにいるときの Enter は、そのボタンを押す操作に残す（「解答する」「次の問題へ」など）
+      const insidePanel = target !== null && panelRef.current?.contains(target) === true
+      if (key === '=' && e.key === 'Enter' && target?.closest('button, a, [role="button"]') && !insidePanel) return
       e.preventDefault()
       setState((s) => pressKey(s, key))
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    // 画面のショートカット（Enter で解答する など）より先に受ける
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [open])
 
   return (
     <>
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          if (!open) onOpen?.()
+          setOpen(!open)
+        }}
         aria-expanded={open}
         className={`h-10 shrink-0 rounded-lg border px-3 ${open ? 'border-brand-700 bg-brand-50 text-brand-800' : 'border-slate-300 bg-white text-brand-700'}`}
       >
@@ -276,29 +361,61 @@ export function CalculatorButton() {
                       width: DEFAULT_WIDTH,
                       visibility: 'hidden',
                     }
-                : undefined
+                : { bottom: barHeight }
             }
             className={
               wide
-                ? 'fixed z-30 rounded-2xl border border-slate-200 bg-white p-3 shadow-[0_4px_24px_rgba(15,23,42,0.25)]'
-                : 'fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md rounded-t-2xl border border-slate-200 bg-white p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(15,23,42,0.15)]'
+                ? 'group fixed z-30 rounded-2xl border border-slate-200 bg-white p-3 shadow-[0_4px_24px_rgba(15,23,42,0.25)]'
+                : `fixed inset-x-0 z-30 mx-auto max-w-md rounded-t-2xl border border-slate-200 bg-white p-3 shadow-[0_-4px_16px_rgba(15,23,42,0.15)] ${
+                    barHeight > 0 ? '' : 'pb-[calc(0.75rem+env(safe-area-inset-bottom))]'
+                  }`
             }
           >
+            {/* 四隅の角と上下左右の辺をつかんで大きさを変えられる（つかんだ所の反対側は動かない）。
+                キーや見出しのボタンが上に重なるよう、先に置く */}
+            {wide &&
+              GRIPS.map((grip) => (
+                <div
+                  key={grip.key}
+                  aria-hidden="true"
+                  title="ドラッグで大きさを変えられます"
+                  onPointerDown={startDrag(grip)}
+                  onPointerMove={onDragMove}
+                  onPointerUp={endDrag}
+                  onPointerCancel={endDrag}
+                  className={`absolute flex touch-none items-center justify-center text-slate-300 group-hover:text-brand-600 hover:text-brand-800 ${grip.className}`}
+                >
+                  {grip.rotate !== undefined && (
+                    <svg viewBox="0 0 10 10" className={`h-3 w-3 ${grip.rotate}`} aria-hidden="true">
+                      <path d="M9 1 L1 9 M9 5 L5 9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                    </svg>
+                  )}
+                </div>
+              ))}
             <div
-              className={`mb-2 flex items-center justify-between ${wide ? 'cursor-move touch-none select-none' : ''}`}
+              className={`relative mb-2 flex items-center justify-between gap-1 ${wide ? 'cursor-move touch-none select-none' : ''}`}
               onPointerDown={wide ? startDrag('move') : undefined}
               onPointerMove={wide ? onDragMove : undefined}
               onPointerUp={wide ? endDrag : undefined}
               onPointerCancel={wide ? endDrag : undefined}
-              title={wide ? 'ここをつかんで動かせます' : undefined}
+              title={wide ? 'ここをつかんで動かせます。角や辺をつかむと大きさを変えられます' : undefined}
             >
-              <span className="text-sm font-bold text-slate-600">
+              <span className="min-w-0 text-sm font-bold text-slate-600">
                 電卓
-                {wide && (box?.width ?? DEFAULT_WIDTH) >= 300 && (
-                  <span className="ml-2 text-xs font-normal text-slate-400">つかんで移動</span>
+                {wide && (box?.width ?? DEFAULT_WIDTH) >= 340 && (
+                  <span className="ml-2 text-xs font-normal text-slate-500">つかんで移動</span>
                 )}
               </span>
               <span className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={fillLast}
+                  disabled={!fillable}
+                  title="表示している数を、最後にさわった答えの欄に入れます"
+                  className="h-9 shrink-0 rounded-lg bg-brand-50 px-2 text-xs font-bold text-brand-800 disabled:text-slate-300"
+                >
+                  欄に入れる
+                </button>
                 {wide && (
                   <>
                     <button
@@ -321,13 +438,13 @@ export function CalculatorButton() {
                     </button>
                   </>
                 )}
-                <button type="button" onClick={() => setOpen(false)} className="h-9 rounded-lg bg-slate-100 px-4 text-sm">
+                <button type="button" onClick={() => setOpen(false)} className="h-9 shrink-0 rounded-lg bg-slate-100 px-3 text-sm">
                   閉じる
                 </button>
               </span>
             </div>
             <div
-              className="mb-2 flex items-center justify-end gap-2 rounded-lg bg-slate-100 px-3"
+              className="relative mb-2 flex items-center justify-end gap-2 rounded-lg bg-slate-100 px-3"
               style={{ height: wide ? Math.round(keyHeight * 1.15) : 56 }}
             >
               <span className="w-5 text-center text-lg text-slate-500" aria-label={state.op ? `演算 ${OP_LABEL[state.op]}` : undefined}>
@@ -341,7 +458,7 @@ export function CalculatorButton() {
                 {displayOf(state)}
               </output>
             </div>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="relative grid grid-cols-4 gap-2">
               {KEYS.map(({ key, label, tall, tone }) => (
                 <button
                   key={key}
@@ -370,26 +487,6 @@ export function CalculatorButton() {
                 </button>
               ))}
             </div>
-            {/* 四隅のどこをつかんでも大きさを変えられる（つかんだ角の反対の角は動かない）。
-                見出しのボタンにかからないよう、つかむ所は角の小さな範囲にする */}
-            {wide &&
-              CORNERS.map(({ corner, className }) => (
-                <div
-                  key={corner}
-                  role="separator"
-                  aria-label="電卓の大きさを変える"
-                  title="ドラッグで大きさを変えられます"
-                  onPointerDown={startDrag(corner)}
-                  onPointerMove={onDragMove}
-                  onPointerUp={endDrag}
-                  onPointerCancel={endDrag}
-                  className={`absolute flex h-4 w-4 touch-none items-center justify-center text-slate-400 hover:text-brand-600 ${className}`}
-                >
-                  <svg viewBox="0 0 10 10" className={`h-2.5 w-2.5 ${CORNER_ROTATE[corner]}`} aria-hidden="true">
-                    <path d="M9 1 L1 9 M9 5 L5 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                  </svg>
-                </div>
-              ))}
           </div>,
           document.body,
         )}

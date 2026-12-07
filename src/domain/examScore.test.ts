@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  firstUnanswered,
+  inputIssues,
   isMockSetId,
   missedByTopic,
   partOfSetId,
@@ -172,6 +174,45 @@ describe('missedByTopic', () => {
     ])
     const score = scoreSet(set, { 'S2-001-01': num(1, 2, 3, 4, 5), 'S2-001-02': num(1, 0, 0, 4, 5) })
     expect(missedByTopic([set], [score])).toEqual([{ topic: 'equity', count: 2 }])
+  })
+})
+
+describe('提出前の知らせ（inputIssues・firstUnanswered）', () => {
+  const withDirection: SetQuestion = {
+    ...base,
+    id: 'S5-001-01',
+    type: 'numeric',
+    choices: [],
+    answer: { values: [{ label: '価格差異', value: 200, direction: '借方' }, { label: '数量差異', value: 100, direction: '貸方' }] },
+  }
+  const set = makeSet('S5-001', '5', [withDirection, journal('S5-001-02')])
+
+  it('数字だけ入れて向きを選んでいない欄と、科目だけ・金額だけの行を返す', () => {
+    const issues = inputIssues(set, {
+      'S5-001-01': { type: 'numeric', values: [{ value: 200 }, { value: 100, direction: '貸方' }] },
+      'S5-001-02': { type: 'journal', debit: [{ account: '現金', amount: null }], credit: [{ account: null, amount: 100 }] },
+    })
+    expect(issues.map((i) => [i.questionId, i.index])).toEqual([
+      ['S5-001-01', 0],
+      ['S5-001-02', 0],
+      ['S5-001-02', 0],
+    ])
+    expect(issues[0]?.text).toBe('価格差異の向き（借方・貸方）')
+    expect(issues[1]?.text).toContain('借方1行目の金額')
+    expect(issues[2]?.text).toContain('貸方1行目の科目')
+  })
+
+  it('何も入れていない欄は知らせに入れない（未入力の欄として別に数える）', () => {
+    expect(inputIssues(set, {})).toEqual([])
+    expect(inputIssues(set, { 'S5-001-01': { type: 'numeric', values: [{ value: null }, { value: null }] } })).toEqual([])
+  })
+
+  it('まだ何も入れていない最初の欄を返す', () => {
+    expect(firstUnanswered(scoreSet(set, {}))).toEqual({ questionId: 'S5-001-01', index: 0 })
+    expect(firstUnanswered(scoreSet(set, { 'S5-001-01': num(200, null) }))).toEqual({ questionId: 'S5-001-01', index: 1 })
+    expect(
+      firstUnanswered(scoreSet(set, { 'S5-001-01': num(200, 100), 'S5-001-02': okJournal })),
+    ).toBeNull()
   })
 })
 

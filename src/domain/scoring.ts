@@ -140,12 +140,42 @@ export interface JournalMarks {
   credit: JournalSideMark
 }
 
+/**
+ * まちがえた行の「正しくはこう」（画面で赤い欄のすぐ下に出すため）。
+ * account・amount は直す必要がある欄だけ入る。extra は、正解にない余分な行（消せばよい）
+ */
+export interface LineCorrection {
+  account?: string
+  amount?: number
+  extra?: true
+}
+
+/** 仕訳の片側の直し方：入力した行と同じ順の直し方（直さなくてよい行は null）と、どの行にも入っていない正解の行 */
+export interface JournalSideCorrection {
+  lines: (LineCorrection | null)[]
+  missingLines: { account: string; amount: number }[]
+}
+
+export interface JournalCorrections {
+  debit: JournalSideCorrection
+  credit: JournalSideCorrection
+}
+
 function markSide(correctLines: readonly JournalLineInput[], lines: readonly JournalLineInput[]): JournalSideMark {
+  return examineSide(correctLines, lines).mark
+}
+
+/** 片側の行ごとの正誤と直し方を、同じ割り当てで一度に決める */
+function examineSide(
+  correctLines: readonly JournalLineInput[],
+  lines: readonly JournalLineInput[],
+): { mark: JournalSideMark; correction: JournalSideCorrection } {
   const correct = aggregateSide(correctLines)
   const given = aggregateSide(lines)
   // 正解にあるのに入力されていない科目（→その正解の金額）。入力した行に割り当てたら消していく
   const missing = new Map([...correct].filter(([account]) => !given.has(account)))
   const marks: JournalLineMark[] = lines.map(() => ({ account: null, amount: null }))
+  const fixes: (LineCorrection | null)[] = lines.map(() => null)
   /** 科目がまちがい（または未選択）で、足りない科目のどれに当たるかを後で決める行 */
   const unmatched: number[] = []
 
@@ -155,7 +185,9 @@ function markSide(correctLines: readonly JournalLineInput[], lines: readonly Jou
     if (account !== null && amount !== null) {
       if (correct.has(account)) {
         // 同じ科目を何行かに分けて入れたときも、金額は合計で比べる（科目の欄は、あとで重なりとしてまちがいにする）
-        marks[i] = { account: 'ok', amount: given.get(account) === correct.get(account) ? 'ok' : 'wrong' }
+        const ok = given.get(account) === correct.get(account)
+        marks[i] = { account: 'ok', amount: ok ? 'ok' : 'wrong' }
+        if (!ok) fixes[i] = { amount: correct.get(account) as number }
       } else {
         marks[i] = { account: 'wrong', amount: 'wrong' }
         unmatched.push(i)
@@ -163,6 +195,7 @@ function markSide(correctLines: readonly JournalLineInput[], lines: readonly Jou
     } else if (account !== null) {
       // 科目だけ入れた行：正解の科目で、ほかの行にも入っていなければ「金額が抜けている」
       if (missing.has(account)) {
+        fixes[i] = { amount: missing.get(account) as number }
         missing.delete(account)
         marks[i] = { account: 'ok', amount: 'wrong' }
       }
@@ -179,6 +212,7 @@ function markSide(correctLines: readonly JournalLineInput[], lines: readonly Jou
     if (hit) {
       missing.delete(hit[0])
       marks[i] = { account: 'wrong', amount: 'ok' }
+      fixes[i] = { account: hit[0] }
     } else {
       rest.push(i)
     }
@@ -193,13 +227,21 @@ function markSide(correctLines: readonly JournalLineInput[], lines: readonly Jou
   })
   // 残りの行は、足りない科目が残っていればその行のまちがいとして数える（足りない行数に二重に数えない）
   for (const i of rest) {
-    const first = missing.keys().next()
-    if (first.done) continue
-    missing.delete(first.value)
+    const first = [...missing][0]
+    if (first === undefined) {
+      // 足りない科目が残っていない＝正解にない余分な行（色を付けた行だけ。書きかけで採点しない行には何も出さない）
+      if (marks[i]?.account === 'wrong') fixes[i] = { extra: true }
+      continue
+    }
+    missing.delete(first[0])
     marks[i] = { account: 'wrong', amount: 'wrong' }
+    fixes[i] = { account: first[0], amount: first[1] }
   }
 
-  return { lines: marks, missing: missing.size }
+  return {
+    mark: { lines: marks, missing: missing.size },
+    correction: { lines: fixes, missingLines: [...missing].map(([account, amount]) => ({ account, amount })) },
+  }
 }
 
 /**
@@ -210,6 +252,17 @@ export function markJournal(correct: JournalAnswer, response: JournalResponse): 
   return {
     debit: markSide(correct.debit, response.debit),
     credit: markSide(correct.credit, response.credit),
+  }
+}
+
+/**
+ * まちがえた行ごとの「正しくはこう」と、どの行にも入っていない正解の行（markJournal と同じ割り当て）。
+ * 赤くした欄のすぐ下に正解を出し、別の表と見比べなくても直し方が分かるようにする
+ */
+export function journalCorrections(correct: JournalAnswer, response: JournalResponse): JournalCorrections {
+  return {
+    debit: examineSide(correct.debit, response.debit).correction,
+    credit: examineSide(correct.credit, response.credit).correction,
   }
 }
 

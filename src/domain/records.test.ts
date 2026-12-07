@@ -112,6 +112,15 @@ describe('模試・大問の記録（examAttempts）', () => {
     expect(typeof parseExport({ ...old, examAttempts: [{ uid: 'x' }] })).toBe('string')
   })
 
+  it('大問ごとの時間と、画面の電卓を使ったかは任意で入り、形がおかしければ読まない', () => {
+    const withExtra = { ...exam('e1', '2026-12-10T01:00:00.000Z'), partMs: { 'S3-001': 60000 }, usedCalculator: true }
+    const parsed = parseExport(JSON.parse(JSON.stringify(buildExport({ attempts: [], cards: [], flags: [], examAttempts: [withExtra] }, new Date()))))
+    expect(typeof parsed !== 'string' && parsed.examAttempts).toEqual([withExtra])
+    const base = buildExport({ attempts: [], cards: [], flags: [] }, new Date())
+    expect(typeof parseExport({ ...base, examAttempts: [{ ...withExtra, partMs: { 'S3-001': 'x' } }] })).toBe('string')
+    expect(typeof parseExport({ ...base, examAttempts: [{ ...withExtra, usedCalculator: 'yes' }] })).toBe('string')
+  })
+
   it('同じ uid は、最後に保存した日時が新しいほうを採る', () => {
     const older = exam('e1', '2026-12-10T01:00:00.000Z')
     const newer = { ...exam('e1', '2026-12-10T02:00:00.000Z'), finishedAt: '2026-12-10T02:00:00.000Z' }

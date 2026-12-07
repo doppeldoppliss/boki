@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { duplicatedAccounts, hasDuplicatedAccount, isSwapped, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreChoice, scoreJournal, scoreNumeric, scoreQuestion } from './scoring'
+import { duplicatedAccounts, hasDuplicatedAccount, isSwapped, journalCorrections, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreChoice, scoreJournal, scoreNumeric, scoreQuestion } from './scoring'
 import type { JournalMarks, JournalResponse } from './scoring'
 import type { JournalAnswer, NumericAnswer, Question } from './types'
 
@@ -348,6 +348,62 @@ describe('markJournal（まちがえた欄を調べる）', () => {
       for (const credit of sides) {
         const response = { debit, credit }
         expect(clean(markJournal(cash, response)), JSON.stringify(response)).toBe(scoreJournal(cash, response))
+      }
+    }
+  })
+})
+
+describe('journalCorrections（まちがえた行の正しい形）', () => {
+  const cash: JournalAnswer = {
+    debit: [{ account: '現金', amount: 500 }],
+    credit: [{ account: '売上', amount: 500 }],
+  }
+
+  it('すべて合っていれば、直すところはない', () => {
+    expect(journalCorrections(cash, { debit: [...cash.debit], credit: [...cash.credit] })).toEqual({
+      debit: { lines: [null], missingLines: [] },
+      credit: { lines: [null], missingLines: [] },
+    })
+  })
+
+  it('科目だけまちがえた行には正しい科目、金額だけまちがえた行には正しい金額を返す', () => {
+    expect(journalCorrections(cash, { debit: [{ account: '当座預金', amount: 500 }], credit: [] }).debit.lines).toEqual([{ account: '現金' }])
+    expect(journalCorrections(cash, { debit: [{ account: '現金', amount: 400 }], credit: [] }).debit.lines).toEqual([{ amount: 500 }])
+    expect(journalCorrections(cash, { debit: [{ account: '現金', amount: null }], credit: [] }).debit.lines).toEqual([{ amount: 500 }])
+    expect(journalCorrections(cash, { debit: [{ account: null, amount: 500 }], credit: [] }).debit.lines).toEqual([{ account: '現金' }])
+  })
+
+  it('科目も金額もまちがえた行には、正しい行をまるごと返す', () => {
+    expect(journalCorrections(cash, { debit: [{ account: '当座預金', amount: 400 }], credit: [] }).debit.lines).toEqual([
+      { account: '現金', amount: 500 },
+    ])
+  })
+
+  it('入力されていない正解の行と、余分な行を返す', () => {
+    const c = journalCorrections(sale, {
+      debit: [{ account: '備品減価償却累計額', amount: 360000 }, { account: null, amount: null }],
+      credit: [...sale.credit],
+    })
+    expect(c.debit.lines).toEqual([null, null])
+    expect(c.debit.missingLines.map((l) => l.account)).toEqual(sale.debit.map((l) => l.account).filter((a) => a !== '備品減価償却累計額'))
+    const extra = journalCorrections(cash, { debit: [...cash.debit, { account: '仕入', amount: 100 }], credit: [...cash.credit] })
+    expect(extra.debit).toEqual({ lines: [null, { extra: true }], missingLines: [] })
+  })
+
+  it('色を付ける欄（markJournal）と、直し方を返す行が食い違わない', () => {
+    const responses: JournalResponse[] = [
+      { debit: [{ account: '売上', amount: 500 }], credit: [{ account: '現金', amount: 500 }] },
+      { debit: [{ account: '現金', amount: 300 }, { account: null, amount: 500 }], credit: [{ account: '売上', amount: 500 }, { account: '仕入', amount: 200 }] },
+    ]
+    for (const r of responses) {
+      const marks = markJournal(cash, r)
+      const fixes = journalCorrections(cash, r)
+      for (const side of ['debit', 'credit'] as const) {
+        marks[side].lines.forEach((m, i) => {
+          const wrong = m.account === 'wrong' || m.amount === 'wrong'
+          expect(fixes[side].lines[i] !== null, JSON.stringify({ r, side, i })).toBe(wrong)
+        })
+        expect(fixes[side].missingLines.length).toBe(marks[side].missing)
       }
     }
   })

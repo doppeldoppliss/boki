@@ -1,10 +1,11 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { formatAmount } from '../../domain/amount'
 import { choiceOrder } from '../../domain/examFlow'
-import { markJournal, markNumeric } from '../../domain/scoring'
+import { journalCorrections, markJournal, markNumeric, scoreQuestion } from '../../domain/scoring'
 import type { JournalResponse, NumericInput as NumericInputValue, NumericMark, QuestionResponse } from '../../domain/scoring'
 import { DIRECTION_PAIRS } from '../../domain/types'
 import type { ExamSet, NumericValue, SetQuestion } from '../../domain/types'
+import type { ReactNode } from 'react'
 import { JournalTable } from '../AnswerView'
 import { AmountInput } from '../AmountInput'
 import { ChoiceInput } from '../ChoiceInput'
@@ -29,26 +30,40 @@ function numericValues(response: QuestionResponse | undefined, count: number): N
 
 /** 答案の1欄（科目名・△・金額・向き）。採点後は、まちがえた欄の下に正解を出す */
 function ValueRow({
+  unit,
   label,
   ask,
   minus = false,
   current,
   onChange,
   mark,
+  explain,
 }: {
+  /** 答案の欄を指す印（「問いのID#番号」）。提出前の「この欄へ」・見直しの「落とした欄」から移るのに使う */
+  unit: string
   label: string
   ask: NumericValue
   minus?: boolean
   current: NumericInputValue
   onChange: (patch: Partial<NumericInputValue>) => void
   mark?: NumericMark
+  /** 見直しで、まちがえた欄のすぐ下に開ける解説 */
+  explain?: ReactNode
 }) {
   const review = mark !== undefined
   const wrong = mark !== undefined && (mark.value === 'wrong' || mark.direction === 'wrong')
+  const ok = review && !wrong
   return (
-    <div className="py-1.5">
+    <div className="scroll-mt-40 py-1.5" data-unit={unit}>
       <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 text-sm leading-snug">{label}</span>
+        <span className="min-w-0 flex-1 text-sm leading-snug">
+          {ok && (
+            <span className="mr-1 font-bold text-emerald-700" aria-label="正解">
+              ○
+            </span>
+          )}
+          {label}
+        </span>
         {minus && <span className="text-sm text-slate-500">△</span>}
         <AmountInput
           value={current.value}
@@ -90,6 +105,25 @@ function ValueRow({
           {ask.unit !== undefined && ask.unit !== '円' ? ask.unit : ''}
           {ask.direction !== undefined ? `（${ask.direction}）` : ''}
         </p>
+      )}
+      {wrong && explain}
+    </div>
+  )
+}
+
+/** 見直しで、まちがえた欄のすぐ下に開ける解説（その問いの解説と関連メモ） */
+function InlineExplanation({ q }: { q: SetQuestion }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="mt-1 text-right">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="h-9 px-1 text-sm font-bold text-brand-700">
+        {open ? '解説を閉じる' : '解説を見る'}
+      </button>
+      {open && (
+        <div className="rounded-lg bg-brand-50 p-3 text-left text-sm leading-relaxed">
+          <p className="whitespace-pre-wrap">{q.explanation}</p>
+          {q.note !== '' && <p className="mt-1 whitespace-pre-wrap text-slate-600">{q.note}</p>}
+        </div>
       )}
     </div>
   )
@@ -153,6 +187,8 @@ export function SetAnswer({ set, responses, onChange, attemptUid, review = false
               return (
                 <ValueRow
                   key={i}
+                  unit={row.blank}
+                  explain={<InlineExplanation q={q} />}
                   label={row.label}
                   ask={ask}
                   minus={row.minus ?? false}
@@ -167,7 +203,11 @@ export function SetAnswer({ set, responses, onChange, attemptUid, review = false
       )}
 
       {loose.map((q) => (
-        <section key={q.id} className="rounded-lg border border-slate-200 bg-white p-3">
+        <section
+          key={q.id}
+          className="scroll-mt-40 rounded-lg border border-slate-200 bg-white p-3"
+          {...(q.type !== 'numeric' ? { 'data-unit': `${q.id}#0` } : {})}
+        >
           {/* 問いの番号（「問1」「(1)」など）は問いの文に書く */}
           <p className="mb-2 whitespace-pre-wrap leading-relaxed">{q.question}</p>
           {q.type === 'numeric' &&
@@ -175,6 +215,8 @@ export function SetAnswer({ set, responses, onChange, attemptUid, review = false
               onSheet.has(`${q.id}#${i}`) ? null : (
                 <ValueRow
                   key={ask.label}
+                  unit={`${q.id}#${i}`}
+                  explain={<InlineExplanation q={q} />}
                   label={ask.label}
                   ask={ask}
                   current={numericValues(responses[q.id], q.answer.values.length)[i] ?? { value: null }}
@@ -194,10 +236,17 @@ export function SetAnswer({ set, responses, onChange, attemptUid, review = false
               {...(review ? { correct: q.answer.choice } : {})}
             />
           )}
+          {review && q.type !== 'numeric' && looseWrong(q, responses[q.id]) && <InlineExplanation q={q} />}
         </section>
       ))}
     </div>
   )
+}
+
+/** 仕訳・択一の問いをまちがえたか（見直しで解説ボタンを出すため） */
+function looseWrong(q: SetQuestion, response: QuestionResponse | undefined): boolean {
+  if (!response || response.type !== q.type) return true
+  return !scoreQuestion(q, response).correct
 }
 
 function JournalQuestionInput({
@@ -223,7 +272,7 @@ function JournalQuestionInput({
         value={value}
         onChange={(v) => onChange({ type: 'journal', ...v })}
         maxRows={maxRows}
-        {...(review ? { marks: markJournal(q.answer, value) } : {})}
+        {...(review ? { marks: markJournal(q.answer, value), corrections: journalCorrections(q.answer, value) } : {})}
       />
       {review && (
         <div>

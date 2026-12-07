@@ -2,8 +2,9 @@
 // 配点は本試験どおり。仕訳は1問、数値問題は値1つ、択一は1問を「1欄」とし、大問の配点を欄の数で均等に分ける
 // （第1問は仕訳5問×4点、第4問(1)は仕訳3問×4点になる）。
 import { EXAM_PARTS } from './examPart'
-import { scoreQuestion } from './scoring'
+import { missingInputs, scoreQuestion } from './scoring'
 import type { QuestionResponse } from './scoring'
+import { DIRECTION_PAIRS } from './types'
 import type { ExamSet, SetPart, SetQuestion } from './types'
 
 /** 合格ライン */
@@ -139,6 +140,51 @@ export function scoreMock(
     maxPoints: parts.reduce((sum, p) => sum + p.maxPoints, 0),
     verdict: verdictOf(points),
   }
+}
+
+/** 提出前に知らせる「入れ忘れらしい所」1つ。questionId と index で答案の欄を指す */
+export interface InputIssue {
+  questionId: string
+  index: number
+  text: string
+}
+
+/** 問いの文の1行目を短くしたもの（「問1」「(2)」などの番号が先頭に来る） */
+function shortTitle(q: SetQuestion): string {
+  const first = (q.question.split('\n')[0] ?? '').trim()
+  return first.length > 14 ? `${first.slice(0, 14)}…` : first
+}
+
+/**
+ * 提出前に知らせる、入れ忘れらしい所（未入力の欄とは別に数える）。
+ * - 数値：数字を入れたのに、向き（借方/貸方・益/損）を選んでいない欄
+ * - 仕訳：科目だけ・金額だけの行
+ * 本試験には同じ知らせはないが、入れ忘れで点を落とす練習にはならないので知らせる
+ */
+export function inputIssues(set: ExamSet, responses: Readonly<Record<string, QuestionResponse>>): InputIssue[] {
+  const issues: InputIssue[] = []
+  for (const q of set.questions) {
+    const response = responses[q.id]
+    if (!response || response.type !== q.type) continue
+    if (q.type === 'numeric' && response.type === 'numeric') {
+      q.answer.values.forEach((ask, index) => {
+        const given = response.values[index]
+        if (ask.direction === undefined || !given || given.value === null) return
+        if (given.direction === undefined || given.direction === null) {
+          issues.push({ questionId: q.id, index, text: `${ask.label}の向き（${DIRECTION_PAIRS[ask.direction].join('・')}）` })
+        }
+      })
+    } else if (q.type === 'journal') {
+      for (const item of missingInputs(q, response)) issues.push({ questionId: q.id, index: 0, text: `${shortTitle(q)}　${item}` })
+    }
+  }
+  return issues
+}
+
+/** まだ何も入れていない最初の欄（「この欄へ」で移る先）。すべて入れていれば null */
+export function firstUnanswered(score: SetScore): { questionId: string; index: number } | null {
+  const unit = score.units.find((u) => !u.answered)
+  return unit ? { questionId: unit.questionId, index: unit.index } : null
 }
 
 /** 落とした欄を論点ごとに数える（多い順）。結果画面の「この論点を練習する」に使う */

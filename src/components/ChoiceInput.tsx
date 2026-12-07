@@ -5,13 +5,15 @@ interface Props {
   onChange: (choice: string) => void
   /** 採点後の表示。正解の選択肢を渡すと選べなくなり、選んだ答えの正誤を色で示す */
   correct?: string
+  /** PC（マウスで操作する端末）で、選ぶ数字キー（1〜8）を小さく出す */
+  keyHints?: boolean
 }
 
 /** 選択肢の頭に付ける記号（本試験と同じく ア・イ・ウ・エ…） */
 const LABELS = ['ア', 'イ', 'ウ', 'エ', 'オ', 'カ', 'キ', 'ク']
 
 /** 択一問題の入力。選ぶとすぐ解答になる（画面側で onChange を採点につなぐ） */
-export function ChoiceInput({ choices, value, onChange, correct }: Props) {
+export function ChoiceInput({ choices, value, onChange, correct, keyHints = false }: Props) {
   const marked = correct !== undefined
   return (
     <ul className="space-y-2" role="radiogroup">
@@ -56,6 +58,11 @@ export function ChoiceInput({ choices, value, onChange, correct }: Props) {
                     ))
                   : choice}
               </span>
+              {keyHints && i < 8 && (
+                <kbd aria-hidden className="hidden shrink-0 rounded border border-slate-300 px-1 font-sans text-[11px] text-slate-500 pointer-fine:inline">
+                  {i + 1}
+                </kbd>
+              )}
               {tag && <span className={`shrink-0 rounded px-1.5 py-0.5 text-xs font-bold text-white ${tag.style}`}>{tag.text}</span>}
             </button>
           </li>

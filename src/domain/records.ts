@@ -48,6 +48,10 @@ export interface ExamAttempt {
   atLimit?: Record<string, QuestionResponse>
   /** 提出した日時 */
   finishedAt?: string
+  /** 任意（2026-12 に足した）。大問ごとに、その大問を開いていた時間（セットID → ミリ秒）。時間配分の見直しに使う */
+  partMs?: Record<string, number>
+  /** 任意（2026-12 に足した）。画面の電卓を開いたか（本番では使えないので、結果で知らせる） */
+  usedCalculator?: boolean
 }
 
 /** 疑義の印 */
@@ -168,7 +172,9 @@ function isExamAttempt(v: unknown): v is ExamAttempt {
     isInt(v.pauses) &&
     isRecord(v.responses) &&
     (v.atLimit === undefined || isRecord(v.atLimit)) &&
-    (v.finishedAt === undefined || isString(v.finishedAt))
+    (v.finishedAt === undefined || isString(v.finishedAt)) &&
+    (v.partMs === undefined || (isRecord(v.partMs) && Object.values(v.partMs).every(isInt))) &&
+    (v.usedCalculator === undefined || typeof v.usedCalculator === 'boolean')
   )
 }
 

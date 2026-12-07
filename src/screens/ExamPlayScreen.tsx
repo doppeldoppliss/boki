@@ -9,8 +9,9 @@ import { SetAnswer, SetExplanation } from '../components/exam/SetAnswer'
 import { SetMaterials } from '../components/exam/SetMaterials'
 import { allQuestions, mockById, setById, topicById } from '../data'
 import { nextAttemptNo, unfinishedAttempt } from '../domain/examFlow'
-import { PASS_LINE, VERDICT_LABEL, missedByTopic, partName, partPoints, scoreMock, scoreSet } from '../domain/examScore'
+import { PASS_LINE, VERDICT_LABEL, firstUnanswered, inputIssues, missedByTopic, partName, partPoints, scoreMock, scoreSet } from '../domain/examScore'
 import type { SetScore, Verdict } from '../domain/examScore'
+import { EXAM_PARTS } from '../domain/examPart'
 import { MOCK_MINUTES, elapsedOf, formatClock, formatMinutes, pauseTimer, remainingOf, resumeTimer, stopTimer } from '../domain/examTimer'
 import type { TimerState } from '../domain/examTimer'
 import type { ExamAttempt } from '../domain/records'
@@ -19,6 +20,7 @@ import { playable, startEndless } from '../domain/session'
 import type { ExamSet } from '../domain/types'
 import { loadStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
+import { loadUiPref, saveUiPref } from '../storage/uiPrefs'
 
 type Kind = ExamAttempt['kind']
 type Responses = Record<string, QuestionResponse>
@@ -47,6 +49,19 @@ function targetOf(kind: Kind, id: string): Target | null {
 
 function playUrl(kind: Kind, id: string): string {
   return `/exam/play?kind=${kind}&id=${encodeURIComponent(id)}`
+}
+
+/** 大問の時間配分の目安（分） */
+function targetMinutesOf(set: ExamSet): number {
+  return EXAM_PARTS.find((p) => p.id === set.part)?.targetMinutes ?? 0
+}
+
+/** 答案の欄（data-unit）へ移って、最初の入力欄にフォーカスする */
+function focusUnit(unit: string): void {
+  const el = document.querySelector<HTMLElement>(`[data-unit="${CSS.escape(unit)}"]`)
+  if (!el) return
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  el.querySelector<HTMLElement>('input:not([readonly]), button:not([disabled])')?.focus({ preventScroll: true })
 }
 
 type View =
@@ -193,10 +208,14 @@ function Intro({
             <li>本試験の{set ? `${partName(set.part)}（${partPoints(set.part)}点）の` : ''}大問1つ分です。かかった時間を計ります。</li>
           )}
           <li>時計は、この画面を開いているあいだだけ進みます。ほかのアプリに切り替えると止まり、止めた回数を記録します。</li>
-          <li>電卓は、本試験と同じように手元の電卓を使うのがおすすめです（画面の「電卓」も使えます）。</li>
+          <li>
+            本番は、画面の電卓もスマホの電卓も使えません。<b>手元の電卓（四則演算のもの）</b>と、<b>A4の白紙2枚・ペン</b>を用意して、
+            下書きは紙に書きましょう（本番は問題の画面に書き込めず、会場で配られる白紙2枚に書きます）。
+          </li>
           <li>答えは自動で保存します。途中でやめても、続きから解けます。</li>
         </ul>
       </section>
+      {mock && <MockCalculatorOption />}
       <div className="space-y-2">
         {unfinished && (
           <button
@@ -227,12 +246,55 @@ function Intro({
   )
 }
 
+/** 模試で画面の電卓を出すかどうか（はじめは出さない。本番と同じく手元の電卓で解く練習のため） */
+function MockCalculatorOption() {
+  const [on, setOn] = useState(() => loadUiPref('mockCalculator'))
+  return (
+    <label className="flex items-start gap-3 rounded-xl bg-white p-4 text-sm shadow-sm">
+      <input
+        type="checkbox"
+        checked={on}
+        onChange={(e) => {
+          setOn(e.target.checked)
+          saveUiPref('mockCalculator', e.target.checked)
+        }}
+        className="mt-0.5 h-5 w-5 shrink-0 accent-brand-700"
+      />
+      <span>
+        画面の電卓を出す
+        <span className="block text-xs text-slate-500">本番では使えないので、はじめは出していません。手元に電卓がないときだけ使いましょう。</span>
+      </span>
+    </label>
+  )
+}
+
 /* ───────── 解く ───────── */
 
-function Modal({ children }: { children: ReactNode }) {
+function Modal({ children, label, onClose }: { children: ReactNode; label: string; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    // 開いたら中にフォーカスを移し（キーボード・読み上げで操作できるように）、Esc で閉じる
+    const before = document.activeElement as HTMLElement | null
+    ;(ref.current?.querySelector<HTMLElement>('[data-autofocus]') ?? ref.current?.querySelector<HTMLElement>('button'))?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      close.current()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      before?.focus?.({ preventScroll: true })
+    }
+  }, [])
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/40 p-4 sm:items-center" role="dialog" aria-modal="true">
-      <div className="w-full max-w-md space-y-3 rounded-2xl bg-white p-4 shadow-lg">{children}</div>
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/40 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label={label}>
+      <div ref={ref} className="max-h-[90dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-2xl bg-white p-4 shadow-lg">
+        {children}
+      </div>
     </div>
   )
 }
@@ -252,6 +314,26 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
   const [now, setNow] = useState(() => Date.now())
   const [confirming, setConfirming] = useState(false)
   const [limitNotice, setLimitNotice] = useState(false)
+  // スマホの答案タブで、資料を上に重ねて開く
+  const [materialsOpen, setMaterialsOpen] = useState(false)
+  // 模試では、画面の電卓ははじめは出さない（設定で出せる）
+  const showCalculator = target.kind !== 'mock' || loadUiPref('mockCalculator')
+  const usedCalculator = useRef(initial.usedCalculator ?? false)
+  // 大問ごとの時間：いまの大問を開いてからの時間を、切り替えたときに足し込む
+  const partMs = useRef<Record<string, number>>({ ...(initial.partMs ?? {}) })
+  const partStart = useRef(initial.elapsedMs)
+  // 上に固定した帯の高さ（PCの資料欄をその下に固定するため）
+  const bar = useRef<HTMLDivElement>(null)
+  const [barHeight, setBarHeight] = useState(0)
+  useLayoutEffect(() => {
+    const el = bar.current
+    if (!el) return
+    const measure = () => setBarHeight(el.getBoundingClientRect().bottom)
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   const timer = useRef<TimerState>({ elapsedMs: initial.elapsedMs, runningSince: null, pauses: initial.pauses })
   const responsesRef = useRef(responses)
@@ -260,25 +342,41 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
   responsesRef.current = responses
   atLimitRef.current = atLimit
 
+  const partIndexRef = useRef(0)
+  /** いまの大問の時間も足した、大問ごとの時間 */
+  const currentPartMs = useCallback((elapsed: number): Record<string, number> => {
+    const id = target.sets[partIndexRef.current]?.id
+    const result = { ...partMs.current }
+    if (id) result[id] = Math.round((result[id] ?? 0) + Math.max(0, elapsed - partStart.current))
+    return result
+  }, [target])
   const snapshot = useCallback(
     (extra: Partial<ExamAttempt> = {}): ExamAttempt => {
       const t = timer.current
+      const elapsed = Math.round(elapsedOf(t, Date.now()))
       const base: ExamAttempt = {
         ...initial,
         responses: responsesRef.current,
-        elapsedMs: Math.round(elapsedOf(t, Date.now())),
+        elapsedMs: elapsed,
         pauses: t.pauses,
         updatedAt: new Date().toISOString(),
+        partMs: currentPartMs(elapsed),
+        ...(usedCalculator.current ? { usedCalculator: true } : {}),
         ...extra,
       }
       if (atLimitRef.current) base.atLimit = atLimitRef.current
       return base
     },
-    [initial],
+    [initial, currentPartMs],
   )
+  // 保存に失敗したら知らせる（答えが残らないまま解き進めないように）
+  const [saveError, setSaveError] = useState(false)
   const persist = useCallback(() => {
     if (finished.current) return
-    void repo.saveExamAttempt(snapshot())
+    repo.saveExamAttempt(snapshot()).then(
+      () => setSaveError(false),
+      () => setSaveError(true),
+    )
   }, [snapshot])
 
   // 時計：画面が見えているあいだだけ進める。隠れたら止めて（中断に数える）すぐ保存する
@@ -327,8 +425,21 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
   const scrollKey = `${partIndex}:${tab}`
   const changeView = (nextPart: number, nextTab: 'materials' | 'answer') => {
     scrolls.current.set(scrollKey, window.scrollY)
+    if (nextPart !== partIndexRef.current) {
+      // 大問を切り替えたら、それまでの大問の時間を足し込む
+      const elapsed = elapsedOf(timer.current, Date.now())
+      partMs.current = currentPartMs(elapsed)
+      partStart.current = elapsed
+      partIndexRef.current = nextPart
+    }
     setPartIndex(nextPart)
     setTab(nextTab)
+  }
+  /** 提出前の確認から、その欄へ移る */
+  const jumpTo = (nextPart: number, unit: string) => {
+    setConfirming(false)
+    changeView(nextPart, 'answer')
+    window.setTimeout(() => focusUnit(unit), 80)
   }
   useLayoutEffect(() => {
     window.scrollTo(0, scrolls.current.get(scrollKey) ?? 0)
@@ -354,13 +465,47 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
     navigate('/exam')
   }
 
-  const unanswered = progress
-    .map((p, i) => ({ name: target.sets[i] ? partName((target.sets[i] as ExamSet).part) : '', left: p.units - p.answered }))
-    .filter((p) => p.left > 0)
+  /** 提出前の確認に出す、大問ごとの未入力の欄と、入れ忘れらしい所 */
+  const checks = target.sets.map((s, i) => {
+    const score = scoreSet(s, responses)
+    const first = firstUnanswered(score)
+    return {
+      index: i,
+      name: partName(s.part),
+      left: score.units.length - score.answered,
+      first: first ? `${first.questionId}#${first.index}` : null,
+      issues: inputIssues(s, responses),
+    }
+  })
+  const needsCheck = checks.filter((c) => c.left > 0 || c.issues.length > 0)
+
+  // 模試：残り30分・10分になったら、一度だけ短く知らせる
+  const [timeNotice, setTimeNotice] = useState<string | null>(null)
+  const noticed = useRef(new Set<number>())
+  useEffect(() => {
+    if (remaining === null) return
+    for (const mins of [30, 10]) {
+      if (remaining <= mins * 60_000 && remaining > (mins - 1) * 60_000 && !noticed.current.has(mins)) {
+        noticed.current.add(mins)
+        setTimeNotice(`残り${mins}分です`)
+      }
+    }
+  }, [remaining])
+  useEffect(() => {
+    if (!timeNotice) return
+    const t = window.setTimeout(() => setTimeNotice(null), 5000)
+    return () => window.clearTimeout(t)
+  }, [timeNotice])
+  // 大問まるごと：目安の時間（模試の配分の目安と同じ）を超えたら色を変える
+  const target1 = target.minutes === null ? targetMinutesOf(set) : null
+  const overTarget = target1 !== null && elapsed > target1 * 60_000
 
   return (
-    <div>
-      <div className="sticky top-[calc(3rem+env(safe-area-inset-top))] z-20 -mx-4 -mt-4 border-b border-slate-200 bg-white/95 px-4 pb-2 pt-2 backdrop-blur">
+    <div style={{ '--exam-bar': `${barHeight}px` } as React.CSSProperties}>
+      <div
+        ref={bar}
+        className="sticky top-[env(safe-area-inset-top)] z-20 -mx-4 -mt-4 border-b border-slate-200 bg-white/95 px-4 pb-2 pt-2 backdrop-blur"
+      >
         <div className="flex items-center gap-2">
           <button type="button" onClick={leave} className="h-10 shrink-0 rounded-lg px-2 text-sm text-slate-600 underline">
             中断
@@ -375,10 +520,13 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
                 </span>
               )
             ) : (
-              <span className="text-lg font-bold tabular-nums">{formatClock(elapsed)}</span>
+              <span className={`text-lg font-bold tabular-nums ${overTarget ? 'text-rose-700' : ''}`}>
+                {formatClock(elapsed)}
+                {target1 !== null && target1 > 0 && <span className="ml-1 text-xs font-normal text-slate-500">／目安{target1}分</span>}
+              </span>
             )}
           </div>
-          <CalculatorButton />
+          {showCalculator && <CalculatorButton onOpen={() => (usedCalculator.current = true)} />}
           <button type="button" onClick={() => setConfirming(true)} className="h-10 shrink-0 rounded-lg bg-brand-700 px-4 font-bold text-white">
             提出
           </button>
@@ -394,11 +542,13 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
                   type="button"
                   onClick={() => changeView(i, tab)}
                   aria-current={active ? 'step' : undefined}
+                  title={`目安${targetMinutesOf(s)}分`}
                   className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs leading-tight ${active ? 'bg-brand-700 font-bold text-white' : 'bg-slate-100 text-slate-700'}`}
                 >
                   {partName(s.part)}
-                  <span className={`block tabular-nums ${active ? 'text-white/80' : p.answered === p.units ? 'text-emerald-700' : 'text-slate-500'}`}>
+                  <span className={`ml-1 tabular-nums lg:ml-0 lg:block ${active ? 'text-white/80' : p.answered === p.units ? 'text-emerald-700' : 'text-slate-500'}`}>
                     {p.answered}/{p.units}
+                    <span className="hidden lg:inline">・目安{targetMinutesOf(s)}分</span>
                   </span>
                 </button>
               )
@@ -419,11 +569,22 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
             </button>
           ))}
         </div>
+        {timeNotice && (
+          <p className="mt-2 rounded-lg bg-amber-100 px-3 py-1.5 text-center text-sm font-bold text-amber-900" role="status">
+            {timeNotice}
+          </p>
+        )}
+        {saveError && (
+          <p className="mt-2 rounded-lg bg-rose-100 px-3 py-1.5 text-center text-sm font-bold text-rose-800" role="alert">
+            答えを保存できませんでした。この画面を閉じると、最後に保存したところまでしか残りません。
+          </p>
+        )}
       </div>
 
       <div className="mt-4 lg:grid lg:grid-cols-2 lg:gap-6">
         <section
-          className={`${tab === 'materials' ? '' : 'hidden'} lg:sticky lg:top-28 lg:block lg:max-h-[calc(100dvh-8rem)] lg:overflow-y-auto lg:pr-2`}
+          key={set.id}
+          className={`${tab === 'materials' ? '' : 'hidden'} lg:sticky lg:top-[calc(var(--exam-bar)+1rem)] lg:block lg:max-h-[calc(100dvh-var(--exam-bar)-2rem)] lg:overflow-y-auto lg:pr-2`}
           aria-label="資料"
         >
           <p className="mb-2 text-sm font-bold text-brand-800">
@@ -457,19 +618,82 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
         </section>
       </div>
 
-      {confirming && (
-        <Modal>
-          <p className="font-bold">提出して採点しますか？</p>
-          {unanswered.length > 0 ? (
-            <p className="text-sm text-slate-700">
-              入力していない欄があります：{unanswered.map((u) => `${u.name} ${u.left}欄`).join('、')}
+      {/* スマホの答案タブ：資料を見るたびにタブを行き来しなくてよいよう、資料を上に重ねて開くボタン */}
+      {tab === 'answer' && !materialsOpen && (
+        <button
+          type="button"
+          onClick={() => setMaterialsOpen(true)}
+          className="fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-20 h-12 rounded-full bg-brand-700 px-5 font-bold text-white shadow-lg lg:hidden"
+        >
+          資料を見る
+        </button>
+      )}
+      {materialsOpen && (
+        <div className="fixed inset-0 z-30 flex flex-col bg-white lg:hidden" role="dialog" aria-modal="true" aria-label="資料">
+          <div className="flex items-center justify-between border-b border-slate-200 px-4 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-2">
+            <p className="font-bold text-brand-800">
+              {partName(set.part)}の資料
             </p>
+            <button type="button" onClick={() => setMaterialsOpen(false)} className="h-10 rounded-lg bg-brand-700 px-4 font-bold text-white">
+              答案にもどる
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto px-4 py-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+            <SetMaterials set={set} />
+          </div>
+        </div>
+      )}
+
+      {confirming && (
+        <Modal label="提出の確認" onClose={() => setConfirming(false)}>
+          <p className="font-bold">提出して採点しますか？</p>
+          {needsCheck.length > 0 ? (
+            <div className="space-y-2 text-sm text-slate-700">
+              <p>入力していない欄・入れ忘れらしい所があります。</p>
+              <ul className="space-y-2">
+                {needsCheck.map((c) => (
+                  <li key={c.index} className="rounded-lg bg-slate-50 p-2">
+                    <div className="flex items-center gap-2">
+                      <span className="min-w-0 flex-1 font-bold">
+                        {c.name}
+                        {c.left > 0 && <span className="ml-1 font-normal">未入力 {c.left}欄</span>}
+                      </span>
+                      {(c.first ?? c.issues[0]) && (
+                        <button
+                          type="button"
+                          onClick={() => jumpTo(c.index, c.first ?? `${c.issues[0]?.questionId}#${c.issues[0]?.index}`)}
+                          className="h-9 shrink-0 rounded-lg border border-brand-700 px-3 text-xs font-bold text-brand-700"
+                        >
+                          この欄へ
+                        </button>
+                      )}
+                    </div>
+                    {c.issues.length > 0 && (
+                      <ul className="mt-1 space-y-1">
+                        {c.issues.map((issue, k) => (
+                          <li key={k} className="flex items-center gap-2 text-amber-900">
+                            <span className="min-w-0 flex-1">入れ忘れ？ {issue.text}</span>
+                            <button
+                              type="button"
+                              onClick={() => jumpTo(c.index, `${issue.questionId}#${issue.index}`)}
+                              className="h-8 shrink-0 px-1 text-xs font-bold text-brand-700 underline"
+                            >
+                              移る
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : (
             <p className="text-sm text-slate-700">すべての欄に入力しました。</p>
           )}
           {atLimit && <p className="text-sm text-slate-700">点は、制限時間になったときの答えで出します。</p>}
           <div className="flex gap-2">
-            <button type="button" onClick={() => setConfirming(false)} className="flex-1 rounded-lg border border-slate-300 py-3">
+            <button type="button" data-autofocus onClick={() => setConfirming(false)} className="flex-1 rounded-lg border border-slate-300 py-3">
               もどる
             </button>
             <button type="button" onClick={() => void submit()} className="flex-1 rounded-lg bg-brand-700 py-3 font-bold text-white">
@@ -479,7 +703,7 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
         </Modal>
       )}
       {limitNotice && (
-        <Modal>
+        <Modal label="制限時間" onClose={() => setLimitNotice(false)}>
           <p className="font-bold">{target.minutes}分になりました</p>
           <p className="text-sm leading-relaxed text-slate-700">
             点は、いまの答えで出します。続けて解くこともできますが、時間外に直した答えは点に入りません。
@@ -518,6 +742,28 @@ function Result({ target, attempt }: { target: Target; attempt: ExamAttempt }) {
   const revised = target.sets.some((s) => attempt.revs[s.id] !== undefined && attempt.revs[s.id] !== s.meta.rev)
   const [practiceError, setPracticeError] = useState<string | null>(null)
 
+  /** 落とした欄の一覧（大問・欄の名前）。押すとその大問を開いて、その欄へ移る */
+  const lost = target.sets.flatMap((s, i) => {
+    const score = scores[i] as SetScore
+    const blanks = new Map<string, string>()
+    for (const row of s.sheet?.rows ?? []) if ('blank' in row) blanks.set(row.blank, row.label)
+    return score.units
+      .filter((u) => !u.correct)
+      .map((u) => {
+        const q = s.questions.find((x) => x.id === u.questionId)
+        const unit = `${u.questionId}#${u.index}`
+        const label =
+          blanks.get(unit) ??
+          (q?.type === 'numeric' ? q.answer.values[u.index]?.label : (q?.question.split(/\n/)[0] ?? '').slice(0, 16)) ??
+          unit
+        return { setId: s.id, part: partName(s.part), unit, label, answered: u.answered }
+      })
+  })
+  const jumpToLost = (setId: string, unit: string) => {
+    setOpen(setId)
+    window.setTimeout(() => focusUnit(unit), 80)
+  }
+
   const practice = async (topicId: string) => {
     const data = await loadStudyData()
     const pool = playable(allQuestions, data.settings.includeDraft)
@@ -531,7 +777,7 @@ function Result({ target, attempt }: { target: Target; attempt: ExamAttempt }) {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="mx-auto max-w-3xl space-y-4 lg:max-w-none">
       <section className="rounded-xl bg-white p-4 shadow-sm">
         <p className="text-sm text-slate-500">
           {target.kind === 'mock' ? '模試の結果' : `大問まるごと・${partName((target.sets[0] as ExamSet).part)}の結果`}
@@ -561,8 +807,49 @@ function Result({ target, attempt }: { target: Target; attempt: ExamAttempt }) {
           {target.minutes !== null && `（制限${target.minutes}分）`}・途中で止めた回数 {attempt.pauses}回
         </p>
         {attempt.atLimit && <p className="mt-1 text-sm text-slate-600">点は、制限時間になったときの答えで出しています。</p>}
+        {attempt.usedCalculator && (
+          <p className="mt-1 text-sm text-amber-800">画面の電卓を使いました。本番では使えないので、次は手元の電卓で解いてみましょう。</p>
+        )}
+        {attempt.partMs && target.sets.length > 1 && (
+          <div className="mt-3">
+            <p className="text-xs font-bold text-slate-500">大問ごとの時間（目安との比べ）</p>
+            <ul className="mt-1 grid grid-cols-2 gap-x-4 gap-y-0.5 text-sm tabular-nums sm:grid-cols-3">
+              {target.sets.map((s) => {
+                const ms = attempt.partMs?.[s.id] ?? 0
+                const goal = targetMinutesOf(s)
+                return (
+                  <li key={s.id} className={ms > goal * 60_000 ? 'text-rose-700' : 'text-slate-700'}>
+                    {partName(s.part)} {formatMinutes(ms)}
+                    <span className="text-xs text-slate-500">／目安{goal}分</span>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        )}
         {revised && <p className="mt-1 text-sm text-amber-700">解いたあとに問題が直されました。いまの問題で採点しています。</p>}
       </section>
+
+      {lost.length > 0 && (
+        <section className="rounded-xl bg-white p-4 shadow-sm">
+          <h3 className="font-bold">落とした欄（{lost.length}欄）</h3>
+          <p className="text-xs text-slate-500">押すと、その欄の答えと正解・解説に移ります。</p>
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {lost.map((l) => (
+              <li key={`${l.setId}-${l.unit}`}>
+                <button
+                  type="button"
+                  onClick={() => jumpToLost(l.setId, l.unit)}
+                  className="rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-left text-xs text-rose-900"
+                >
+                  <span className="font-bold">{l.part}</span> {l.label}
+                  {!l.answered && <span className="ml-1 text-rose-700">（未入力）</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="space-y-2">
         <h3 className="px-1 font-bold">大問ごとの点と見直し</h3>
@@ -590,15 +877,23 @@ function Result({ target, attempt }: { target: Target; attempt: ExamAttempt }) {
                 <span className="w-4 shrink-0 text-slate-400">{expanded ? '▲' : '▼'}</span>
               </button>
               {expanded && (
-                <div className="space-y-4 border-t border-slate-100 p-4">
-                  <details className="rounded-lg bg-slate-50 p-3">
+                // PC（lg）では、解く画面と同じく左に資料、右に答案と解説を並べる
+                <div className="border-t border-slate-100 p-4 lg:grid lg:grid-cols-2 lg:gap-6">
+                  <details className="rounded-lg bg-slate-50 p-3 lg:hidden">
                     <summary className="cursor-pointer font-bold text-brand-800">資料を見る</summary>
                     <div className="mt-3">
                       <SetMaterials set={s} />
                     </div>
                   </details>
-                  <SetAnswer set={s} responses={scored} attemptUid={attempt.uid} onChange={() => {}} review />
-                  <SetExplanation set={s} />
+                  <div className="hidden lg:sticky lg:top-4 lg:block lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:pr-2">
+                    <p className="mb-2 text-sm font-bold text-brand-800">資料</p>
+                    <SetMaterials set={s} />
+                  </div>
+                  <div className="mt-4 space-y-4 lg:mt-0">
+                    <p className="text-xs text-slate-500">○＝正解の欄。まちがえた欄の下に正解と「解説を見る」があります。</p>
+                    <SetAnswer set={s} responses={scored} attemptUid={attempt.uid} onChange={() => {}} review />
+                    <SetExplanation set={s} />
+                  </div>
                 </div>
               )}
             </div>

@@ -9,7 +9,7 @@ import { FIELD_NAMES, allQuestions, questionById, topicById } from '../data'
 import { BOX_INTERVAL_DAYS, applyAnswer, daysBetween, studyDay } from '../domain/leitner'
 import type { CardState } from '../domain/leitner'
 import type { Attempt, AttemptResult, SessionState, StudySettings } from '../domain/records'
-import { aggregateSide, hasDuplicatedAccount, isSwapped, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreQuestion } from '../domain/scoring'
+import { aggregateSide, hasDuplicatedAccount, isSwapped, journalCorrections, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreQuestion } from '../domain/scoring'
 import type { JournalResponse, NumericInput as NumericInputValue, QuestionResponse, ScoreResult } from '../domain/scoring'
 import { dueQuestions, lapNumber, matchSetup, missedIds, pickForReview, pickNext, playable, shuffle, startRetry } from '../domain/session'
 import type { Question } from '../domain/types'
@@ -183,10 +183,10 @@ export function PlayScreen() {
           }}
         />
       ) : (
-        <>
-          <div className="flex items-center justify-between text-sm text-slate-500">
-            <span>
-              {MODE_NAMES[session.mode]}　{session.index + 1} / {total}
+        <StickyBar>
+          <div className="flex items-center justify-between gap-2 text-sm text-slate-600">
+            <span className="min-w-0 truncate">
+              {MODE_NAMES[session.mode]}　<b className="text-base text-slate-800 tabular-nums">{session.index + 1}</b> / {total}
             </span>
             <div className="flex gap-2">
               <CalculatorButton />
@@ -195,10 +195,10 @@ export function PlayScreen() {
               </Link>
             </div>
           </div>
-          <div className="h-1.5 overflow-hidden rounded bg-slate-200">
+          <div className="mt-1.5 h-1.5 overflow-hidden rounded bg-slate-200">
             <div className="h-full bg-brand-600" style={{ width: `${((session.index + (outcome ? 1 : 0)) / total) * 100}%` }} />
           </div>
-        </>
+        </StickyBar>
       )}
 
       <QuestionCard question={question} />
@@ -236,26 +236,52 @@ function EndlessHeader({
   const correct = current.results.filter((r) => r === 'correct').length
   const lap = lapNumber(session.questionIds, session.index)
   return (
-    <div className="flex items-center justify-between gap-2 text-sm text-slate-500">
-      <div>
-        <p>
+    <StickyBar>
+      <div className="flex items-center justify-between gap-2 text-sm text-slate-600">
+        <p className="min-w-0 leading-tight tabular-nums">
           <b className="text-base text-slate-800">{session.index + 1}</b> 問目
-          <span className="ml-2 text-xs">
-            （範囲 {matched} 問{lap > 1 && `・${lap}周目`}）
+          <span className="ml-1 text-xs">
+            正解 {correct}/{answered}
+            {answered > 0 && `（${Math.round((correct / answered) * 100)}％）`}
+          </span>
+          <span className="block text-xs text-slate-500">
+            範囲 {matched} 問{lap > 1 && `・${lap}周目`}
           </span>
         </p>
-        <p className="text-xs tabular-nums">
-          正解 {correct} / {answered} 問{answered > 0 && `　正答率 ${Math.round((correct / answered) * 100)}％`}
-        </p>
+        <div className="flex gap-2">
+          <CalculatorButton />
+          <button type="button" onClick={onEnd} className="h-10 shrink-0 rounded-lg border border-slate-300 bg-white px-4 text-brand-700">
+            終わる
+          </button>
+        </div>
       </div>
-      <div className="flex gap-2">
-        <CalculatorButton />
-        <button type="button" onClick={onEnd} className="h-10 shrink-0 rounded-lg border border-slate-300 bg-white px-4 text-brand-700">
-          終わる
-        </button>
-      </div>
+    </StickyBar>
+  )
+}
+
+/** 解いているあいだ、上の帯の下に固定する見出し（どこまでスクロールしても、何問目か・電卓・中断が見える） */
+function StickyBar({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="sticky top-[calc(3rem+env(safe-area-inset-top))] z-10 -mx-4 -mt-4 border-b border-slate-200 bg-slate-50/95 px-4 py-2 backdrop-blur">
+      {children}
     </div>
   )
+}
+
+/** キーボードのショートカットを受けてよいときか（文字を打っている欄・ボタンの上では受けない） */
+function shortcutAllowed(e: KeyboardEvent): boolean {
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return false
+  const t = e.target as HTMLElement | null
+  if (!t) return true
+  if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return false
+  // ボタン・リンクの上の Enter は、そのボタンを押す操作にまかせる
+  if (e.key === 'Enter' && t.closest('button, a, summary, [role="button"]')) return false
+  return true
+}
+
+/** PC（マウスで操作する端末）でだけ、ボタンに押すキーを小さく出す */
+function KeyHint({ children }: { children: React.ReactNode }) {
+  return <kbd className="ml-2 hidden rounded border border-current/40 px-1 font-sans text-[11px] font-normal opacity-80 pointer-fine:inline">{children}</kbd>
 }
 
 function Notice({ children }: { children: React.ReactNode }) {
@@ -339,11 +365,22 @@ function AnswerForm({
     response = { type: 'journal', ...journal }
     const maxRows = Math.max(MAX_ROWS, question.answer.debit.length, question.answer.credit.length)
     const marks = scored?.type === 'journal' ? markJournal(question.answer, scored) : undefined
-    input = <JournalInput choices={choices} value={journal} onChange={setJournal} maxRows={maxRows} {...(marks ? { marks } : {})} />
+    const corrections = scored?.type === 'journal' && outcome?.result === 'wrong' ? journalCorrections(question.answer, scored) : undefined
+    input = (
+      <JournalInput
+        choices={choices}
+        value={journal}
+        onChange={setJournal}
+        maxRows={maxRows}
+        onComplete={() => trySubmitRef.current()}
+        {...(marks ? { marks } : {})}
+        {...(corrections ? { corrections } : {})}
+      />
+    )
   } else if (question.type === 'numeric') {
     response = { type: 'numeric', values: question.answer.values.map((_, i) => numeric[i] ?? { value: null }) }
     const marks = scored?.type === 'numeric' ? markNumeric(question.answer, scored) : undefined
-    input = <NumericInput asks={question.answer.values} value={numeric} onChange={setNumeric} {...(marks ? { marks } : {})} />
+    input = <NumericInput asks={question.answer.values} value={numeric} onChange={setNumeric} onComplete={() => trySubmitRef.current()} {...(marks ? { marks } : {})} />
   } else {
     response = { type: 'choice', choice }
     // 択一は、選んだらすぐ解答にする（「解答する」を押す手間をはぶく）
@@ -352,7 +389,7 @@ function AnswerForm({
       setChoice(c)
       send({ type: 'choice', choice: c })
     }
-    input = <ChoiceInput choices={choices} value={choice} onChange={pick} {...(scored ? { correct: question.answer.choice } : {})} />
+    input = <ChoiceInput choices={choices} value={choice} onChange={pick} keyHints={!scored} {...(scored ? { correct: question.answer.choice } : {})} />
   }
 
   const send = (r: QuestionResponse | null) => {
@@ -376,6 +413,56 @@ function AnswerForm({
     if (warned !== null && performance.now() - warned.at < TAP_GUARD_MS) return
     send(response)
   }
+  // 入力欄の Enter から呼ぶ（いちばん新しい答えで採点する）
+  const trySubmitRef = useRef(trySubmit)
+  trySubmitRef.current = trySubmit
+
+  // 「わからない」は2回押して確定する（押しまちがいで、正解を見ないまま記録されないように）。答えを変えたら1回目からにもどる
+  const [unknownArmed, setUnknownArmed] = useState<{ key: string; at: number } | null>(null)
+  const armed = unknownArmed !== null && unknownArmed.key === responseKey ? unknownArmed : null
+  const pressUnknown = () => {
+    if (busy) return
+    if (armed === null) {
+      setUnknownArmed({ key: responseKey, at: performance.now() })
+      return
+    }
+    if (performance.now() - armed.at < TAP_GUARD_MS) return
+    send(null)
+  }
+
+  // PCのキーボード：Enter＝解答する、1〜8＝選択肢を選ぶ
+  const keys = useRef({ trySubmit, pick: (_: string) => {}, canSubmit: false })
+  keys.current = {
+    trySubmit,
+    pick:
+      question.type === 'choice'
+        ? (c: string) => {
+            if (busy || performance.now() - shownAt < TAP_GUARD_MS) return
+            setChoice(c)
+            send({ type: 'choice', choice: c })
+          }
+        : () => {},
+    canSubmit: question.type !== 'choice' && hasInput(response),
+  }
+  useEffect(() => {
+    if (answered) return
+    const onKey = (e: KeyboardEvent) => {
+      if (!shortcutAllowed(e)) return
+      if (e.key === 'Enter' && keys.current.canSubmit) {
+        e.preventDefault()
+        keys.current.trySubmit()
+        return
+      }
+      if (question.type === 'choice' && /^[1-8]$/.test(e.key)) {
+        const c = choices[Number(e.key) - 1]
+        if (c === undefined) return
+        e.preventDefault()
+        keys.current.pick(c)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [answered, question.type, choices])
 
   const banner = outcome ? BANNERS[outcome.result] : null
   const flash = outcome ? FLASHES[outcome.result] : null
@@ -391,7 +478,7 @@ function AnswerForm({
         </div>
       )}
       {/* scroll-m：上の見出しと下の操作ボタンに隠れない位置で止める */}
-      <section ref={card} className="scroll-mt-16 scroll-mb-24 overflow-hidden rounded-xl bg-white shadow-sm">
+      <section ref={card} className="scroll-mt-28 scroll-mb-24 overflow-hidden rounded-xl bg-white shadow-sm">
         {banner && (
           <p className={`px-4 py-2 text-lg font-bold text-white ${banner.style}`} role="status">
             {banner.text}
@@ -411,7 +498,9 @@ function AnswerForm({
             {outcome && (
               <h3 className="mb-2 text-xs font-bold text-slate-500">
                 あなたの答え
-                {outcome.result === 'wrong' && question.type !== 'choice' && <span className="ml-1 text-rose-700">（赤い欄がまちがい）</span>}
+                {outcome.result === 'wrong' && question.type !== 'choice' && (
+                  <span className="ml-1 text-rose-700">（赤い欄がまちがい。緑の「正：」が正しい答え）</span>
+                )}
               </h3>
             )}
             {input}
@@ -430,8 +519,13 @@ function AnswerForm({
             ) : null
           }
         >
-          <button type="button" onClick={() => send(null)} disabled={busy} className="h-12 flex-1 rounded-lg border border-slate-300 bg-white text-sm text-slate-600">
-            わからない
+          <button
+            type="button"
+            onClick={pressUnknown}
+            disabled={busy}
+            className={`h-12 flex-1 rounded-lg border text-sm ${armed ? 'border-amber-500 bg-amber-50 font-bold text-amber-900' : 'border-slate-300 bg-white text-slate-600'}`}
+          >
+            {armed ? 'もう一度押すと正解を見る' : 'わからない'}
           </button>
           {question.type !== 'choice' && (
             <button
@@ -441,6 +535,7 @@ function AnswerForm({
               className="h-12 flex-[2] rounded-lg bg-brand-700 font-bold text-white disabled:bg-slate-300"
             >
               解答する
+              <KeyHint>Enter</KeyHint>
             </button>
           )}
         </ActionBar>
@@ -461,6 +556,7 @@ function ActionBar({ children, note = null }: { children: React.ReactNode; note?
   const [shownAt] = useState(() => performance.now())
   return (
     <div
+      data-action-bar
       className="fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white/95 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] backdrop-blur"
       onClickCapture={(e) => {
         if (performance.now() - shownAt < TAP_GUARD_MS) {
@@ -506,6 +602,20 @@ function nextReviewText(card: CardState, now: Date): string {
 function ResultPanel({ question, outcome, isLast, onNext }: { question: Question; outcome: Outcome; isLast: boolean; onNext: () => void }) {
   const [flagged, setFlagged] = useState<boolean | null>(null)
 
+  // PCのキーボード：Enter＝次の問題へ（採点直後の2回押しで解説を飛ばさないよう、少し待ってから受ける）
+  const [shownAt] = useState(() => performance.now())
+  const next = useRef(onNext)
+  next.current = onNext
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || !shortcutAllowed(e) || performance.now() - shownAt < TAP_GUARD_MS * 2) return
+      e.preventDefault()
+      next.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [shownAt])
+
   useEffect(() => {
     void repo.getFlags().then((flags) => setFlagged(flags.some((f) => f.questionId === question.id)))
   }, [question.id])
@@ -521,6 +631,12 @@ function ResultPanel({ question, outcome, isLast, onNext }: { question: Question
     <>
       <section className="rounded-xl bg-white shadow-sm">
         <div className="space-y-4 p-4">
+          {/* 解説を読みながら問題を確かめられるよう、ここにも問題文を（たたんで）置く */}
+          <details className="rounded-lg bg-slate-50 p-3">
+            <summary className="cursor-pointer text-sm font-bold text-brand-800">問題文を見る</summary>
+            {question.context && <p className="mt-2 whitespace-pre-wrap rounded bg-white p-2 text-sm leading-relaxed">{question.context}</p>}
+            <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{question.question}</p>
+          </details>
           {/* 正解したときは、上に残っている自分の答えがそのまま正解なので、くり返さない */}
           {outcome.result !== 'correct' && (
             <div>
@@ -560,6 +676,7 @@ function ResultPanel({ question, outcome, isLast, onNext }: { question: Question
       <ActionBar>
         <button type="button" onClick={onNext} className="h-12 flex-1 rounded-lg bg-brand-700 font-bold text-white">
           {isLast ? '結果を見る' : '次の問題へ'}
+          <KeyHint>Enter</KeyHint>
         </button>
       </ActionBar>
     </>

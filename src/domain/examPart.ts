@@ -18,16 +18,21 @@ export interface ExamPartInfo {
   points: number
   /** 何を問う大問か（ひとこと） */
   summary: string
+  /**
+   * 時間配分の目安（分）。90分のうち、見直しに5分を残す配分にしている（予備校などでよく勧められる配分を参考にした目安。
+   * 決まりではないので、自分に合わせて変えてよい）
+   */
+  targetMinutes: number
 }
 
 /** 本試験の順 */
 export const EXAM_PARTS: readonly ExamPartInfo[] = [
-  { id: '1', name: '第1問', points: 20, summary: '商業簿記の仕訳' },
-  { id: '2', name: '第2問', points: 20, summary: '連結・純資産など' },
-  { id: '3', name: '第3問', points: 20, summary: '決算' },
-  { id: '4-1', name: '第4問(1)', points: 12, summary: '工業簿記の仕訳' },
-  { id: '4-2', name: '第4問(2)', points: 16, summary: '原価計算' },
-  { id: '5', name: '第5問', points: 12, summary: '標準原価・CVP' },
+  { id: '1', name: '第1問', points: 20, summary: '商業簿記の仕訳', targetMinutes: 15 },
+  { id: '2', name: '第2問', points: 20, summary: '連結・純資産など', targetMinutes: 20 },
+  { id: '3', name: '第3問', points: 20, summary: '決算', targetMinutes: 25 },
+  { id: '4-1', name: '第4問(1)', points: 12, summary: '工業簿記の仕訳', targetMinutes: 5 },
+  { id: '4-2', name: '第4問(2)', points: 16, summary: '原価計算', targetMinutes: 10 },
+  { id: '5', name: '第5問', points: 12, summary: '標準原価・CVP', targetMinutes: 10 },
 ]
 
 /** その問題が、どの大問の練習になるか */

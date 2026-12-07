@@ -40,3 +40,11 @@ describe('normalizeParts / partNames', () => {
     expect(EXAM_PARTS.reduce((sum, p) => sum + p.points, 0)).toBe(100)
   })
 })
+
+describe('時間配分の目安', () => {
+  it('合計が90分を超えず、見直しの時間が残る', () => {
+    const total = EXAM_PARTS.reduce((s, p) => s + p.targetMinutes, 0)
+    expect(total).toBeLessThanOrEqual(85)
+    expect(EXAM_PARTS.every((p) => p.targetMinutes > 0)).toBe(true)
+  })
+})

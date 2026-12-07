@@ -1,3 +1,4 @@
+import { formatAmount } from '../domain/amount'
 import type { NumericInput as NumericInputValue, NumericMark } from '../domain/scoring'
 import { DIRECTION_PAIRS } from '../domain/types'
 import type { NumericValue } from '../domain/types'
@@ -10,10 +11,25 @@ interface Props {
   onChange: (value: NumericInputValue[]) => void
   /** 採点後の表示。渡すと入力できなくなり、まちがえた欄を赤くする（asks と同じ順） */
   marks?: NumericMark[]
+  /** 最後の欄で Enter を押したとき（「解答する」と同じにする） */
+  onComplete?: () => void
 }
 
 /** 数値問題の入力。向き（借方/貸方、益/損）を問う値には選択ボタンを出す */
-export function NumericInput({ asks, value, onChange, marks }: Props) {
+export function NumericInput({ asks, value, onChange, marks, onComplete }: Props) {
+  /** Enter で次のまだ入れていない欄へ。残っていなければ onComplete */
+  const goNext = (index: number) => {
+    const order = [...asks.keys()].filter((i) => i !== index)
+    const next = [...order.filter((i) => i > index), ...order.filter((i) => i < index)].find((i) => (value[i]?.value ?? null) === null)
+    const label = next === undefined ? undefined : asks[next]?.label
+    if (label === undefined) {
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      onComplete?.()
+      return
+    }
+    document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)?.focus()
+  }
+
   const update = (index: number, patch: Partial<NumericInputValue>) => {
     onChange(asks.map((_, i) => ({ value: null, ...value[i], ...(i === index ? patch : {}) })))
   }
@@ -36,6 +52,8 @@ export function NumericInput({ asks, value, onChange, marks }: Props) {
                 readOnly={marks !== undefined}
                 mark={mark?.value ?? null}
                 placeholder={ask.unit === '円' ? '金額' : '数値'}
+                enterKeyHint={asks.length > 1 ? 'next' : 'done'}
+                onEnter={() => goNext(index)}
               />
               {ask.unit && <span className="text-sm text-slate-600">{ask.unit}</span>}
               {ask.direction && (
@@ -70,6 +88,14 @@ export function NumericInput({ asks, value, onChange, marks }: Props) {
                 </div>
               )}
             </div>
+            {/* 採点後、まちがえた欄のすぐ下に正解を出す（下の「正解」の表と見比べなくてよいように） */}
+            {mark && (mark.value === 'wrong' || mark.direction === 'wrong') && (
+              <p className="mt-1 text-sm font-bold text-emerald-800">
+                正：{formatAmount(ask.value)}
+                {ask.unit && ask.unit !== '円' ? ask.unit : ''}
+                {ask.direction ? `（${ask.direction}）` : ''}
+              </p>
+            )}
           </li>
         )
       })}

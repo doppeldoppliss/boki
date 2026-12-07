@@ -18,7 +18,8 @@ export function Layout() {
   return (
     <div className={`mx-auto flex min-h-dvh flex-col ${exam ? 'max-w-6xl' : 'max-w-3xl'}`}>
       <header className="sticky top-0 z-10 bg-brand-700 px-4 pt-[env(safe-area-inset-top)] text-white">
-        <h1 className="py-3 text-base font-bold">簿記2級 一問一答</h1>
+        {/* 模試・大問まるごとを解く画面では、答案の高さを空けるため題名の帯を出さない（時計・提出の帯がその代わり） */}
+        {!exam && <h1 className="py-3 text-base font-bold">簿記2級 一問一答</h1>}
       </header>
 
       <main className="flex-1 px-4 py-4 pb-28">

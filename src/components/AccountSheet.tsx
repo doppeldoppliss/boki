@@ -11,17 +11,37 @@ interface Props {
 /**
  * 勘定科目を選ぶ欄。仕訳の入力欄のすぐ下に開く（重ねて出さないので、問題文や資料を見ながら選べる）。
  * 開いたら、画面の外にはみ出さないところまでスクロールする。
+ * PCでは数字キー（1〜9）でも選べる（本試験のプルダウン＋キーボードの入力に近い速さで練習できるように）。
  */
 export function AccountSheet({ title, choices, selected, onSelect, onClose }: Props) {
   const ref = useRef<HTMLDivElement>(null)
+  const latest = useRef({ choices, onSelect, onClose })
+  latest.current = { choices, onSelect, onClose }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
+      if (e.key === 'Escape') {
+        // いちばん手前のこの欄だけを閉じる（電卓などは閉じない）
+        e.preventDefault()
+        e.stopPropagation()
+        latest.current.onClose()
+        return
+      }
+      if (/^[1-9]$/.test(e.key)) {
+        const account = latest.current.choices[Number(e.key) - 1]
+        if (account === undefined) return
+        e.preventDefault()
+        e.stopPropagation()
+        latest.current.onSelect(account)
+      }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+    // 電卓や画面のショートカットより先に受ける
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
 
   // 開いた欄が見えるところまでだけスクロールする（上の問題文はできるだけ画面に残す）。
   // キーボードでも選べるよう最初の科目にフォーカスを移すが、そのときに画面は飛ばさない
@@ -35,7 +55,8 @@ export function AccountSheet({ title, choices, selected, onSelect, onClose }: Pr
       ref={ref}
       role="group"
       aria-label={title}
-      className="col-span-2 scroll-mt-16 scroll-mb-24 rounded-xl border-2 border-brand-600 bg-white p-3 shadow-sm"
+      data-account-picker
+      className="col-span-2 scroll-mt-28 scroll-mb-24 rounded-xl border-2 border-brand-600 bg-white p-3 shadow-sm"
     >
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="text-sm font-bold text-slate-600">{title}</p>
@@ -43,16 +64,22 @@ export function AccountSheet({ title, choices, selected, onSelect, onClose }: Pr
           閉じる
         </button>
       </div>
-      <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {choices.map((account) => (
+      <ul className="grid grid-cols-2 gap-2 @md:grid-cols-4">
+        {choices.map((account, i) => (
           <li key={account}>
             <button
               type="button"
               onClick={() => onSelect(account)}
-              className={`flex min-h-12 w-full items-center justify-center rounded-lg border px-2 py-2 text-center text-sm leading-tight ${
+              className={`relative flex min-h-12 w-full items-center justify-center rounded-lg border px-2 py-2 text-center text-sm leading-tight ${
                 account === selected ? 'border-brand-700 bg-brand-50 font-bold text-brand-800' : 'border-slate-300 bg-white'
               }`}
             >
+              {/* PC（マウスで操作する端末）では、押す数字キーを小さく出す */}
+              {i < 9 && (
+                <span aria-hidden className="absolute top-0.5 left-1 hidden text-[10px] text-slate-500 pointer-fine:inline">
+                  {i + 1}
+                </span>
+              )}
               {account}
             </button>
           </li>
