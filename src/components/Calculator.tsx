@@ -119,13 +119,43 @@ function pickerOpen(): boolean {
   return document.querySelector('[data-account-picker]') !== null
 }
 
+/** 答えの数字の欄か（金額などを入れる欄。採点後の読み取り専用の欄はのぞく） */
+function isAmountInput(el: EventTarget | null): el is HTMLInputElement {
+  return el instanceof HTMLInputElement && el.inputMode === 'numeric' && !el.readOnly
+}
+
 /** 最後にさわった数字の入力欄（「欄に入れる」の入れ先） */
 let lastAmountInput: HTMLInputElement | null = null
+const targetListeners = new Set<() => void>()
 if (typeof document !== 'undefined') {
   document.addEventListener('focusin', (e) => {
-    const t = e.target
-    if (t instanceof HTMLInputElement && t.inputMode === 'numeric' && !t.readOnly) lastAmountInput = t
+    if (!isAmountInput(e.target)) return
+    lastAmountInput = e.target
+    targetListeners.forEach((f) => f())
   })
+}
+
+/** 「欄に入れる」の入れ先（いまフォーカスのある欄。なければ最後にさわった欄）。電卓に入れ先の名前を出すのに使う */
+function useFillTarget(open: boolean): HTMLInputElement | null {
+  const [target, setTarget] = useState<HTMLInputElement | null>(null)
+  useEffect(() => {
+    if (!open) return
+    const update = () => setTarget(lastAmountInput?.isConnected && !lastAmountInput.readOnly ? lastAmountInput : null)
+    update()
+    targetListeners.add(update)
+    // 次の問題に移って欄がなくなった・採点で読み取り専用になったときにも合わせる
+    const timer = window.setInterval(update, 500)
+    return () => {
+      targetListeners.delete(update)
+      window.clearInterval(timer)
+    }
+  }, [open])
+  return target
+}
+
+/** 入れ先の欄の名前（「借方1行目の金額」など） */
+function targetName(input: HTMLInputElement): string {
+  return (input.getAttribute('aria-label') ?? '答えの欄').replace(/（まちがい）$/, '')
 }
 
 /** React が管理する入力欄に、打ったのと同じように値を入れる */
@@ -284,12 +314,18 @@ export function CalculatorButton({ onOpen }: { onOpen?: () => void } = {}) {
       return { ...b, width, x: clamp(b.x - (width - b.width), EDGE, screenWidth - width - EDGE) }
     })
   }
-  /** 表示している答えが0以上の整数なら、最後にさわった数字の欄に入れる */
+  /** 表示している答えが0以上の整数なら、フォーカスのある（なければ最後にさわった）数字の欄に入れる */
+  const fillTarget = useFillTarget(open)
   const displayed = displayOf(state).replace(/,/g, '')
   const fillable = /^\d+$/.test(displayed)
   const fillLast = () => {
-    if (!fillable || !lastAmountInput || !lastAmountInput.isConnected) return
-    fillInput(lastAmountInput, displayed)
+    const input = fillTarget
+    if (!fillable || !input || !input.isConnected || input.readOnly) return
+    fillInput(input, displayed)
+    // 入れた欄を一瞬光らせる。PCでは、その欄にフォーカスを置いたままにする（続けて Enter で次の欄へ進める）。
+    // スマホでは、フォーカスを移すとキーボードが出て電卓が隠れるので移さない
+    input.animate?.([{ boxShadow: '0 0 0 4px rgba(13, 148, 136, 0.7)' }, { boxShadow: '0 0 0 0 rgba(13, 148, 136, 0)' }], { duration: 900 })
+    if (wide) input.focus({ preventScroll: true })
   }
   // PCではキーの高さと文字を幅に合わせる（4列、すき間8px、左右の余白12pxずつ）
   const columnWidth = ((box?.width ?? DEFAULT_WIDTH) - 24 - 24) / 4
@@ -363,6 +399,10 @@ export function CalculatorButton({ onOpen }: { onOpen?: () => void } = {}) {
                     }
                 : { bottom: barHeight }
             }
+            // PCでは、電卓のキーを押しても答えの欄からフォーカスを外さない（「欄に入れる」がその欄に入れられるように）
+            onMouseDown={(e) => {
+              if (wide && isAmountInput(document.activeElement) && (e.target as HTMLElement).closest('button')) e.preventDefault()
+            }}
             className={
               wide
                 ? 'group fixed z-30 rounded-2xl border border-slate-200 bg-white p-3 shadow-[0_4px_24px_rgba(15,23,42,0.25)]'
@@ -410,8 +450,8 @@ export function CalculatorButton({ onOpen }: { onOpen?: () => void } = {}) {
                 <button
                   type="button"
                   onClick={fillLast}
-                  disabled={!fillable}
-                  title="表示している数を、最後にさわった答えの欄に入れます"
+                  disabled={!fillable || !fillTarget}
+                  title={fillTarget ? `表示している数を「${targetName(fillTarget)}」に入れます` : '先に答えの欄を押してください'}
                   className="h-9 shrink-0 rounded-lg bg-brand-50 px-2 text-xs font-bold text-brand-800 disabled:text-slate-300"
                 >
                   欄に入れる
@@ -458,6 +498,16 @@ export function CalculatorButton({ onOpen }: { onOpen?: () => void } = {}) {
                 {displayOf(state)}
               </output>
             </div>
+            {/* 「欄に入れる」の入れ先 */}
+            <p className="relative mb-2 truncate text-xs text-slate-500">
+              {fillTarget ? (
+                <>
+                  入れる先：<b className="text-slate-700">{targetName(fillTarget)}</b>
+                </>
+              ) : (
+                '答えの欄を押すと、「欄に入れる」でそこに入れられます'
+              )}
+            </p>
             <div className="relative grid grid-cols-4 gap-2">
               {KEYS.map(({ key, label, tall, tone }) => (
                 <button
