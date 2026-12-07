@@ -55,8 +55,8 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
   const [pickingState, setPicking] = useState<{ side: Side; index: number } | null>(null)
   // 採点したら選ぶ欄は閉じる
   const picking = marked ? null : pickingState
-  /** 中身を消した行と、消す前の中身（数秒だけ「元に戻す」を出す） */
-  const [removed, setRemoved] = useState<{ side: Side; index: number; line: JournalLineInput } | null>(null)
+  /** 「×」で中身を消した行（clear）・行ごと消した行（remove）と、消す前の中身（数秒だけ「元に戻す」を出す） */
+  const [removed, setRemoved] = useState<{ kind: 'clear' | 'remove'; side: Side; index: number; line: JournalLineInput } | null>(null)
 
   useEffect(() => {
     if (!removed) return
@@ -74,22 +74,37 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
     onChange({ ...value, [side]: [...value[side], { account: null, amount: null }] })
   }
   /**
-   * 「×」：行は残したまま、科目と金額だけを消す（本試験の答案の欄と同じく、行の数と位置は変えない）。
+   * 「×」：
+   * - 金額を入れた行は、行は残したまま科目と金額だけを消す（行の数と位置は変えない）
+   * - 金額のない行（空の行・科目だけの行）は、行ごと消す（その側に1行しかなければ空の行にする）
    * 空のまま残した行は答えに含めない（一問一答は採点の前に除き、空の行は採点にも影響しない）
    */
-  const clearLine = (side: Side, index: number) => {
+  const pressCross = (side: Side, index: number) => {
     setPicking(null)
     const line = value[side][index]
-    if (!line || isBlank(line)) return
-    setRemoved({ side, index, line })
-    updateLine(side, index, { account: null, amount: null })
+    if (!line) return
+    if (line.amount !== null) {
+      setRemoved({ kind: 'clear', side, index, line })
+      updateLine(side, index, { account: null, amount: null })
+      return
+    }
+    setRemoved(isBlank(line) ? null : { kind: 'remove', side, index, line })
+    const rest = value[side].filter((_, i) => i !== index)
+    onChange({ ...value, [side]: rest.length > 0 ? rest : [{ account: null, amount: null }] })
   }
   const undoRemove = () => {
     if (!removed) return
-    const { side, index, line } = removed
-    // 消したあとに同じ行へ入れ直していたら、上書きしない
-    const now = value[side][index]
-    if (now && isBlank(now)) updateLine(side, index, line)
+    const { kind, side, index, line } = removed
+    const lines = value[side]
+    if (kind === 'clear') {
+      // 消したあとに同じ行へ入れ直していたら、上書きしない
+      const now = lines[index]
+      if (now && isBlank(now)) updateLine(side, index, line)
+    } else {
+      // 1行だけ残った空の行は、消した行で置きかえる
+      const next = lines.length === 1 && lines[0] && isBlank(lines[0]) ? [line] : [...lines.slice(0, index), line, ...lines.slice(index)]
+      onChange({ ...value, [side]: next })
+    }
     setRemoved(null)
   }
 
@@ -156,8 +171,8 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
                 const accountWrong = mark?.account === 'wrong'
                 const accountOk = mark?.account === 'ok'
                 const isPicking = picking?.side === side && picking.index === index
-                // まだ何も入れていない行は、消しても同じなので「×」を出さない
-                const removable = !marked && !isBlank(line)
+                // 1行しかなく、まだ何も入れていない行は、消しても同じなので「×」を出さない
+                const removable = !marked && !(value[side].length === 1 && isBlank(line))
                 return (
                   <li key={index} className={`rounded-lg p-1.5 ${side === 'debit' ? 'bg-sky-50' : 'bg-amber-50'}`}>
                     <div className="flex flex-col gap-1 @2xl:flex-row @2xl:items-center @2xl:gap-2">
@@ -200,10 +215,10 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
                             金額の欄と押しまちがえないよう、間をあけて枠を付ける。Tab では飛ばす（答えの欄だけを順にたどれるように） */}
                         <button
                           type="button"
-                          onClick={() => clearLine(side, index)}
+                          onClick={() => pressCross(side, index)}
                           disabled={!removable}
                           tabIndex={-1}
-                          aria-label={`${SIDE_NAMES[side]}${index + 1}行目の科目と金額を消す`}
+                          aria-label={`${SIDE_NAMES[side]}${index + 1}行目${line.amount !== null ? 'の科目と金額' : ''}を消す`}
                           className={`h-10 w-9 shrink-0 rounded-lg border border-slate-300 bg-white/70 text-lg text-slate-500 ${removable ? '' : 'invisible'}`}
                         >
                           ×
@@ -249,7 +264,7 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
         {removed && !marked && (
           <p className="col-span-2 flex items-center justify-between gap-2 rounded-lg bg-slate-800 px-3 py-1.5 text-sm text-white" role="status">
             {SIDE_NAMES[removed.side]}
-            {removed.index + 1}行目（{removed.line.account ?? '科目なし'}）の中身を消しました
+            {removed.index + 1}行目（{removed.line.account ?? '科目なし'}）{removed.kind === 'clear' ? 'の中身' : ''}を消しました
             <button type="button" onClick={undoRemove} className="h-9 shrink-0 rounded-md bg-white px-3 font-bold text-slate-800">
               元に戻す
             </button>
