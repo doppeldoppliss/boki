@@ -17,7 +17,7 @@ import type { Attempt, AttemptResult, SessionState, StudySettings } from '../dom
 import { aggregateSide, hasDuplicatedAccount, isSwapped, journalCorrections, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreQuestion, unbalancedTotals, withoutBlankLines } from '../domain/scoring'
 import type { JournalResponse, NumericInput as NumericInputValue, QuestionResponse, ScoreResult } from '../domain/scoring'
 import { dueQuestions, lapNumber, matchSetup, missedIds, pickForReview, pickNext, playable, shuffle, startRetry } from '../domain/session'
-import { summarizeBoxes } from '../domain/stats'
+import { pastRecordText, summarizeBoxes } from '../domain/stats'
 import type { Question } from '../domain/types'
 import { repo } from '../storage'
 
@@ -33,6 +33,8 @@ interface Outcome {
   next: SessionState
   /** この1問で、今日の復習が終わった・今日の目安に届いた */
   milestone: 'review' | 'goal' | null
+  /** この問題のこれまでの結果（「この問題は3回目（これまで ×○・前回は2日前）」） */
+  past: string
 }
 
 export function PlayScreen() {
@@ -48,6 +50,8 @@ export function PlayScreen() {
   const [progress, setProgress] = useState<DayProgress | null>(null)
   // 解いている途中の答え（「終わる」で成績を見てから「続きを解く」で戻ったとき、入れかけの答えと選択肢の並びを戻す）
   const draft = useRef<(Draft & { key: string }) | null>(null)
+  // 問題ごとのこれまでの解答（採点のあとに、前の結果を1行出すため。解くたびに足していく）
+  const history = useRef<Map<string, Attempt[]>>(new Map())
 
   useEffect(() => {
     Promise.all([repo.getSession(), repo.getSettings(), repo.getCards(), repo.getAttempts()])
@@ -58,6 +62,9 @@ export function PlayScreen() {
         // 復習の残りは、出題の範囲の中で数える（「すぐ始める」は範囲の外の問題を出さないため）
         const scope = loadedSession?.setup ? matchSetup(pool, loadedSession.setup) : pool
         const pace = dailyPace(pool, cards, attempts, today)
+        const byQuestion = new Map<string, Attempt[]>()
+        for (const a of attempts) byQuestion.set(a.questionId, [...(byQuestion.get(a.questionId) ?? []), a])
+        history.current = byQuestion
         setProgress({ dueLeft: summarizeBoxes(scope, cards, today).due, newDone: pace?.newDone ?? 0, newTarget: pace?.newTarget ?? 0 })
         setSettings(loadedSettings)
         setSession(loadedSession)
@@ -180,6 +187,9 @@ export function PlayScreen() {
         ...(response ? { response } : {}),
       }
       await repo.recordAnswer(attempt, card)
+      const pastAttempts = history.current.get(question.id) ?? []
+      const past = pastRecordText(pastAttempts, attempt.day)
+      history.current.set(question.id, [...pastAttempts, attempt])
       // 解答した時点で「次の問題から」に進めて保存する（解説を読んでいる途中で中断しても、同じ問題が二重に記録されない）
       const next = await advance(result, now)
       let milestone: Outcome['milestone'] = null
@@ -190,7 +200,7 @@ export function PlayScreen() {
         setProgress(after)
       }
       // 画面は動かさず、入力した答えをその場に残す（見える位置への調整は AnswerForm がする）
-      setOutcome({ result, response, score, card, next, milestone })
+      setOutcome({ result, response, score, card, next, milestone, past })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
@@ -733,7 +743,10 @@ function ResultPanel({
               <p className="whitespace-pre-wrap text-sm leading-relaxed">{question.note}</p>
             </div>
           )}
-          <p className="text-sm text-slate-500">{nextReviewText(outcome.card, new Date(outcome.card.lastAnsweredAt))}</p>
+          <p className="text-sm text-slate-500">
+            {outcome.past}
+            <span className="block">{nextReviewText(outcome.card, new Date(outcome.card.lastAnsweredAt))}</span>
+          </p>
           {/* 解説を読んだあと、資料や問題文を確かめに戻る（採点すると問題文は画面の上に流れているため） */}
           <button type="button" onMouseDown={keepFocus} onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="h-10 text-sm font-bold text-brand-700">
             ↑ 問題文を見直す

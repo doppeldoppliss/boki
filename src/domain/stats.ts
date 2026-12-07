@@ -113,6 +113,26 @@ export function firstAttempts(attempts: readonly Attempt[], questionById: Readon
   return [...first.values()].sort((x, y) => (x.answeredAt < y.answeredAt ? -1 : x.answeredAt > y.answeredAt ? 1 : 0))
 }
 
+/** 採点のあとに出す「この問題の、これまでの結果」で、並べる印の数 */
+export const PAST_MARKS_LIMIT = 5
+
+const PAST_MARKS: Record<Attempt['result'], string> = { correct: '○', wrong: '×', unknown: '？' }
+
+/**
+ * 採点のあとに出す1行：この問題を何回目に解いたか、これまでの結果、前に解いた日（過去問道場の「前回の結果」にあたる）。
+ * past は、いま解いた分より前の、この問題の解答（並びは問わない）。today はいま解いた学習日。
+ * はじめての問題なら、そう伝える（初見正答率に入る1問なので）。
+ */
+export function pastRecordText(past: readonly Attempt[], today: string): string {
+  if (past.length === 0) return 'この問題をはじめて解きました。'
+  const sorted = [...past].sort((x, y) => (x.answeredAt < y.answeredAt ? -1 : x.answeredAt > y.answeredAt ? 1 : 0))
+  const shown = sorted.slice(-PAST_MARKS_LIMIT)
+  const marks = `${sorted.length > shown.length ? '…' : ''}${shown.map((a) => PAST_MARKS[a.result]).join('')}`
+  const days = daysBetween(sorted[sorted.length - 1]!.day, today)
+  const when = days <= 0 ? '今日' : days === 1 ? '昨日' : `${days}日前`
+  return `この問題は${past.length + 1}回目（これまで ${marks}・前回は${when}）`
+}
+
 /** 全体の正答率（「わからない」も不正解として数える） */
 export function accuracyOf(attempts: readonly Attempt[]): Accuracy {
   return { attempts: attempts.length, correct: attempts.filter((a) => a.result === 'correct').length }

@@ -9,6 +9,7 @@ import {
   dueForecast,
   firstAttempts,
   masteryByTopic,
+  pastRecordText,
   recentAttemptsByTopic,
   recentMistakes,
   studyCalendar,
@@ -255,6 +256,28 @@ describe('firstAttempts（初見正答率に使う、各問題のはじめての
     const old = makeAttempt('F2', 'correct', { answeredAt: '2026-12-01T01:00:00.000Z', rev: 1 })
     const revised = makeAttempt('F2', 'wrong', { answeredAt: '2026-12-05T01:00:00.000Z', rev: 2 })
     expect(firstAttempts([revised, old], byId)).toEqual([old])
+  })
+})
+
+describe('pastRecordText（採点のあとに出す、この問題のこれまでの結果）', () => {
+  it('はじめての問題は、そう伝える', () => {
+    expect(pastRecordText([], '2026-12-07')).toBe('この問題をはじめて解きました。')
+  })
+
+  it('何回目か、これまでの結果を古い順に、前回が何日前かを出す（記録の並びは問わない）', () => {
+    const a1 = makeAttempt('F1', 'wrong', { answeredAt: '2026-12-01T01:00:00.000Z', day: '2026-11-30' })
+    const a2 = makeAttempt('F1', 'unknown', { answeredAt: '2026-12-03T01:00:00.000Z', day: '2026-12-02' })
+    const a3 = makeAttempt('F1', 'correct', { answeredAt: '2026-12-05T01:00:00.000Z', day: '2026-12-05' })
+    expect(pastRecordText([a3, a1, a2], '2026-12-07')).toBe('この問題は4回目（これまで ×？○・前回は2日前）')
+    expect(pastRecordText([a1], '2026-12-01')).toBe('この問題は2回目（これまで ×・前回は昨日）')
+    expect(pastRecordText([a3], '2026-12-05')).toBe('この問題は2回目（これまで ○・前回は今日）')
+  })
+
+  it('これまでの結果は新しい5回分まで。それより前があれば「…」を付ける', () => {
+    const past = Array.from({ length: 7 }, (_, i) =>
+      makeAttempt('F1', i < 2 ? 'wrong' : 'correct', { answeredAt: `2026-12-0${i + 1}T01:00:00.000Z`, day: `2026-12-0${i + 1}` }),
+    )
+    expect(pastRecordText(past, '2026-12-08')).toBe('この問題は8回目（これまで …○○○○○・前回は昨日）')
   })
 })
 
