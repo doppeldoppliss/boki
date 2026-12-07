@@ -1,4 +1,5 @@
 import { NavLink, Outlet, ScrollRestoration, useLocation } from 'react-router'
+import { useAppUpdate } from '../hooks/useAppUpdate'
 
 const tabs = [
   { to: '/', label: 'ホーム', end: true },
@@ -12,6 +13,7 @@ export function Layout() {
   // 模試・大問まるごとを解く画面は、資料と答案を横に並べられるよう広くする
   const exam = pathname === '/exam/play'
   const playing = pathname === '/play' || exam
+  useAppUpdate(playing)
 
   return (
     <div className={`mx-auto flex min-h-dvh flex-col ${exam ? 'max-w-6xl' : 'max-w-3xl'}`}>
