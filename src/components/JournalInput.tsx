@@ -30,7 +30,9 @@ interface Props {
  */
 export function JournalInput({ choices, value, onChange, maxRows, marks }: Props) {
   const marked = marks !== undefined
-  const [picking, setPicking] = useState<{ side: Side; index: number } | null>(null)
+  const [pickingState, setPicking] = useState<{ side: Side; index: number } | null>(null)
+  // 採点したら選ぶ欄は閉じる
+  const picking = marked ? null : pickingState
 
   const updateLine = (side: Side, index: number, patch: Partial<JournalLineInput>) => {
     onChange({
@@ -42,6 +44,7 @@ export function JournalInput({ choices, value, onChange, maxRows, marks }: Props
     onChange({ ...value, [side]: [...value[side], { account: null, amount: null }] })
   }
   const removeLine = (side: Side, index: number) => {
+    setPicking(null)
     const rest = value[side].filter((_, i) => i !== index)
     onChange({ ...value, [side]: rest.length > 0 ? rest : [{ account: null, amount: null }] })
   }
@@ -59,6 +62,7 @@ export function JournalInput({ choices, value, onChange, maxRows, marks }: Props
             {value[side].map((line, index) => {
               const mark = marks?.[side].lines[index]
               const accountWrong = mark?.account === 'wrong'
+              const isPicking = picking?.side === side && picking.index === index
               return (
                 <li
                   key={index}
@@ -67,10 +71,14 @@ export function JournalInput({ choices, value, onChange, maxRows, marks }: Props
                   {/* 科目名が長くても2行まで折り返して全部見せる。高さは固定して、左右の行の位置をそろえる */}
                   <button
                     type="button"
-                    onClick={() => setPicking({ side, index })}
+                    // 選んでいる最中の行をもう一度押すと、選ぶ欄を閉じる
+                    onClick={() => setPicking(isPicking ? null : { side, index })}
                     disabled={marked}
                     aria-label={`${SIDE_NAMES[side]}${index + 1}行目の勘定科目${accountWrong ? '（まちがい）' : ''}`}
+                    aria-expanded={marked ? undefined : isPicking}
                     className={`h-12 w-full rounded-lg px-2 text-left text-sm leading-tight md:min-w-0 md:flex-1 md:px-3 md:text-base ${
+                      isPicking ? 'ring-2 ring-brand-600 ring-offset-1' : ''
+                    } ${
                       accountWrong
                         ? `border-2 border-rose-500 bg-rose-50 ${line.account ? 'font-bold text-rose-800' : 'text-rose-400'}`
                         : line.account
@@ -117,9 +125,10 @@ export function JournalInput({ choices, value, onChange, maxRows, marks }: Props
         </section>
       ))}
 
+      {/* 選ぶ欄は借方・貸方の下に、重ねずに開く（問題文を見ながら選べる） */}
       {picking && (
         <AccountSheet
-          title={`${SIDE_NAMES[picking.side]}の勘定科目を選ぶ`}
+          title={`${SIDE_NAMES[picking.side]}${picking.index + 1}行目の勘定科目を選ぶ`}
           choices={choices}
           selected={pickingLine?.account ?? null}
           onSelect={(account) => {
