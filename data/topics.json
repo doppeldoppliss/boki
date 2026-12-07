@@ -1,7 +1,7 @@
 [
   { "id": "basics", "field": "commercial", "name": "3級範囲の基礎", "group": "基礎", "examSections": [1, 3] },
 
-  { "id": "merchandise", "field": "commercial", "name": "商品売買・収益認識", "group": "商品売買（三分法・売上原価対立法）、収益認識", "examSections": [1] },
+  { "id": "merchandise", "field": "commercial", "name": "商品売買・収益認識", "group": "商品売買（三分法・売上原価対立法）、収益認識", "examSections": [1, 2] },
 
   { "id": "cash-bank", "field": "commercial", "name": "現金預金・銀行勘定調整表", "group": "現金預金・銀行勘定調整表、手形・電子記録債権、債権の譲渡", "examSections": [1, 2] },
   { "id": "receivables", "field": "commercial", "name": "手形・電子記録債権・債権の譲渡", "group": "現金預金・銀行勘定調整表、手形・電子記録債権、債権の譲渡", "examSections": [1, 2] },
