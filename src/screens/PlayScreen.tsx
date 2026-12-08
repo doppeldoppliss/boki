@@ -43,12 +43,10 @@ export function PlayScreen() {
   const [session, setSession] = useState<SessionState | null | undefined>(undefined)
   const [settings, setSettings] = useState<StudySettings | null>(null)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
-  // 「終わる」を押して、今回の成績を見ているところか
-  const [ending, setEnding] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // 今日の分の進み具合（見出しに出し、復習が終わった・目安に届いたときに知らせる）
   const [progress, setProgress] = useState<DayProgress | null>(null)
-  // 解いている途中の答え（「終わる」で成績を見てから「続きを解く」で戻ったとき、入れかけの答えと選択肢の並びを戻す）
+  // 解いている途中の答え（同じ問題を表示し直したとき、入れかけの答えと選択肢の並びを戻す）
   const draft = useRef<(Draft & { key: string }) | null>(null)
   // 問題ごとのこれまでの解答（採点のあとに、前の結果を1行出すため。解くたびに足していく）
   const history = useRef<Map<string, Attempt[]>>(new Map())
@@ -95,19 +93,13 @@ export function PlayScreen() {
   const current = outcome ? outcome.next : session
   const endless = session.setup !== undefined
   const total = session.questionIds.length
-  if (ending || session.index >= total) {
+  // 「終わる」はない（過去問道場と同じ。やめたいときは題名やタブでホームへ。解いた分は1問ごとに保存済み）。
+  // 成績の画面は、問数を決めた出題（今日の復習・解き直し）を解き終えたときと、範囲の問題が尽きたときだけ出す
+  if (session.index >= total) {
     return (
       <Summary
         session={current}
         endless={endless}
-        onContinue={
-          current.index < current.questionIds.length
-            ? () => {
-                setEnding(false)
-                if (outcome) show(outcome.next)
-              }
-            : null
-        }
         onClose={() => {
           void repo.clearSession().then(() => navigate('/'))
         }}
@@ -119,7 +111,6 @@ export function PlayScreen() {
           if (picked.length === 0) return
           const next: SessionState = { mode: 'review', questionIds: picked.map((q) => q.id), index: 0, results: [], startedAt: new Date().toISOString() }
           await repo.saveSession(next)
-          setEnding(false)
           show(next)
         }}
         onRetry={async () => {
@@ -127,7 +118,6 @@ export function PlayScreen() {
           const next = startRetry(current, new Date())
           if (!next) return
           await repo.saveSession(next)
-          setEnding(false)
           show(next)
         }}
       />
@@ -213,10 +203,6 @@ export function PlayScreen() {
           session={session}
           current={current}
           matched={matchSetup(playable(allQuestions, settings.includeDraft), session.setup).length}
-          onEnd={() => {
-            setEnding(true)
-            window.scrollTo(0, 0)
-          }}
         />
       ) : (
         <StickyBar>
@@ -263,19 +249,17 @@ export function PlayScreen() {
   )
 }
 
-/** 問数を決めない出題の見出し：何問目か、ここまでの正解数と正答率、「終わる」 */
+/** 問数を決めない出題の見出し：何問目か、ここまでの正解数と正答率 */
 function EndlessHeader({
   session,
   current,
   matched,
-  onEnd,
 }: {
   /** いま表示している問題の位置を持つ状態 */
   session: SessionState
   /** 成績を数える状態（解説を見ているあいだは、その問題も含む） */
   current: SessionState
   matched: number
-  onEnd: () => void
 }) {
   const answered = current.results.length
   const correct = current.results.filter((r) => r === 'correct').length
@@ -293,12 +277,7 @@ function EndlessHeader({
             範囲 {matched} 問{lap > 1 && `・${lap}周目`}
           </span>
         </p>
-        <div className="flex gap-2">
-          <CalculatorButton />
-          <button type="button" onClick={onEnd} className="h-10 shrink-0 rounded-lg border border-slate-300 bg-white px-4 text-brand-700">
-            終わる
-          </button>
-        </div>
+        <CalculatorButton />
       </div>
     </StickyBar>
   )
@@ -783,7 +762,6 @@ const RESULT_MARKS: Record<AttemptResult, { mark: string; style: string }> = {
 function Summary({
   session,
   endless,
-  onContinue,
   onClose,
   includeDraft,
   onReviewMore,
@@ -792,8 +770,6 @@ function Summary({
   session: SessionState
   /** 問数を決めない出題か */
   endless: boolean
-  /** まだ続きがあるとき、出題に戻る */
-  onContinue: (() => void) | null
   onClose: () => void
   includeDraft: boolean
   /** 今日の復習を、続けて次の回で解く */
@@ -805,7 +781,7 @@ function Summary({
   const answered = session.results.length
   const missed = missedIds(session).length
   // 「今日の復習だけ」を解き終えたとき、期日の来た問題がまだ残っているか（1回50問までのため）
-  const reviewDone = session.mode === 'review' && onContinue === null
+  const reviewDone = session.mode === 'review'
   const [remaining, setRemaining] = useState(0)
   useEffect(() => {
     if (!reviewDone) return
@@ -882,13 +858,8 @@ function Summary({
         </ul>
       </section>
       <ActionBar>
-        {onContinue && (
-          <button type="button" onClick={onContinue} className="h-12 flex-1 rounded-lg border border-slate-300 bg-white text-sm text-slate-700">
-            続きを解く
-          </button>
-        )}
         <button type="button" onClick={onClose} className="h-12 flex-1 rounded-lg bg-brand-700 font-bold text-white">
-          {onContinue ? '終えてホームへ' : 'ホームへ'}
+          ホームへ
         </button>
       </ActionBar>
     </div>

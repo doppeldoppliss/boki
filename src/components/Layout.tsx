@@ -1,4 +1,4 @@
-import { NavLink, Outlet, ScrollRestoration, useLocation } from 'react-router'
+import { Link, NavLink, Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { useAppUpdate } from '../hooks/useAppUpdate'
 
 // 2つ目はホームのボタンと同じ名前にする（同じ画面を別の名前で呼ばない）
@@ -22,7 +22,14 @@ export function Layout() {
       {/* ダークモードでは、色の入れかえで明るくならないよう、暗い緑の帯のままにする */}
       <header className="sticky top-0 z-10 bg-brand-700 px-4 pt-[env(safe-area-inset-top)] text-white dark:bg-[#042f2e] dark:text-[#ccfbf1]">
         {/* 模試・大問まるごとを解く画面では、答案の高さを空けるため題名の帯を出さない（時計・提出の帯がその代わり） */}
-        {!exam && <h1 className="py-3 text-base font-bold">簿記2級 一問一答</h1>}
+        {/* 題名を押すと、どの画面からでもすぐホームへ（問題を解いている途中でも確かめない。解いた分は1問ごとに保存済み） */}
+        {!exam && (
+          <h1 className="text-base font-bold">
+            <Link to="/" className="inline-block py-3 pr-4">
+              簿記2級 一問一答
+            </Link>
+          </h1>
+        )}
       </header>
 
       <main className="flex-1 px-4 py-4 pb-28">
