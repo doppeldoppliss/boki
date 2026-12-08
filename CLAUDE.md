@@ -71,7 +71,7 @@
 - `data/`：問題データとマスタ（画面コードと分離）。`data/sets/`・`data/mocks/` は大問まるごと・模試
 - `src/domain/`：型・採点（`scoring.ts`）・復習箱（`leitner.ts`）・出題選び（`session.ts`）・1日の目安（`pace.ts`）・大問でのしぼり込み（`examPart.ts`）・集計（`stats.ts`）・記録の形と書き出し/読み込み（`records.ts`）・電卓（`calculator.ts`）・大問セットと模試の採点（`examScore.ts`）・時計（`examTimer.ts`）・一覧と受験の流れ（`examFlow.ts`）。すべて純粋関数＋テスト
 - `src/data/`：問題データの読み込み口
-- `src/storage/`：学習記録の保存。画面は `repo`（`StudyRepo` インターフェース）だけを使う。実装は `dexieRepo.ts`
+- `src/storage/`：学習記録の保存。画面は `repo`（`StudyRepo` インターフェース）だけを使う。実装は `dexieRepo.ts`。`gistSync.ts` は iPhone と PC の記録をそろえる仮の同期（本公開で外す。方針書6章50）
 - `src/hooks/`：記録をまとめて読み込むフック
 - `src/screens/`、`src/components/`：画面
 - `scripts/`：validate・blind-export・blind-compare（中身のロジックは `scripts/lib/` の純粋関数＋テスト）

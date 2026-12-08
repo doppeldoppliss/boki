@@ -5,6 +5,7 @@ import type { Attempt, Flag, SessionState, StudySettings } from '../domain/recor
 import { allQuestions, sisterUnits } from '../data'
 import { shareSisterCards } from '../domain/sisters'
 import { repo } from '../storage'
+import { SYNCED_EVENT } from '../storage/gistSync'
 
 /**
  * 復習箱を読み込む。姉妹問題の組は、組の中でいちばん最近解いた問題の状態を組の全問で共有する（docs/plan.md 6章41）。
@@ -56,5 +57,10 @@ export function useStudyData(): { data: StudyData | null; error: string | null; 
   }, [version])
 
   const reload = useCallback(() => setVersion((v) => v + 1), [])
+  // ほかの端末の記録がそろったら読み直す（Gist 同期。★ 本公開で外す。docs/plan.md 6章50）
+  useEffect(() => {
+    window.addEventListener(SYNCED_EVENT, reload)
+    return () => window.removeEventListener(SYNCED_EVENT, reload)
+  }, [reload])
   return { data, error, reload }
 }

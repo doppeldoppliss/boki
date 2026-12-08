@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { CorrectAnswer } from '../components/AnswerView'
+import { GistSyncPanel } from '../components/GistSyncPanel'
 import { MasteryBar, MasteryLegend } from '../components/MasteryBar'
 import { AccuracySection, PartAccuracySection, ReviewBoxSection } from '../components/StudyStats'
 import { Sentences } from '../components/Sentences'
@@ -273,10 +274,13 @@ export function RecordsScreen() {
         )}
       </section>
 
+      {/* Gist 同期（★ 本公開で外す。docs/plan.md 6章50） */}
+      <GistSyncPanel />
+
       <section className="rounded-xl bg-white p-4 shadow-sm">
         <h2 className="font-bold">記録の書き出し・読み込み</h2>
         <p className="mt-1 text-sm text-slate-500">
-          記録はこの端末の中だけに保存されます。スマホとPCで記録を移すとき、バックアップを取るときに使います。読み込んでも、この端末の記録は消えません。
+          記録はこの端末の中に保存されます（上の同期をつないでいれば、Gist にも置きます）。スマホとPCで記録を移すとき、バックアップを取るときに使います。読み込んでも、この端末の記録は消えません。
         </p>
         <div className="mt-3 grid grid-cols-2 gap-2">
           <button type="button" onClick={() => void exportRecords()} className="h-12 rounded-lg border border-brand-700 font-bold text-brand-700">
