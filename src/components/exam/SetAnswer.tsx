@@ -26,7 +26,7 @@ interface Props {
 }
 
 /** 答案の中で、次に埋める欄の候補（金額・数値の欄と、科目を選ぶボタン） */
-const FIELD_SELECTOR = 'input[inputmode="numeric"]:not([readonly]), button[aria-label*="勘定科目："]:not(:disabled)'
+const FIELD_SELECTOR = 'input[data-amount]:not([readonly]), button[aria-label*="勘定科目："]:not(:disabled)'
 
 function isEmptyField(el: HTMLElement): boolean {
   return el instanceof HTMLInputElement ? el.value === '' : (el.getAttribute('aria-label') ?? '').includes('勘定科目：未選択')

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, parseAmount } from '../domain/amount'
 import type { Mark } from '../domain/scoring'
+import { useCalculatorKeypad } from './Calculator'
 
 interface Props {
   value: number | null
@@ -35,6 +36,8 @@ export function AmountInput({
 }: Props) {
   const wrong = mark === 'wrong'
   const ok = mark === 'ok'
+  // スマホで電卓を開いているあいだは、欄を押してもキーボードを出さない（電卓で打って「欄に入れる」。docs/plan.md 6章45）
+  const keypad = useCalculatorKeypad()
   // 小数点・マイナスを打ったときの知らせ（数秒で消える）
   const [notice, setNotice] = useState(false)
   useEffect(() => {
@@ -56,7 +59,8 @@ export function AmountInput({
     <>
       <input
         type="text"
-        inputMode="numeric"
+        inputMode={keypad ? 'none' : 'numeric'}
+        data-amount=""
         autoComplete="off"
         enterKeyHint={enterKeyHint}
         aria-label={wrong ? `${label}（まちがい）` : label}

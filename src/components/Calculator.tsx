@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { type CalcKey, type CalcOp, displayOf, initialCalc, pressKey, takesEnter } from '../domain/calculator'
 import { loadUiPref, saveUiPref } from '../storage/uiPrefs'
@@ -122,7 +122,37 @@ function pickerOpen(): boolean {
 
 /** 答えの数字の欄か（金額などを入れる欄。採点後の読み取り専用の欄はのぞく） */
 function isAmountInput(el: EventTarget | null): el is HTMLInputElement {
-  return el instanceof HTMLInputElement && el.inputMode === 'numeric' && !el.readOnly
+  return el instanceof HTMLInputElement && el.dataset.amount !== undefined && !el.readOnly
+}
+
+/**
+ * スマホで電卓を開いているか。開いているあいだは、答えの欄を押してもスマホのキーボードを出さず（欄は「入れる先」を選ぶだけ）、
+ * 電卓をキーボードの代わりに使う（電卓とキーボードを行き来しなくてよいように。2026-12-08 本人の希望。docs/plan.md 6章45）
+ */
+let keypadMode = false
+const keypadListeners = new Set<() => void>()
+function setKeypadMode(on: boolean): void {
+  if (keypadMode === on) return
+  keypadMode = on
+  keypadListeners.forEach((f) => f())
+}
+/** 答えの欄が、スマホのキーボードの代わりに電卓を使っているあいだ true（AmountInput が使う） */
+export function useCalculatorKeypad(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      keypadListeners.add(listener)
+      return () => keypadListeners.delete(listener)
+    },
+    () => keypadMode,
+    () => false,
+  )
+}
+
+/** from より後ろ（画面の並び順）で、まだ何も入っていない答えの欄 */
+function nextEmptyAmountInput(from: HTMLInputElement): HTMLInputElement | null {
+  const all = [...document.querySelectorAll<HTMLInputElement>('input[data-amount]')].filter((el) => !el.readOnly)
+  const index = all.indexOf(from)
+  return all.slice(index + 1).find((el) => el.value === '') ?? null
 }
 
 /** 最後にさわった数字の入力欄（「欄に入れる」の入れ先） */
@@ -336,11 +366,31 @@ export function CalculatorButton({ onOpen, resetKey }: { onOpen?: () => void; re
     // 入れた欄を一瞬光らせる。PCでは、その欄にフォーカスを置いたままにする（続けて Enter で次の欄へ進める）。
     // スマホでは、フォーカスを移すとキーボードが出て電卓が隠れるので移さない
     input.animate?.([{ boxShadow: '0 0 0 4px rgba(13, 148, 136, 0.7)' }, { boxShadow: '0 0 0 0 rgba(13, 148, 136, 0)' }], { duration: 900 })
-    if (wide) input.focus({ preventScroll: true })
+    if (wide) {
+      input.focus({ preventScroll: true })
+      return
+    }
+    // スマホ：電卓をキーボードの代わりにしているので、続けて次の数を打てるよう表示を0にもどし、
+    // 入れる先を次の空いている欄に移す（欄を押し直さなくてよいように）
+    setState(initialCalc)
+    const next = nextEmptyAmountInput(input)
+    if (next) {
+      lastAmountInput = next
+      targetListeners.forEach((f) => f())
+    }
   }
   // PCではキーの高さと文字を幅に合わせる（4列、すき間8px、左右の余白12pxずつ）
   const columnWidth = ((box?.width ?? DEFAULT_WIDTH) - 24 - 24) / 4
   const keyHeight = clamp(Math.round(columnWidth * 0.68), 32, 64)
+
+  // スマホで開いているあいだは、答えの欄でスマホのキーボードを出さない（電卓をキーボードの代わりにする）。
+  // 開いたときにキーボードが出ていれば閉じる（入れる先はその欄のまま）
+  useEffect(() => {
+    const on = open && !wide
+    setKeypadMode(on)
+    if (on && isAmountInput(document.activeElement)) document.activeElement.blur()
+    return () => setKeypadMode(false)
+  }, [open, wide])
 
   // 開いているあいだはページの下に余白を足し、電卓に隠れた答えの欄までスクロールできるようにする（スマホだけ）
   useEffect(() => {
