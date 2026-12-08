@@ -3,7 +3,6 @@ import type { CardState } from './leitner'
 import {
   dueQuestions,
   initialSetup,
-  keepGroupsTogether,
   lapNumber,
   matchSetup,
   missedIds,
@@ -13,6 +12,7 @@ import {
   playable,
   REVIEW_LIMIT,
   shuffle,
+  spreadGroups,
   startEndless,
   startRetry,
 } from './session'
@@ -249,7 +249,7 @@ describe('論点の順を選んだときは、まだ解いていない問題を�
   })
 })
 
-describe('同じ資料（groupId）の問いを続けて出す', () => {
+describe('同じ資料（groupId）の問いはばらばらに出す', () => {
   const g = (id: string, groupId: string) => makeQuestion(id, { groupId, context: '資料' })
   const pool = [
     makeQuestion('A'),
@@ -272,67 +272,81 @@ describe('同じ資料（groupId）の問いを続けて出す', () => {
     }
     return asked
   }
-  /** 並びの中で、グループの問いが問題データの順に連続しているか */
-  const expectTogether = (asked: string[], ids: string[]) => {
-    const start = asked.indexOf(ids[0] as string)
-    expect(start).toBeGreaterThanOrEqual(0)
-    expect(asked.slice(start, start + ids.length)).toEqual(ids)
+  const groupOf = new Map(pool.map((q) => [q.id, q.groupId]))
+  /** 隣どうしに同じ資料の問いが並んでいないか */
+  const expectApart = (ids: string[]) => {
+    for (let i = 1; i < ids.length; i++) {
+      const g1 = groupOf.get(ids[i - 1] as string)
+      if (g1 !== undefined) expect(groupOf.get(ids[i] as string)).not.toBe(g1)
+    }
   }
 
-  it('資料の問いは、問題データの順に、ほかの問題をはさまずに出す', () => {
+  it('資料の問いも1問ずつ出し、同じ資料の問いを続けて出さない（一巡で全問）', () => {
+    const orders = new Set<string>()
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
       const lap = run(new Map(), pool, pool.length, seed)
       expect([...lap].sort()).toEqual(pool.map((q) => q.id).sort())
-      expectTogether(lap, ['G1', 'G2', 'G3'])
-      expectTogether(lap, ['H1', 'H2'])
+      expectApart(lap)
+      orders.add(lap.filter((id) => id.startsWith('G')).join())
     }
+    // 資料の中の順も決まっていない（問題データの順に出すのではない）
+    expect(orders.size).toBeGreaterThan(1)
   })
 
-  it('期日がばらばらでも、資料は最初の問いから順に、まとめて出す', () => {
-    const cards = cardsOf(
-      ...pool.map((q, i) => makeCard(q.id, { box: 3, dueDay: i % 2 === 0 ? '2026-12-01' : '2026-12-20' })),
-    )
-    for (const seed of [1, 2, 3, 4, 5]) {
-      const lap = run(cards, pool, pool.length, seed)
-      expect([...lap].sort()).toEqual(pool.map((q) => q.id).sort())
-      expectTogether(lap, ['G1', 'G2', 'G3'])
-      expectTogether(lap, ['H1', 'H2'])
-    }
-  })
-
-  it('2周目以降も、資料ごとにまとめて出す', () => {
+  it('2周目以降も、一巡してから次の周に入り、同じ資料の問いを続けて出さない', () => {
     for (const seed of [1, 2, 3, 4]) {
       const asked = run(new Map(), pool, pool.length * 3, seed)
       for (const lap of [0, 1, 2]) {
         const part = asked.slice(lap * pool.length, (lap + 1) * pool.length)
         expect([...part].sort()).toEqual(pool.map((q) => q.id).sort())
-        expectTogether(part, ['G1', 'G2', 'G3'])
-        expectTogether(part, ['H1', 'H2'])
       }
+      expectApart(asked)
+    }
+  })
+
+  it('範囲が1つの資料の問いだけなら、続けて出すしかないので出す（同じ問いは続けない）', () => {
+    const only = [g('G1', 'G-X'), g('G2', 'G-X'), g('G3', 'G-X')]
+    for (const seed of [1, 2, 3]) {
+      const asked = run(new Map(), only, 9, seed)
+      expect(asked.length).toBe(9)
       for (let i = 1; i < asked.length; i++) expect(asked[i]).not.toBe(asked[i - 1])
     }
   })
 
-  it('範囲が1つの資料の問いだけでも、順番に出し続ける', () => {
-    const only = [g('G1', 'G-X'), g('G2', 'G-X'), g('G3', 'G-X')]
-    for (const seed of [1, 2, 3]) {
-      expect(run(new Map(), only, 9, seed)).toEqual(['G1', 'G2', 'G3', 'G1', 'G2', 'G3', 'G1', 'G2', 'G3'])
+  it('spreadGroups：同じ資料の問いが隣どうしにならないよう、できるだけ離して並べる', () => {
+    const byId = new Map(pool.map((q) => [q.id, q]))
+    const list = ['C', 'G3', 'G1', 'A', 'H2', 'H1', 'B', 'G2'].map((id) => byId.get(id)!)
+    expect(spreadGroups(list).map((q) => q.id)).toEqual(['C', 'G3', 'A', 'G1', 'H2', 'B', 'H1', 'G2'])
+    // ほかの問題が足りなければ、続くこともある
+    expect(spreadGroups([byId.get('G1')!, byId.get('G2')!]).map((q) => q.id)).toEqual(['G1', 'G2'])
+  })
+
+  it('spreadGroups：離して並べられる組み合わせなら、いつも離して並べる', () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const random = seededRandom(seed)
+      const n = 2 + Math.floor(random() * 12)
+      const list = Array.from({ length: n }, (_, i) => {
+        const r = random()
+        return r < 0.3 ? makeQuestion(`Q${i}`) : g(`Q${i}`, r < 0.65 ? 'G-1' : r < 0.85 ? 'G-2' : 'G-3')
+      })
+      const counts = new Map<string, number>()
+      for (const q of list) if (q.groupId) counts.set(q.groupId, (counts.get(q.groupId) ?? 0) + 1)
+      if (Math.max(0, ...counts.values()) > Math.ceil(n / 2)) continue
+      const spread = spreadGroups(shuffle(list, random))
+      expect(spread.length).toBe(n)
+      for (let i = 1; i < n; i++) {
+        const prev = spread[i - 1]?.groupId
+        if (prev !== undefined) expect(spread[i]?.groupId).not.toBe(prev)
+      }
     }
   })
 
-  it('keepGroupsTogether：資料の問いを、最初に出てきた位置にまとめて並べる', () => {
-    const byId = new Map(pool.map((q) => [q.id, q]))
-    const list = ['C', 'G3', 'A', 'H2', 'G1', 'B', 'H1'].map((id) => byId.get(id)!)
-    expect(keepGroupsTogether(list, pool).map((q) => q.id)).toEqual(['C', 'G1', 'G3', 'A', 'H1', 'H2', 'B'])
-  })
-
-  it('今日の復習でも、同じ資料の問いは続けて出す', () => {
+  it('今日の復習でも、同じ資料の問いは続けて出さない', () => {
     const cards = cardsOf(...pool.map((q) => makeCard(q.id, { dueDay: '2026-12-01' })))
     for (const seed of [1, 2, 3, 4, 5]) {
       const picked = pickForReview(pool, cards, today, seededRandom(seed)).map((q) => q.id)
       expect(picked.length).toBe(pool.length)
-      expectTogether(picked, ['G1', 'G2', 'G3'])
-      expectTogether(picked, ['H1', 'H2'])
+      expectApart(picked)
     }
   })
 })

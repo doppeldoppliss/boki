@@ -57,7 +57,7 @@ export function pickForReview(
     const cb = cards.get(b.id)
     return (ca?.box ?? 1) - (cb?.box ?? 1) || (ca?.dueDay ?? '').localeCompare(cb?.dueDay ?? '')
   })
-  return keepGroupsTogether(shuffle(due.slice(0, REVIEW_LIMIT), random), pool)
+  return spreadGroups(shuffle(due.slice(0, REVIEW_LIMIT), random))
 }
 
 /**
@@ -77,25 +77,34 @@ function oneOfEachUnit(list: readonly Question[], cards: ReadonlyMap<string, Car
 }
 
 /**
- * 同じ資料（groupId）の問いが続けて出るように並べ直す。
- * グループの位置は、その中で最初に出てきた問いの位置。グループの中は order（問題データ）の順。
+ * 同じ資料（groupId）の問いが隣どうしにならないように並べ直す（できるかぎり。ほかの問題が足りなければ続くこともある）。
+ * どの問いも資料だけで解けるので、続けて出すと前の問いの数字がヒントになってしまうため（2026-12-08 本人の希望。docs/plan.md 6章51）。
+ * それ以外の並びは list の順を保つ
  */
-export function keepGroupsTogether(list: readonly Question[], order: readonly Question[]): Question[] {
-  const position = new Map(order.map((q, i) => [q.id, i]))
-  const done = new Set<string>()
+export function spreadGroups(list: readonly Question[]): Question[] {
+  const rest = [...list]
   const result: Question[] = []
-  for (const q of list) {
-    if (q.groupId === undefined) {
-      result.push(q)
-      continue
-    }
-    if (done.has(q.groupId)) continue
-    done.add(q.groupId)
-    const members = list.filter((m) => m.groupId === q.groupId)
-    members.sort((a, b) => (position.get(a.id) ?? 0) - (position.get(b.id) ?? 0))
-    result.push(...members)
+  while (rest.length > 0) {
+    const prev = result[result.length - 1]?.groupId
+    const crowded = crowdedGroup(rest, prev)
+    const i =
+      crowded !== undefined
+        ? rest.findIndex((q) => q.groupId === crowded)
+        : rest.findIndex((q) => q.groupId === undefined || q.groupId !== prev)
+    result.push(...rest.splice(i < 0 ? 0 : i, 1))
   }
   return result
+}
+
+/**
+ * 残りの問題の中で、いま出さないとあとで同じ資料の問いが続いてしまう資料（残りのおよそ半分以上をしめる資料）。
+ * なければ undefined。prev（直前の問題の資料）は除く
+ */
+function crowdedGroup(rest: readonly Question[], prev: string | undefined): string | undefined {
+  const counts = new Map<string, number>()
+  for (const q of rest) if (q.groupId !== undefined) counts.set(q.groupId, (counts.get(q.groupId) ?? 0) + 1)
+  for (const [group, count] of counts) if (group !== prev && 2 * count - 1 >= rest.length) return group
+  return undefined
 }
 
 /** 出題設定に合う問題（選んだ論点。大問を選んでいれば、そのどれかに当てはまる問題だけ） */
@@ -156,7 +165,8 @@ export function startEndless(
  * - options.order が 'topic' のときは、まだ解いていない問題を論点の並び（pool の中で先に出てくる論点）の上から先に出す（基礎から順に進めたいとき）
  * - それ以外は乱数で選ぶ（期日・箱・習得は見ない）
  * - 直前に出した問題は、ほかに問題があるかぎり続けて出さない
- * - 同じ資料（groupId）の問いは、問題データの順に続けて出す。資料の問いをすべて出し終えるまで、ほかの問題をはさまない
+ * - 同じ資料（groupId）の問いも、ほかの問題と同じく1問ずつばらばらに出す。直前の問題と同じ資料の問いは、出した回数が同じほかの問題があるかぎり続けて出さない
+ *   （どの問いも資料だけで解ける。続けて出すと前の問いの数字がヒントになるため。2026-12-08 本人の希望。docs/plan.md 6章51）
  * - 姉妹問題の組（units）は1問として扱う：出した回数・直前の問題・今日解いたかは組で数え、組の中では前回と別の問題を先に出す
  *   （cards は組で共有したもの。domain/sisters.ts の shareSisterCards）
  * 設定に合う問題が1問もなければ null。
@@ -175,8 +185,11 @@ export function pickNext(
   const last = asked[asked.length - 1]
   const key = (id: string): string => unitKey(units, id)
   const lastKey = last === undefined ? undefined : key(last)
+  const lastGroup = matched.find((q) => q.id === last)?.groupId
   const others = matched.filter((q) => key(q.id) !== lastKey)
   const candidates = others.length > 0 ? others : matched
+  /** 直前の問題と同じ資料の問いなら 1（一巡の中で、ほかの問題を先に出す） */
+  const sameGroup = (q: Question): number => (lastGroup !== undefined && q.groupId === lastGroup ? 1 : 0)
 
   const times = new Map<string, number>()
   for (const id of asked) times.set(key(id), (times.get(key(id)) ?? 0) + 1)
@@ -197,26 +210,34 @@ export function pickNext(
     return cards.has(q.id) ? topicRank.size : (topicRank.get(q.topic) ?? 0)
   }
 
-  // 直前の問題と同じ資料の問いが残っていれば、その続きを出す
-  const lastQuestion = matched.find((q) => q.id === last)
-  if (lastQuestion?.groupId !== undefined) {
-    const groupId = lastQuestion.groupId
-    const rest = matched.find((q) => q.groupId === groupId && q.id !== last && timesOf(q) < timesOf(lastQuestion))
-    if (rest) return rest
-  }
+  // この周でまだ出していない問題の中で、同じ資料の問いが多すぎて、いま出さないとあとで続いてしまう資料
+  const fewest = Math.min(...matched.map(timesOf))
+  const crowded = crowdedGroup(
+    matched.filter((q) => timesOf(q) === fewest),
+    lastGroup,
+  )
+  const urgent = (q: Question): number => (crowded !== undefined && q.groupId === crowded ? 0 : 1)
 
   const [first] = shuffle(candidates, random)
-    .map((q) => ({ q, times: timesOf(q), order: order(q), today: answeredToday(q), lastOfUnit: lastOfUnit(q) }))
-    .sort((a, b) => a.times - b.times || a.order - b.order || a.today - b.today || a.lastOfUnit - b.lastOfUnit)
-  const picked = first?.q ?? null
-
-  // 資料つきの問いが選ばれたら、その資料の最初の問い（まだ出した回数が少ないもの）から始める
-  if (picked?.groupId !== undefined) {
-    const group = matched.filter((q) => q.groupId === picked.groupId)
-    const fewest = Math.min(...group.map(timesOf))
-    return group.find((q) => timesOf(q) === fewest && q.id !== last) ?? picked
-  }
-  return picked
+    .map((q) => ({
+      q,
+      times: timesOf(q),
+      order: order(q),
+      urgent: urgent(q),
+      group: sameGroup(q),
+      today: answeredToday(q),
+      lastOfUnit: lastOfUnit(q),
+    }))
+    .sort(
+      (a, b) =>
+        a.times - b.times ||
+        a.order - b.order ||
+        a.urgent - b.urgent ||
+        a.group - b.group ||
+        a.today - b.today ||
+        a.lastOfUnit - b.lastOfUnit,
+    )
+  return first?.q ?? null
 }
 
 /** 論点の順に出すとき、範囲の中で次に出る新しい問題の論点（まだ解いていない問題がなければ null）。pool は論点の並び順 */
