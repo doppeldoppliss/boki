@@ -12,37 +12,54 @@ const empty = (): RecordSet => ({ attempts: [], cards: [], flags: [], examAttemp
 /** GitHub の Gist の API のまね（gists に中身を持つ） */
 function fakeGitHub() {
   const gists = new Map<string, Record<string, string>>()
+  const versions = new Map<string, number>()
   let nextId = 1
   let writes = 0
+  let reads = 0
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
-  const view = (id: string) => ({ id, files: Object.fromEntries(Object.entries(gists.get(id) ?? {}).map(([name, content]) => [name, { content, truncated: false }])) })
+  const bump = (id: string) => versions.set(id, (versions.get(id) ?? 0) + 1)
+  const view = (id: string) => ({
+    id,
+    files: Object.fromEntries(Object.entries(gists.get(id) ?? {}).map(([name, content]) => [name, { content, truncated: false }])),
+    history: [{ version: `v${versions.get(id) ?? 0}` }],
+  })
+  /** ほかの端末が送ったことにする */
+  const set = (id: string, files: Record<string, string>) => {
+    gists.set(id, files)
+    bump(id)
+  }
   const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input))
     const auth = new Headers(init?.headers).get('Authorization')
     if (auth !== `Bearer ${TOKEN}`) return json({ message: 'Bad credentials' }, 401)
     const method = init?.method ?? 'GET'
-    const m = url.pathname.match(/^\/gists\/(.+)$/)
+    const commits = url.pathname.match(/^\/gists\/([^/]+)\/commits$/)
+    if (commits && gists.has(commits[1]!)) return json([{ version: `v${versions.get(commits[1]!) ?? 0}` }])
+    const m = url.pathname.match(/^\/gists\/([^/]+)$/)
     if (url.pathname === '/gists' && method === 'GET') return json([...gists.keys()].map(view))
     if (url.pathname === '/gists' && method === 'POST') {
       const body = JSON.parse(String(init?.body)) as { files: Record<string, { content: string }> }
       const id = `g${nextId++}`
-      gists.set(id, Object.fromEntries(Object.entries(body.files).map(([k, v]) => [k, v.content])))
+      set(id, Object.fromEntries(Object.entries(body.files).map(([k, v]) => [k, v.content])))
       writes++
       return json(view(id), 201)
     }
     if (m && gists.has(m[1]!)) {
       const id = m[1]!
-      if (method === 'GET') return json(view(id))
+      if (method === 'GET') {
+        reads++
+        return json(view(id))
+      }
       if (method === 'PATCH') {
         const body = JSON.parse(String(init?.body)) as { files: Record<string, { content: string }> }
-        gists.set(id, { ...gists.get(id), ...Object.fromEntries(Object.entries(body.files).map(([k, v]) => [k, v.content])) })
+        set(id, { ...gists.get(id), ...Object.fromEntries(Object.entries(body.files).map(([k, v]) => [k, v.content])) })
         writes++
         return json(view(id))
       }
     }
     return json({ message: 'Not Found' }, 404)
   }) as typeof fetch
-  return { gists, fetch: fetchFn, writes: () => writes }
+  return { gists, set, fetch: fetchFn, writes: () => writes, reads: () => reads }
 }
 
 /** 端末の記録のまね（IndexedDB のかわり） */
@@ -167,6 +184,54 @@ describe('syncWithGist', () => {
     expect(pc.data.cards[0]?.box).toBe(3)
   })
 
+  it('前にそろえたときから Gist が変わっていなければ、読まない（記録が増えていれば送るだけ）', async () => {
+    const gh = fakeGitHub()
+    gh.set('g0', { [SYNC_FILE]: '' })
+    const pc = memoryRepo({ ...empty(), attempts: [makeAttempt('A', 'correct')], cards: [makeCard('A')] })
+    const base = { fetch: gh.fetch, base: pc, lock: noLock, token: TOKEN, gistId: 'g0', removed: NO_REMOVALS, now: () => new Date() }
+    const first = await syncWithGist(base)
+    expect(first).toMatchObject({ read: true, pushed: true, known: { attempts: 1 } })
+
+    // 何も書いていなければ、読みも送りもしない
+    const reads = gh.reads()
+    const writes = gh.writes()
+    expect(await syncWithGist({ ...base, known: first.known, dirty: false })).toMatchObject({ read: false, pushed: false })
+    expect([gh.reads(), gh.writes()]).toEqual([reads, writes])
+
+    // 書いていれば、読まずに送る
+    await pc.recordAnswer(makeAttempt('B', 'wrong'), makeCard('B'))
+    const second = await syncWithGist({ ...base, known: first.known, dirty: true })
+    expect(second).toMatchObject({ read: false, pushed: true, known: { attempts: 2 } })
+    expect(gh.reads()).toBe(reads)
+    const remote = parseSyncFile(gh.gists.get('g0')![SYNC_FILE]!)
+    expect(typeof remote !== 'string' && remote.records.attempts.map((a) => a.questionId).sort()).toEqual(['A', 'B'])
+  })
+
+  it('ほかの端末が送っていれば（版が変わっていれば）、読んで合わせる', async () => {
+    const gh = fakeGitHub()
+    gh.set('g0', { [SYNC_FILE]: '' })
+    const a = makeAttempt('A', 'correct')
+    const pc = memoryRepo({ ...empty(), attempts: [a] })
+    const base = { fetch: gh.fetch, base: pc, lock: noLock, token: TOKEN, gistId: 'g0', removed: NO_REMOVALS, now: () => new Date() }
+    const first = await syncWithGist(base)
+    gh.set('g0', { [SYNC_FILE]: buildSyncFile({ ...empty(), attempts: [a, makeAttempt('B', 'wrong')] }, NO_REMOVALS, new Date()) })
+    const second = await syncWithGist({ ...base, known: first.known, dirty: false })
+    expect(second).toMatchObject({ read: true, changedLocal: true })
+    expect(pc.data.attempts.map((a) => a.questionId).sort()).toEqual(['A', 'B'])
+  })
+
+  it('この端末の解答が前の Gist より少なければ、版が同じでも読んで合わせる（Gist の記録を減らさない）', async () => {
+    const gh = fakeGitHub()
+    gh.set('g0', { [SYNC_FILE]: '' })
+    const pc = memoryRepo({ ...empty(), attempts: [makeAttempt('A', 'correct'), makeAttempt('B', 'wrong')] })
+    const base = { fetch: gh.fetch, base: pc, lock: noLock, token: TOKEN, gistId: 'g0', removed: NO_REMOVALS, now: () => new Date() }
+    const first = await syncWithGist(base)
+    pc.data.attempts = [makeAttempt('C', 'correct')]
+    const second = await syncWithGist({ ...base, known: first.known, dirty: true })
+    expect(second.read).toBe(true)
+    expect(pc.data.attempts).toHaveLength(3)
+  })
+
   it('鍵がちがえば、理由を言って止まる（端末の記録は変えない）', async () => {
     const gh = fakeGitHub()
     gh.gists.set('g0', { [SYNC_FILE]: '' })
@@ -213,6 +278,35 @@ describe('createGistSync', () => {
     await pc.syncNow()
     expect(pcBase.data.flags).toHaveLength(0)
     expect(phoneBase.data.flags).toHaveLength(0)
+  })
+
+  it('解いた分は印を付けておき、そろえるときに送る。そろえたあとは、変わっていなければ読まない', async () => {
+    const gh = fakeGitHub()
+    const storage = memoryStorage()
+    const pcBase = memoryRepo()
+    const pc = createGistSync(pcBase, { storage, fetch: gh.fetch, autoStart: false })
+    await pc.connect(TOKEN)
+    const reads = gh.reads()
+    const writes = gh.writes()
+
+    await pc.syncNow()
+    expect([gh.reads(), gh.writes()]).toEqual([reads, writes])
+
+    await pc.repo.recordAnswer(makeAttempt('A', 'correct'), makeCard('A'))
+    expect(JSON.parse(storage.getItem('boki2-gist-sync')!).dirty).toBe(true)
+    await pc.syncNow()
+    expect(gh.reads()).toBe(reads)
+    expect(gh.writes()).toBe(writes + 1)
+    expect(JSON.parse(storage.getItem('boki2-gist-sync')!).dirty).toBe(false)
+
+    // ほかの端末で解いた分は、版が変わるので読んで入る
+    const phoneBase = memoryRepo()
+    const phone = createGistSync(phoneBase, { storage: memoryStorage(), fetch: gh.fetch, autoStart: false })
+    await phone.connect(TOKEN)
+    await phone.repo.recordAnswer(makeAttempt('B', 'wrong'), makeCard('B'))
+    await phone.syncNow()
+    await pc.syncNow()
+    expect(pcBase.data.attempts.map((a) => a.questionId).sort()).toEqual(['A', 'B'])
   })
 
   it('同期をやめると、つないでいない状態にもどる', async () => {

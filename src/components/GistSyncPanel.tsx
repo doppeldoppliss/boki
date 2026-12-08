@@ -24,7 +24,7 @@ export function GistSyncPanel() {
     if (error) setMessage(error)
     else {
       setToken('')
-      setMessage('つなぎました。これからは、開いたときと解いたあとに自動でそろえます。')
+      setMessage('つなぎました。これからは、開いたとき・閉じるとき・解いているあいだは10分ごとに、自動でそろえます。')
     }
   }
 
@@ -39,6 +39,9 @@ export function GistSyncPanel() {
         <>
           <p className="mt-3 text-sm" role="status">
             {status.syncing ? 'そろえています…' : status.lastSyncAt ? `${timeText(status.lastSyncAt)} にそろえました。` : 'まだそろえていません。'}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            開いたとき・閉じるとき・解いているあいだは10分ごとにそろえます（通信量を抑えるため）。別の端末で解いた分をすぐ見たいときは「今すぐそろえる」を押してください。
           </p>
           {status.error && (
             <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800" role="alert">

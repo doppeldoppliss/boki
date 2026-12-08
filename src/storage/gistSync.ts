@@ -18,8 +18,13 @@ const CONFIG_KEY = 'boki2-gist-sync'
 const REMOVED_KEY = 'boki2-gist-sync-removed'
 /** 記録を書いてから、そろえるまで待つ時間（続けて解いているあいだは、まとめて1回にする） */
 const PUSH_DELAY_MS = 4000
-/** 画面に戻ったとき、前回からこれだけたっていれば、そろえ直す */
-const RESYNC_AFTER_MS = 30_000
+/**
+ * 解いているあいだは、前にそろえてからこれだけたつまで Gist に送らない（記録をまるごと送るので、スマホの通信量を抑えるため。
+ * 2026-12-09 本人の希望。docs/plan.md 6章50）。アプリを閉じる・裏に回すときは、待たずに送る
+ */
+const PUSH_INTERVAL_MS = 10 * 60_000
+/** 画面に戻ったとき、前回からこれだけたっていれば、そろえ直す（Gist が変わっていなければ、小さな問い合わせ1回ですむ） */
+const RESYNC_AFTER_MS = 60_000
 
 /** 消した印。キーは疑義の印なら問題ID、模試・大問の記録なら uid。値は消した日時（ISO） */
 export interface Removals {
@@ -110,7 +115,12 @@ function headers(token: string): HeadersInit {
 async function call(fetchFn: Fetch, token: string, path: string, init: RequestInit = {}): Promise<unknown> {
   let res: Response
   try {
-    res = await fetchFn(`${API}${path}`, { ...init, headers: { ...headers(token), ...(init.body ? { 'Content-Type': 'application/json' } : {}) } })
+    // ブラウザの控え（GitHub の返事は60秒とっておかれる）を使うと、ほかの端末が送った記録に気づくのが遅れるので使わない
+    res = await fetchFn(`${API}${path}`, {
+      ...init,
+      cache: 'no-store',
+      headers: { ...headers(token), ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
+    })
   } catch {
     throw new SyncError('通信できませんでした（電波のない所では、つながったときにそろえます）。')
   }
@@ -129,26 +139,49 @@ interface GistFile {
 interface Gist {
   id: string
   files: Record<string, GistFile | null>
+  /** 版の一覧（新しい順） */
+  history?: { version?: string }[]
 }
 
-/** Gist の記録ファイルの中身を取ってくる（大きいときは raw_url から） */
-async function readGist(fetchFn: Fetch, token: string, gistId: string): Promise<string> {
+const versionOf = (gist: Gist): string | undefined => gist.history?.[0]?.version
+
+/** Gist のいまの版（中身は取ってこない。小さな問い合わせ） */
+async function latestVersion(fetchFn: Fetch, token: string, gistId: string): Promise<string | undefined> {
+  const list = (await call(fetchFn, token, `/gists/${gistId}/commits?per_page=1`)) as { version?: string }[]
+  return Array.isArray(list) ? list[0]?.version : undefined
+}
+
+/** Gist の記録ファイルの中身と版を取ってくる（大きいときは raw_url から） */
+async function readGist(fetchFn: Fetch, token: string, gistId: string): Promise<{ text: string; version: string | undefined }> {
   const gist = (await call(fetchFn, token, `/gists/${gistId}`)) as Gist
+  const version = versionOf(gist)
   const file = gist.files[SYNC_FILE]
-  if (!file) return ''
-  if (!file.truncated) return file.content ?? ''
+  if (!file) return { text: '', version }
+  if (!file.truncated) return { text: file.content ?? '', version }
   if (!file.raw_url) throw new SyncError('Gist の記録ファイルを読めませんでした。')
   try {
-    const res = await fetchFn(file.raw_url)
+    const res = await fetchFn(file.raw_url, { cache: 'no-store' })
     if (!res.ok) throw new Error()
-    return await res.text()
+    return { text: await res.text(), version }
   } catch {
     throw new SyncError('Gist の記録ファイルを読めませんでした。')
   }
 }
 
-async function writeGist(fetchFn: Fetch, token: string, gistId: string, content: string): Promise<void> {
-  await call(fetchFn, token, `/gists/${gistId}`, { method: 'PATCH', body: JSON.stringify({ files: { [SYNC_FILE]: { content } } }) })
+/** 書いて、書いたあとの版を返す */
+async function writeGist(fetchFn: Fetch, token: string, gistId: string, content: string): Promise<string | undefined> {
+  const gist = (await call(fetchFn, token, `/gists/${gistId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ files: { [SYNC_FILE]: { content } } }),
+  })) as Gist
+  // 返事に版が入っていなければ、問い合わせて確かめる
+  return versionOf(gist) ?? (await latestVersion(fetchFn, token, gistId))
+}
+
+/** 前にそろえたときの Gist（この版のときの解答の数）。これと版が同じなら、Gist を読まずにすむ */
+export interface KnownRemote {
+  version: string
+  attempts: number
 }
 
 /** 鍵の持ち主の Gist から、同期用のものを探す。なければ秘密の Gist を作る */
@@ -169,6 +202,11 @@ export async function findOrCreateGist(fetchFn: Fetch, token: string, initialCon
 /**
  * 1回そろえる。Gist を読み、この端末の記録と合わせて書き戻し、Gist にも戻す（変わったときだけ）。
  * lock の中では、端末の記録を読んでから書き戻すまでのあいだに、ほかの書き込みが入らない。
+ *
+ * 通信量を抑えるため、前にそろえたときから Gist の版が変わっていなければ（ほかの端末が送っていなければ）、Gist を読まない。
+ * そのときは、この端末で記録が増えていれば（dirty）この端末の記録をそのまま送り、増えていなければ何もしない。
+ * この端末の記録は、前にそろえたときの Gist の記録をすべて含んでいるはずなので、読まずに送っても Gist の記録は減らない
+ * （念のため、この端末の解答の数が前の Gist より少なければ、読んで合わせる）。
  */
 export async function syncWithGist(deps: {
   fetch: Fetch
@@ -178,8 +216,33 @@ export async function syncWithGist(deps: {
   gistId: string
   removed: Removals
   now: () => Date
-}): Promise<{ changedLocal: boolean; pushed: boolean; removed: Removals }> {
-  const remote = parseSyncFile(await readGist(deps.fetch, deps.token, deps.gistId))
+  /** 前にそろえたときの Gist。なければ必ず読む */
+  known?: KnownRemote | null
+  /** 前にそろえてから、この端末で記録を書いたか */
+  dirty?: boolean
+}): Promise<{ changedLocal: boolean; pushed: boolean; read: boolean; removed: Removals; known: KnownRemote | null }> {
+  const known = deps.known ?? null
+  if (known) {
+    const version = await latestVersion(deps.fetch, deps.token, deps.gistId)
+    if (version === known.version) {
+      if (!deps.dirty) return { changedLocal: false, pushed: false, read: false, removed: deps.removed, known }
+      const local = await deps.lock(() => deps.base.exportRecords())
+      if (local.attempts.length >= known.attempts) {
+        const records = applyRemovals(local, deps.removed)
+        const next = await writeGist(deps.fetch, deps.token, deps.gistId, buildSyncFile(records, deps.removed, deps.now()))
+        return {
+          changedLocal: false,
+          pushed: true,
+          read: false,
+          removed: deps.removed,
+          known: next === undefined ? null : { version: next, attempts: records.attempts.length },
+        }
+      }
+    }
+  }
+
+  const { text, version } = await readGist(deps.fetch, deps.token, deps.gistId)
+  const remote = parseSyncFile(text)
   if (typeof remote === 'string') throw new SyncError(remote)
   const removed = mergeRemovals(deps.removed, remote.removed)
   const { merged, changedLocal } = await deps.lock(async () => {
@@ -190,8 +253,14 @@ export async function syncWithGist(deps: {
     return { merged, changedLocal }
   })
   const pushed = !sameRecords(merged, remote.records) || !sameRemovals(removed, remote.removed)
-  if (pushed) await writeGist(deps.fetch, deps.token, deps.gistId, buildSyncFile(merged, removed, deps.now()))
-  return { changedLocal, pushed, removed }
+  const next = pushed ? await writeGist(deps.fetch, deps.token, deps.gistId, buildSyncFile(merged, removed, deps.now())) : version
+  return {
+    changedLocal,
+    pushed,
+    read: true,
+    removed,
+    known: next === undefined ? null : { version: next, attempts: (pushed ? merged : remote.records).attempts.length },
+  }
 }
 
 // ---- 端末での動き（設定の保存・自動でそろえる・画面への知らせ） ----
@@ -200,6 +269,10 @@ interface SyncConfig {
   token: string
   gistId: string
   lastSyncAt?: string
+  /** 前にそろえたときの Gist（版が同じなら読まずにすむ） */
+  known?: KnownRemote | null
+  /** 前にそろえてから、この端末で記録を書いたか（まだ Gist に送っていない分があるか） */
+  dirty?: boolean
 }
 
 export interface SyncStatus {
@@ -273,14 +346,35 @@ export function createGistSync(base: StudyRepo, env: { storage: Storage | null; 
     syncing = true
     error = null
     notify()
+    // そろえている最中に書いた分は、次の回に送る（dirty を先に下ろし、最中の書き込みでまた立てる）
+    const wasDirty = config.dirty === true
+    config = { ...config, dirty: false }
+    write(CONFIG_KEY, config)
     try {
-      const result = await syncWithGist({ fetch: env.fetch, base, lock, token: config.token, gistId: config.gistId, removed: removals(), now: () => new Date() })
-      write(REMOVED_KEY, result.removed)
-      config = { ...config, lastSyncAt: new Date().toISOString() }
-      write(CONFIG_KEY, config)
+      const result = await syncWithGist({
+        fetch: env.fetch,
+        base,
+        lock,
+        token: config.token,
+        gistId: config.gistId,
+        removed: removals(),
+        now: () => new Date(),
+        known: config.known ?? null,
+        dirty: wasDirty,
+      })
+      // そろえている最中に消した印も残す
+      write(REMOVED_KEY, mergeRemovals(removals(), result.removed))
+      if (config) {
+        config = { ...config, lastSyncAt: new Date().toISOString(), known: result.known }
+        write(CONFIG_KEY, config)
+      }
       if (result.changedLocal && typeof window !== 'undefined') window.dispatchEvent(new Event(SYNCED_EVENT))
     } catch (e) {
       error = e instanceof SyncError ? e.message : 'そろえられませんでした。'
+      if (config && wasDirty) {
+        config = { ...config, dirty: true }
+        write(CONFIG_KEY, config)
+      }
     } finally {
       syncing = false
       notify()
@@ -291,18 +385,25 @@ export function createGistSync(base: StudyRepo, env: { storage: Storage | null; 
     }
   }
 
+  /** 送っていない分を、前にそろえてから PUSH_INTERVAL_MS たったころに送る（解き続けているあいだは、まとめて1回にする） */
   const schedule = () => {
     if (!config) return
     if (timer) clearTimeout(timer)
+    const last = config.lastSyncAt ? Date.parse(config.lastSyncAt) : 0
+    const wait = Math.max(PUSH_DELAY_MS, last + PUSH_INTERVAL_MS - Date.now())
     timer = setTimeout(() => {
       timer = null
       void syncNow()
-    }, PUSH_DELAY_MS)
+    }, wait)
   }
 
-  /** 書き込みは lock の中で行い、終わったら少し待ってそろえる */
+  /** 書き込みは lock の中で行い、送っていない分があると印を付けて、あとでそろえる */
   const written = <A extends unknown[]>(fn: (...args: A) => Promise<void>) => async (...args: A) => {
     await lock(() => fn(...args))
+    if (config && !config.dirty) {
+      config = { ...config, dirty: true }
+      write(CONFIG_KEY, config)
+    }
     schedule()
   }
 
@@ -326,9 +427,9 @@ export function createGistSync(base: StudyRepo, env: { storage: Storage | null; 
     // 開いたとき・画面に戻ったとき・電波が戻ったときにそろえる
     setTimeout(() => void syncNow(), 1000)
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden' && timer) {
-        // 裏に回る前に、待っていた分をすぐ送る
-        clearTimeout(timer)
+      if (document.visibilityState === 'hidden' && config?.dirty) {
+        // 閉じる・裏に回る前に、送っていない分をすぐ送る
+        if (timer) clearTimeout(timer)
         timer = null
         void syncNow()
       } else if (document.visibilityState === 'visible') {
