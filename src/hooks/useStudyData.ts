@@ -2,9 +2,21 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { CardState } from '../domain/leitner'
 import type { Attempt, Flag, SessionState, StudySettings } from '../domain/records'
+import { allQuestions, sisterUnits } from '../data'
+import { shareSisterCards } from '../domain/sisters'
 import { repo } from '../storage'
 
+/**
+ * 復習箱を読み込む。姉妹問題の組は、組の中でいちばん最近解いた問題の状態を組の全問で共有する（docs/plan.md 6章41）。
+ * 画面は、保存したままの記録ではなく、この形を使う（出題・数・復習の期日）
+ */
+export async function loadCards(): Promise<Map<string, CardState>> {
+  const list = await repo.getCards()
+  return shareSisterCards(allQuestions, new Map(list.map((c) => [c.questionId, c])), sisterUnits)
+}
+
 export interface StudyData {
+  /** 姉妹問題の組で共有した復習箱（loadCards） */
   cards: Map<string, CardState>
   attempts: Attempt[]
   flags: Flag[]
@@ -14,13 +26,13 @@ export interface StudyData {
 
 export async function loadStudyData(): Promise<StudyData> {
   const [cards, attempts, flags, settings, session] = await Promise.all([
-    repo.getCards(),
+    loadCards(),
     repo.getAttempts(),
     repo.getFlags(),
     repo.getSettings(),
     repo.getSession(),
   ])
-  return { cards: new Map(cards.map((c) => [c.questionId, c])), attempts, flags, settings, session }
+  return { cards, attempts, flags, settings, session }
 }
 
 /** data が null のあいだは読み込み中。error は保存領域が使えないときなど */

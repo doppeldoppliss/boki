@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { FIELD_NAMES, allQuestions, topics } from '../data'
+import { FIELD_NAMES, allQuestions, sisterUnits, topics } from '../data'
 import { EXAM_PARTS, examPartsOf, matchesParts, normalizeParts } from '../domain/examPart'
 import type { ExamPart } from '../domain/examPart'
 import type { SetupOptions } from '../domain/records'
@@ -9,6 +9,7 @@ import { masteryByTopic } from '../domain/stats'
 import type { Field, Question } from '../domain/types'
 import { MasteryBar, MasteryLegend } from '../components/MasteryBar'
 import { useStudyData } from '../hooks/useStudyData'
+import { unitPool } from '../domain/sisters'
 import { repo } from '../storage'
 
 const FIELDS: Field[] = ['commercial', 'industrial']
@@ -50,7 +51,8 @@ export function SetupScreen() {
   const solvedByTopic = new Map<string, number>()
   const countByPart = new Map<ExamPart, number>()
   const inParts: Question[] = []
-  for (const q of pool) {
+  // 姉妹問題の組は1問と数える（docs/plan.md 6章41）
+  for (const q of unitPool(pool, sisterUnits)) {
     if (options.excludeRevised && q.revision2027 !== null) continue
     for (const part of examPartsOf(q)) countByPart.set(part, (countByPart.get(part) ?? 0) + 1)
     if (!matchesParts(q, parts)) continue
@@ -62,7 +64,7 @@ export function SetupScreen() {
   const mastery = masteryByTopic(inParts, data.cards)
   const anySolved = solvedByTopic.size > 0
   const selected = new Set(options.topics)
-  const matched = matchSetup(pool, options).length
+  const matched = unitPool(matchSetup(pool, options), sisterUnits).length
 
   const setParts = (next: ExamPart[]) => {
     const { parts: _removed, ...rest } = options
@@ -94,7 +96,7 @@ export function SetupScreen() {
   const allTopicIds = selectableTopics()
 
   const start = async () => {
-    const session = startEndless(pool, data.cards, options, new Date())
+    const session = startEndless(pool, data.cards, options, new Date(), Math.random, sisterUnits)
     if (!session) return
     await repo.saveSettings({ ...data.settings, lastSetup: options })
     await repo.saveSession(session)

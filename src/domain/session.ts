@@ -3,6 +3,8 @@ import { matchesParts, normalizeParts } from './examPart'
 import { isDue, studyDay } from './leitner'
 import type { CardState } from './leitner'
 import type { SessionState, SetupOptions } from './records'
+import { unitKey } from './sisters'
+import type { SisterUnits } from './sisters'
 import type { Question } from './types'
 
 /** 1回の「今日の復習」で出す上限 */
@@ -47,13 +49,31 @@ export function pickForReview(
   cards: ReadonlyMap<string, CardState>,
   today: string,
   random: () => number = Math.random,
+  /** 姉妹問題の組。組からは1問だけ出す（cards は組で共有したもの。domain/sisters.ts） */
+  units?: SisterUnits,
 ): Question[] {
-  const due = dueQuestions(pool, cards, today).sort((a, b) => {
+  const due = oneOfEachUnit(shuffle(dueQuestions(pool, cards, today), random), cards, units).sort((a, b) => {
     const ca = cards.get(a.id)
     const cb = cards.get(b.id)
     return (ca?.box ?? 1) - (cb?.box ?? 1) || (ca?.dueDay ?? '').localeCompare(cb?.dueDay ?? '')
   })
   return keepGroupsTogether(shuffle(due.slice(0, REVIEW_LIMIT), random), pool)
+}
+
+/**
+ * 姉妹問題の組から1問だけを残す。前回解いた問題（共有した記録の questionId）とは別の問題を先に選ぶ。
+ * list の順（呼ぶ側で混ぜておく）は保つ
+ */
+function oneOfEachUnit(list: readonly Question[], cards: ReadonlyMap<string, CardState>, units: SisterUnits | undefined): Question[] {
+  if (!units) return [...list]
+  const chosen = new Map<string, Question>()
+  for (const q of list) {
+    const key = unitKey(units, q.id)
+    const known = chosen.get(key)
+    if (!known || (cards.get(known.id)?.questionId === known.id && cards.get(q.id)?.questionId !== q.id)) chosen.set(key, q)
+  }
+  const keep = new Set(chosen.values())
+  return list.filter((q) => keep.has(q))
 }
 
 /**
@@ -120,8 +140,9 @@ export function startEndless(
   options: SetupOptions,
   now: Date,
   random: () => number = Math.random,
+  units?: SisterUnits,
 ): SessionState | null {
-  const first = pickNext(pool, cards, options, studyDay(now), [], random)
+  const first = pickNext(pool, cards, options, studyDay(now), [], random, units)
   if (!first) return null
   return { mode: 'custom', questionIds: [first.id], index: 0, results: [], startedAt: now.toISOString(), setup: options }
 }
@@ -136,6 +157,8 @@ export function startEndless(
  * - それ以外は乱数で選ぶ（期日・箱・習得は見ない）
  * - 直前に出した問題は、ほかに問題があるかぎり続けて出さない
  * - 同じ資料（groupId）の問いは、問題データの順に続けて出す。資料の問いをすべて出し終えるまで、ほかの問題をはさまない
+ * - 姉妹問題の組（units）は1問として扱う：出した回数・直前の問題・今日解いたかは組で数え、組の中では前回と別の問題を先に出す
+ *   （cards は組で共有したもの。domain/sisters.ts の shareSisterCards）
  * 設定に合う問題が1問もなければ null。
  */
 export function pickNext(
@@ -146,14 +169,20 @@ export function pickNext(
   /** この出題でこれまでに出した問題のID（出した順） */
   asked: readonly string[],
   random: () => number = Math.random,
+  units?: SisterUnits,
 ): Question | null {
   const matched = matchSetup(pool, options)
   const last = asked[asked.length - 1]
-  const candidates = matched.length > 1 ? matched.filter((q) => q.id !== last) : matched
+  const key = (id: string): string => unitKey(units, id)
+  const lastKey = last === undefined ? undefined : key(last)
+  const others = matched.filter((q) => key(q.id) !== lastKey)
+  const candidates = others.length > 0 ? others : matched
 
   const times = new Map<string, number>()
-  for (const id of asked) times.set(id, (times.get(id) ?? 0) + 1)
-  const timesOf = (q: Question): number => times.get(q.id) ?? 0
+  for (const id of asked) times.set(key(id), (times.get(key(id)) ?? 0) + 1)
+  const timesOf = (q: Question): number => times.get(key(q.id)) ?? 0
+  /** 組の中で、前回解いた問題なら 1（別の問題を先に出す） */
+  const lastOfUnit = (q: Question): number => (units?.has(q.id) && cards.get(q.id)?.questionId === q.id ? 1 : 0)
 
   /** 今日すでに解いた問題か（ほかの出題で解いた分も含む） */
   const answeredToday = (q: Question): number => {
@@ -177,8 +206,8 @@ export function pickNext(
   }
 
   const [first] = shuffle(candidates, random)
-    .map((q) => ({ q, times: timesOf(q), order: order(q), today: answeredToday(q) }))
-    .sort((a, b) => a.times - b.times || a.order - b.order || a.today - b.today)
+    .map((q) => ({ q, times: timesOf(q), order: order(q), today: answeredToday(q), lastOfUnit: lastOfUnit(q) }))
+    .sort((a, b) => a.times - b.times || a.order - b.order || a.today - b.today || a.lastOfUnit - b.lastOfUnit)
   const picked = first?.q ?? null
 
   // 資料つきの問いが選ばれたら、その資料の最初の問い（まだ出した回数が少ないもの）から始める
@@ -215,11 +244,12 @@ export function startRetry(session: Pick<SessionState, 'questionIds' | 'results'
   return { mode: 'retry', questionIds, index: 0, results: [], startedAt: now.toISOString() }
 }
 
-/** いま何周目か（その位置の問題が、この出題の中で何回目の出題か） */
-export function lapNumber(questionIds: readonly string[], index: number): number {
+/** いま何周目か（その位置の問題が、この出題の中で何回目の出題か。姉妹問題の組は1問と数える） */
+export function lapNumber(questionIds: readonly string[], index: number, units?: SisterUnits): number {
   const id = questionIds[index]
   if (id === undefined) return 1
+  const key = unitKey(units, id)
   let lap = 0
-  for (let i = 0; i <= index; i++) if (questionIds[i] === id) lap++
+  for (let i = 0; i <= index; i++) if (unitKey(units, questionIds[i] ?? '') === key) lap++
   return lap
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { formatAmount } from '../domain/amount'
-import { unbalancedTotals } from '../domain/scoring'
+import { journalTotals } from '../domain/scoring'
 import type { JournalCorrections, JournalLineInput, JournalMarks, JournalResponse, LineCorrection } from '../domain/scoring'
 import { AccountSheet } from './AccountSheet'
 import { AmountInput } from './AmountInput'
@@ -30,7 +30,8 @@ interface Props {
   /** 金額の欄で Enter を押し、もう埋める欄がないとき（「解答する」と同じにする） */
   onComplete?: () => void
   /**
-   * 借方と貸方の合計を確かめて助ける（一問一答）。合わないあいだは知らせ、最後の Enter ですぐ解答せずに行を足す。
+   * 借方と貸方の合計を右上に出す（一問一答）。知らせるためだけで、色や警告は出さない。
+   * 合わないまま解答したときに一度だけ確かめるのは PlayScreen（2026-12-08 本人の希望。docs/plan.md 6章42）。
    * 大問まるごと・模試の答案では使わない（本試験の画面に、この助けはないため）
    */
   balanceCheck?: boolean
@@ -116,8 +117,7 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
   /**
    * 金額の欄で Enter を押したとき：次にまだ埋めていない欄へ進む（科目なら選ぶ欄を開き、金額なら移る）。
    * 埋める欄が残っていなければ onComplete（解答する）。空の行（2行目以降で何も入れていない行）は飛ばす。
-   * ただし借方と貸方の合計が合っていなければ、すぐには解答せず、合計の少ない側に行を足して科目を選ぶ欄を開く
-   * （3行目の入れ忘れで採点されないように。足した行が空のままもう一度 Enter を押したら解答する。解答の前にも一度知らせる）
+   * 借方と貸方の合計が合っていないときは、解答の前に一度だけ確かめる（PlayScreen）
    */
   const goNext = (side: Side, index: number) => {
     const fields: { side: Side; index: number; kind: 'account' | 'amount' }[] = []
@@ -133,16 +133,6 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
       const line = value[f.side][f.index]
       return f.kind === 'account' ? line?.account === null : line?.amount === null
     })
-    const totals = balanceCheck ? unbalancedTotals(value) : null
-    if (!next && totals) {
-      const short: Side = totals.debit < totals.credit ? 'debit' : 'credit'
-      const lines = value[short]
-      if (lines.length < maxRows && !lines.some((line, i) => i > 0 && isBlank(line))) {
-        addLine(short)
-        setPicking({ side: short, index: lines.length })
-        return
-      }
-    }
     if (!next) {
       ;(document.activeElement as HTMLElement | null)?.blur()
       onComplete?.()
@@ -153,11 +143,17 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
   }
 
   const pickingLine = picking ? value[picking.side][picking.index] : undefined
-  const unbalanced = marked || !balanceCheck ? null : unbalancedTotals(value)
+  // 借方・貸方の合計（知らせるだけ。合っていなくても色を変えない）
+  const totals = marked || !balanceCheck ? null : journalTotals(value)
 
   return (
     // 枠の幅で並べ方を決める（@container）
     <div ref={root} className="@container">
+      {totals && (
+        <p className="mb-1 text-right text-xs text-slate-500 tabular-nums">
+          借方 {formatAmount(totals.debit)} ／ 貸方 {formatAmount(totals.credit)}
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-2 @2xl:gap-4">
         {(['debit', 'credit'] as const).map((side) => (
           <section key={side} aria-label={SIDE_NAMES[side]} className="min-w-0">
@@ -263,13 +259,6 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
           </section>
         ))}
 
-        {/* 借方と貸方の合計が合わないあいだは知らせる（行の入れ忘れ・金額の打ちまちがいに気づけるように） */}
-        {unbalanced && (
-          <p className="col-span-2 rounded-lg bg-amber-50 px-3 py-1.5 text-sm text-amber-900" role="status">
-            合計が合っていません（借方 <span className="tabular-nums">{formatAmount(unbalanced.debit)}</span>・貸方{' '}
-            <span className="tabular-nums">{formatAmount(unbalanced.credit)}</span>）
-          </p>
-        )}
 
         {/* 選ぶ欄は借方・貸方の下に、重ねずに開く（問題文を見ながら選べる） */}
         {picking && (

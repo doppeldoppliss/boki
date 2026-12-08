@@ -3,6 +3,8 @@
 import type { Account, ExamSet, MockExam, Question, Topic } from '../domain/types'
 import accountsJson from '../../data/accounts.json'
 import topicsJson from '../../data/topics.json'
+import sistersJson from '../../data/sisters.json'
+import { buildSisterUnits } from '../domain/sisters'
 
 const questionModules = import.meta.glob<Question[]>('../../data/questions/**/*.json', {
   eager: true,
@@ -42,3 +44,7 @@ export const setById = new Map(allSets.map((s) => [s.id, s]))
 export const allMocks: MockExam[] = Object.values(mockModules).sort((a, b) => a.id.localeCompare(b.id))
 
 export const mockById = new Map(allMocks.map((m) => [m.id, m]))
+
+// ---- 姉妹問題の組（docs/plan.md 6章41）。組は1つの問題として数え、復習箱も組で共有する（domain/sisters.ts） ----
+
+export const sisterUnits = buildSisterUnits(sistersJson as { id: string; questions: string[] }[])

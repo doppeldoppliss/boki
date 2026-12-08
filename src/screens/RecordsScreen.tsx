@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router'
 import { CorrectAnswer } from '../components/AnswerView'
 import { MasteryBar, MasteryLegend } from '../components/MasteryBar'
 import { Sentences } from '../components/Sentences'
-import { allQuestions, questionById, topicById, topics } from '../data'
+import { allQuestions, questionById, sisterUnits, topicById, topics } from '../data'
 import { studyDay } from '../domain/leitner'
 import { buildExport, mergeRecords, parseExport } from '../domain/records'
 import type { SessionState } from '../domain/records'
@@ -22,6 +22,7 @@ import {
   weakTopics,
 } from '../domain/stats'
 import { useStudyData } from '../hooks/useStudyData'
+import { unitAttempts, unitPool } from '../domain/sisters'
 import { repo } from '../storage'
 import { loadUiPref, saveUiPref } from '../storage/uiPrefs'
 import { percent } from './HomeScreen'
@@ -39,15 +40,17 @@ export function RecordsScreen() {
   // 論点ごとの正答率と苦手の判定は、論点ごとの直近の解答で出す（同じ日の解き直しは1回目だけ）。通算は小さく添える
   const byTopic = accuracyByTopic(recentAttemptsByTopic(data.attempts, questionById), questionById)
   // 初見正答率：各問題をはじめて解いたときだけで出す（本番に近い数字）
-  const byTopicFirst = accuracyByTopic(firstAttempts(data.attempts, questionById), questionById)
+  // 姉妹問題の組は1問と数える（docs/plan.md 6章41）
+  const byTopicFirst = accuracyByTopic(firstAttempts(unitAttempts(data.attempts, allQuestions, sisterUnits), questionById), questionById)
   const weak = weakTopics(byTopic)
   const today = studyDay(new Date())
   const mistakes = recentMistakes(data.attempts, questionById, today)
   // 論点ごとに、一度でも解いた問題の数（過去問道場の「達成度」にあたる）
   const pool = playable(allQuestions, data.settings.includeDraft)
-  const coverage = coverageByTopic(pool, data.cards)
+  const units = unitPool(pool, sisterUnits)
+  const coverage = coverageByTopic(units, data.cards)
   // 論点ごとの定着度（復習箱のどこまで進んだか）
-  const mastery = masteryByTopic(pool, data.cards)
+  const mastery = masteryByTopic(units, data.cards)
   const poolTopics = topics.filter((t) => coverage.has(t.id))
   const flags = [...data.flags].sort((a, b) => b.flaggedAt.localeCompare(a.flaggedAt))
 
@@ -86,7 +89,7 @@ export function RecordsScreen() {
   /** 苦手論点だけを、問数を決めずに解く（前回「範囲を選ぶ」で選んだ範囲は変えない） */
   const practice = async (topicId: string) => {
     const pool = playable(allQuestions, data.settings.includeDraft)
-    const next = startEndless(pool, data.cards, { topics: [topicId], excludeRevised: data.settings.lastSetup?.excludeRevised ?? false }, new Date())
+    const next = startEndless(pool, data.cards, { topics: [topicId], excludeRevised: data.settings.lastSetup?.excludeRevised ?? false }, new Date(), Math.random, sisterUnits)
     if (!next) return
     await repo.saveSession(next)
     navigate('/play')
@@ -282,7 +285,7 @@ export function RecordsScreen() {
           </p>
         )}
         <p className="mt-3 text-xs text-slate-500">
-          解答の記録 {data.attempts.length}件 ／ 解いた問題 {data.cards.size}問
+          解答の記録 {data.attempts.length}件 ／ 解いた問題 {unitPool(allQuestions, sisterUnits).filter((q) => data.cards.has(q.id)).length}問
         </p>
         <p className="mt-1 text-xs text-slate-500">
           最後に書き出した日：

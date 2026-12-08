@@ -7,7 +7,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { CalculatorButton } from '../components/Calculator'
 import { SetAnswer, SetExplanation } from '../components/exam/SetAnswer'
 import { SetMaterials } from '../components/exam/SetMaterials'
-import { allQuestions, mockById, setById, topicById } from '../data'
+import { allQuestions, mockById, setById, sisterUnits, topicById } from '../data'
 import { nextAttemptNo, unfinishedAttempt } from '../domain/examFlow'
 import { PASS_LINE, VERDICT_LABEL, firstUnanswered, inputIssues, missedByTopic, partName, partPoints, scoreMock, scoreSet } from '../domain/examScore'
 import type { SetScore, Verdict } from '../domain/examScore'
@@ -785,7 +785,7 @@ function Result({ target, attempt }: { target: Target; attempt: ExamAttempt }) {
   const practice = async (topicId: string) => {
     const data = await loadStudyData()
     const pool = playable(allQuestions, data.settings.includeDraft)
-    const next = startEndless(pool, data.cards, { topics: [topicId], excludeRevised: data.settings.lastSetup?.excludeRevised ?? false }, new Date())
+    const next = startEndless(pool, data.cards, { topics: [topicId], excludeRevised: data.settings.lastSetup?.excludeRevised ?? false }, new Date(), Math.random, sisterUnits)
     if (!next) {
       setPracticeError('この論点の一問一答は、いまはありません。')
       return

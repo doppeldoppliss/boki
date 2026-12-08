@@ -1,6 +1,6 @@
 import { Link, useNavigate } from 'react-router'
 import { InstallHint } from '../components/InstallHint'
-import { FIELD_NAMES, allQuestions, questionById, topicById, topics } from '../data'
+import { FIELD_NAMES, allQuestions, questionById, sisterUnits, topicById, topics } from '../data'
 import { EXAM_PARTS, normalizeParts, partNames } from '../domain/examPart'
 import type { ExamPart } from '../domain/examPart'
 import { daysBetween, studyDay } from '../domain/leitner'
@@ -24,6 +24,7 @@ import {
   weakTopics,
 } from '../domain/stats'
 import { useStudyData } from '../hooks/useStudyData'
+import { unitAttempts, unitPool } from '../domain/sisters'
 import { repo } from '../storage'
 
 /** 「2027-02-14」を「2月14日」に */
@@ -59,12 +60,14 @@ export function HomeScreen() {
 
   const today = studyDay(new Date())
   const pool = playable(allQuestions, data.settings.includeDraft)
-  const boxes = summarizeBoxes(pool, data.cards, today)
-  const forecast = dueForecast(pool, data.cards, today)
+  // 数えるときは、姉妹問題の組を1問とする（docs/plan.md 6章41）。出題には pool と sisterUnits を渡す
+  const units = unitPool(pool, sisterUnits)
+  const boxes = summarizeBoxes(units, data.cards, today)
+  const forecast = dueForecast(units, data.cards, today)
   // 正答率は直近の解答で出し、通算は小さく添える（はじめのころのまちがいが、いつまでも残らないように）
   const recent = recentAttempts(data.attempts, questionById)
   // 初見正答率：各問題をはじめて解いたときだけで出す（本番は毎回はじめての問題なので、いちばん本番に近い数字）
-  const first = firstAttempts(data.attempts, questionById)
+  const first = firstAttempts(unitAttempts(data.attempts, allQuestions, sisterUnits), questionById)
   const overall = { recent: accuracyOf(recent), total: accuracyOf(data.attempts.filter((a) => questionById.has(a.questionId))), first: accuracyOf(first) }
   const byField = { recent: accuracyByField(recent, questionById), first: accuracyByField(first, questionById) }
   const byPart = { recent: accuracyByPart(recent, questionById), first: accuracyByPart(first, questionById) }
@@ -74,7 +77,7 @@ export function HomeScreen() {
   // 「すぐ始める」の範囲：前回「範囲を選ぶ」で選んだ範囲。初めてならすべての論点
   const setup = initialSetup(pool, data.settings.lastSetup)
   const matchedQuestions = matchSetup(pool, setup)
-  const matched = matchedQuestions.length
+  const matched = unitPool(matchedQuestions, sisterUnits).length
   // 論点の順に出すときだけ、次に出る新しい問題の論点を添える（ふだんは範囲の中からばらばらに出す）
   const nextTopic = setup.order === 'topic' ? nextNewTopic(matchedQuestions, data.cards) : null
   // 大問でしぼったときに1問もなくなる論点は、選んだ数に入れない
@@ -83,22 +86,22 @@ export function HomeScreen() {
   const allTopics = setup.topics.length === allTopicIds.length
   const setupParts = normalizeParts(setup.parts)
   const daysLeft = daysBetween(today, GOAL_DAY)
-  const pace = dailyPace(pool, data.cards, data.attempts, today)
+  const pace = dailyPace(units, data.cards, unitAttempts(data.attempts, pool, sisterUnits), today)
   const newDone = pace?.newDone ?? 0
   const newLeft = pace ? Math.max(0, pace.newTarget - pace.newDone) : 0
   const dayDone = boxes.due === 0 && newLeft === 0
   const streak = studyStreak(new Set(data.attempts.map((a) => a.day)), today)
   const calendar = studyCalendar(data.attempts, today)
   // 一度でも解いた問題の割合（全問を一巡できているか）
-  const solved = pool.length - boxes.unseen
-  const solvedRate = pool.length === 0 ? null : solved / pool.length
+  const solved = units.length - boxes.unseen
+  const solvedRate = units.length === 0 ? null : solved / units.length
   const draft = allQuestions.filter((q) => q.status === 'draft').length
   const verified = allQuestions.filter((q) => q.status === 'verified').length
   const excludeRevised = data.settings.lastSetup?.excludeRevised ?? false
 
   /** 問数を決めない出題を始める（「前回選んだ範囲」は変えない） */
   const startWith = async (options: SetupOptions) => {
-    const next = startEndless(pool, data.cards, options, new Date())
+    const next = startEndless(pool, data.cards, options, new Date(), Math.random, sisterUnits)
     if (!next) return
     await repo.saveSession(next)
     navigate('/play')
@@ -107,7 +110,7 @@ export function HomeScreen() {
   const startTopic = (topic: string) => startWith({ topics: [topic], excludeRevised })
 
   const startReview = async () => {
-    const picked = pickForReview(pool, data.cards, today)
+    const picked = pickForReview(pool, data.cards, today, Math.random, sisterUnits)
     if (picked.length === 0) return
     const next: SessionState = {
       mode: 'review',
@@ -235,7 +238,7 @@ export function HomeScreen() {
           <div className="flex items-baseline justify-between text-sm">
             <span className="font-bold">解いたことのある問題</span>
             <span className="tabular-nums">
-              <b className="text-base">{solved}</b> ／ {pool.length}問（{percent(solvedRate)}）
+              <b className="text-base">{solved}</b> ／ {units.length}問（{percent(solvedRate)}）
             </span>
           </div>
           <div className="mt-1 h-2 overflow-hidden rounded bg-slate-100">

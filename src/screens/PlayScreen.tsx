@@ -7,7 +7,7 @@ import { EMPTY_JOURNAL, JournalInput } from '../components/JournalInput'
 import { keepFocus } from '../components/keyLayers'
 import { NumericInput } from '../components/NumericInput'
 import { Sentences } from '../components/Sentences'
-import { FIELD_NAMES, allQuestions, questionById, topicById } from '../data'
+import { FIELD_NAMES, allQuestions, questionById, sisterUnits, topicById } from '../data'
 import { formatAmount } from '../domain/amount'
 import { applyAnswer, daysBetween, studyDay } from '../domain/leitner'
 import type { CardState } from '../domain/leitner'
@@ -17,8 +17,10 @@ import type { Attempt, AttemptResult, SessionState, StudySettings } from '../dom
 import { aggregateSide, hasDuplicatedAccount, isSwapped, journalCorrections, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreQuestion, unbalancedTotals, withoutBlankLines } from '../domain/scoring'
 import type { JournalResponse, NumericInput as NumericInputValue, QuestionResponse, ScoreResult } from '../domain/scoring'
 import { dueQuestions, lapNumber, matchSetup, missedIds, pickForReview, pickNext, playable, shuffle, startRetry } from '../domain/session'
+import { unitAttempts, unitKey, unitPool } from '../domain/sisters'
 import { pastRecordText, summarizeBoxes } from '../domain/stats'
 import type { Question } from '../domain/types'
+import { loadCards } from '../hooks/useStudyData'
 import { repo } from '../storage'
 
 /** 本試験の解答欄に合わせた、片側の行数の上限 */
@@ -52,18 +54,21 @@ export function PlayScreen() {
   const history = useRef<Map<string, Attempt[]>>(new Map())
 
   useEffect(() => {
-    Promise.all([repo.getSession(), repo.getSettings(), repo.getCards(), repo.getAttempts()])
-      .then(([loadedSession, loadedSettings, cardList, attempts]) => {
+    Promise.all([repo.getSession(), repo.getSettings(), loadCards(), repo.getAttempts()])
+      .then(([loadedSession, loadedSettings, cards, attempts]) => {
         const pool = playable(allQuestions, loadedSettings.includeDraft)
-        const cards = new Map(cardList.map((c) => [c.questionId, c]))
         const today = studyDay(new Date())
         // 復習の残りは、出題の範囲の中で数える（「すぐ始める」は範囲の外の問題を出さないため）
         const scope = loadedSession?.setup ? matchSetup(pool, loadedSession.setup) : pool
-        const pace = dailyPace(pool, cards, attempts, today)
+        // 姉妹問題の組は1問と数える
+        const pace = dailyPace(unitPool(pool, sisterUnits), cards, unitAttempts(attempts, pool, sisterUnits), today)
         const byQuestion = new Map<string, Attempt[]>()
-        for (const a of attempts) byQuestion.set(a.questionId, [...(byQuestion.get(a.questionId) ?? []), a])
+        for (const a of attempts) {
+          const key = unitKey(sisterUnits, a.questionId)
+          byQuestion.set(key, [...(byQuestion.get(key) ?? []), a])
+        }
         history.current = byQuestion
-        setProgress({ dueLeft: summarizeBoxes(scope, cards, today).due, newDone: pace?.newDone ?? 0, newTarget: pace?.newTarget ?? 0 })
+        setProgress({ dueLeft: summarizeBoxes(unitPool(scope, sisterUnits), cards, today).due, newDone: pace?.newDone ?? 0, newTarget: pace?.newTarget ?? 0 })
         setSettings(loadedSettings)
         setSession(loadedSession)
       })
@@ -106,8 +111,8 @@ export function PlayScreen() {
         includeDraft={settings.includeDraft}
         onReviewMore={async () => {
           // 「今日の復習だけ」は1回50問まで。残りがあれば、続けて次の回を始める
-          const cards = new Map((await repo.getCards()).map((c) => [c.questionId, c]))
-          const picked = pickForReview(playable(allQuestions, settings.includeDraft), cards, studyDay(new Date()))
+          const cards = await loadCards()
+          const picked = pickForReview(playable(allQuestions, settings.includeDraft), cards, studyDay(new Date()), Math.random, sisterUnits)
           if (picked.length === 0) return
           const next: SessionState = { mode: 'review', questionIds: picked.map((q) => q.id), index: 0, results: [], startedAt: new Date().toISOString() }
           await repo.saveSession(next)
@@ -133,9 +138,9 @@ export function PlayScreen() {
   const advance = async (result: AttemptResult, now: Date): Promise<SessionState> => {
     let questionIds = session.questionIds
     if (session.setup) {
-      const cards = new Map((await repo.getCards()).map((c) => [c.questionId, c]))
+      const cards = await loadCards()
       const pool = playable(allQuestions, settings.includeDraft)
-      const nextQuestion = pickNext(pool, cards, session.setup, studyDay(now), questionIds)
+      const nextQuestion = pickNext(pool, cards, session.setup, studyDay(now), questionIds, Math.random, sisterUnits)
       if (nextQuestion) questionIds = [...questionIds, nextQuestion.id]
     }
     const next: SessionState = { ...session, questionIds, index: session.index + 1, results: [...session.results, result] }
@@ -165,7 +170,8 @@ export function PlayScreen() {
     const score = response ? scoreQuestion(question, response) : { correct: false }
     const result: AttemptResult = response === null ? 'unknown' : score.correct ? 'correct' : 'wrong'
     try {
-      const prev = await repo.getCard(question.id)
+      // 姉妹問題は組で共有した復習箱から進める（記録は解いた問題のIDで残す）
+      const prev = (await loadCards()).get(question.id)
       const card = applyAnswer(prev, { questionId: question.id, rev: question.meta.rev, correct: score.correct, now })
       const attempt: Attempt = {
         uid: crypto.randomUUID(),
@@ -177,9 +183,10 @@ export function PlayScreen() {
         ...(response ? { response } : {}),
       }
       await repo.recordAnswer(attempt, card)
-      const pastAttempts = history.current.get(question.id) ?? []
+      const historyKey = unitKey(sisterUnits, question.id)
+      const pastAttempts = history.current.get(historyKey) ?? []
       const past = pastRecordText(pastAttempts, attempt.day)
-      history.current.set(question.id, [...pastAttempts, attempt])
+      history.current.set(historyKey, [...pastAttempts, attempt])
       // 解答した時点で「次の問題から」に進めて保存する（解説を読んでいる途中で中断しても、同じ問題が二重に記録されない）
       const next = await advance(result, now)
       let milestone: Outcome['milestone'] = null
@@ -202,7 +209,7 @@ export function PlayScreen() {
         <EndlessHeader
           session={session}
           current={current}
-          matched={matchSetup(playable(allQuestions, settings.includeDraft), session.setup).length}
+          matched={unitPool(matchSetup(playable(allQuestions, settings.includeDraft), session.setup), sisterUnits).length}
         />
       ) : (
         <StickyBar>
@@ -263,7 +270,7 @@ function EndlessHeader({
 }) {
   const answered = current.results.length
   const correct = current.results.filter((r) => r === 'correct').length
-  const lap = lapNumber(session.questionIds, session.index)
+  const lap = lapNumber(session.questionIds, session.index, sisterUnits)
   return (
     <StickyBar>
       <div className="flex items-center justify-between gap-2 text-sm text-slate-600">
@@ -444,14 +451,17 @@ function AnswerForm({
 
   // 入れ忘れらしい欄があれば、採点の前に一度だけ知らせる（そのままもう一度押せば採点する）
   const [warning, setWarning] = useState<{ key: string; items: string[]; totals: { debit: number; credit: number } | null; at: number } | null>(null)
+  // 借方・貸方の合計が合わないことは、1問につき一度だけ知らせる（押しまちがい対策。合計はふだんから右上に出している。docs/plan.md 6章42）
+  const [balanceWarned, setBalanceWarned] = useState(false)
   const responseKey = JSON.stringify(response)
   const warned = warning !== null && warning.key === responseKey ? warning : null
   const trySubmit = () => {
     if (busy) return
     const items = missingInputs(question, response)
-    const totals = response.type === 'journal' ? unbalancedTotals(response) : null
+    const totals = response.type === 'journal' && !balanceWarned ? unbalancedTotals(response) : null
     if ((items.length > 0 || totals !== null) && warned === null) {
       setWarning({ key: responseKey, items, totals, at: performance.now() })
+      if (totals !== null) setBalanceWarned(true)
       return
     }
     // 知らせた直後の2回目の押しまちがいでは採点しない
@@ -785,9 +795,8 @@ function Summary({
   const [remaining, setRemaining] = useState(0)
   useEffect(() => {
     if (!reviewDone) return
-    void repo.getCards().then((cards) => {
-      const map = new Map(cards.map((c) => [c.questionId, c]))
-      setRemaining(dueQuestions(playable(allQuestions, includeDraft), map, studyDay(new Date())).length)
+    void loadCards().then((cards) => {
+      setRemaining(dueQuestions(unitPool(playable(allQuestions, includeDraft), sisterUnits), cards, studyDay(new Date())).length)
     })
   }, [reviewDone, includeDraft])
   return (
