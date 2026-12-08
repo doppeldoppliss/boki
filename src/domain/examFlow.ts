@@ -68,6 +68,17 @@ export function drillSets(
     .sort((a, b) => order.indexOf(a.part) - order.indexOf(b.part) || a.id.localeCompare(b.id))
 }
 
+/**
+ * 大問まるごとの一覧を、選んだ大問（'all' はすべて）にしぼる。解いている途中のセットを先に出し、あとは元の順のまま
+ * （34セットが1列に並ぶと長いため。docs/plan.md 6章47）
+ */
+export function drillsOfPart(sets: readonly ExamSet[], part: SetPart | 'all', attempts: readonly ExamAttempt[]): ExamSet[] {
+  const shown = part === 'all' ? [...sets] : sets.filter((s) => s.part === part)
+  const open = (s: ExamSet) => (unfinishedAttempt(attempts, 'drill', s.id) ? 0 : 1)
+  // sort は安定なので、途中のもの同士・それ以外同士は元の順に並ぶ
+  return shown.sort((a, b) => open(a) - open(b))
+}
+
 /** その模試・セットの最後に提出した記録 */
 export function lastFinished(
   attempts: readonly ExamAttempt[],

@@ -3,6 +3,7 @@ import {
   availableMocks,
   choiceOrder,
   drillSets,
+  drillsOfPart,
   lastFinished,
   nextAttemptNo,
   takenMockSetIds,
@@ -95,5 +96,22 @@ describe('choiceOrder', () => {
     const a = choiceOrder(choices, 'uid1', 'S1-001-01')
     expect(choiceOrder(choices, 'uid1', 'S1-001-01')).toEqual(a)
     expect([...a].sort()).toEqual([...choices].sort())
+  })
+})
+
+describe('drillsOfPart（大問まるごとの一覧を大問でしぼる）', () => {
+  const sets = [set('S1-001', '1'), set('S2-001', '2'), set('S2-002', '2'), set('S3-001', '3')]
+  const ids = (list: ExamSet[]) => list.map((s) => s.id)
+
+  it('選んだ大問のセットだけ。all はすべて', () => {
+    expect(ids(drillsOfPart(sets, '2', []))).toEqual(['S2-001', 'S2-002'])
+    expect(ids(drillsOfPart(sets, 'all', []))).toEqual(['S1-001', 'S2-001', 'S2-002', 'S3-001'])
+    expect(drillsOfPart(sets, '5', [])).toEqual([])
+  })
+
+  it('解いている途中のセットを先に出す（提出したものは途中に入れない）', () => {
+    const attempts = [attempt({ targetId: 'S2-002' }), attempt({ uid: 'v', targetId: 'S3-001', finishedAt: '2026-12-10T01:00:00.000Z' })]
+    expect(ids(drillsOfPart(sets, '2', attempts))).toEqual(['S2-002', 'S2-001'])
+    expect(ids(drillsOfPart(sets, 'all', attempts))).toEqual(['S2-002', 'S1-001', 'S2-001', 'S3-001'])
   })
 })

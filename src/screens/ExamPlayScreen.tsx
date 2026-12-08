@@ -599,7 +599,9 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
         )}
       </div>
 
-      <div className="mt-4 lg:grid lg:grid-cols-2 lg:gap-6">
+      {/* PC：画面の下の余白（下のタブ用の pb-28）を、この2列の中に入れる（-mb-24 と答案の pb-24）。
+          入れないと、答案を一番下までスクロールしたとき、左の資料の枠（sticky）が押し上げられて上が見出しの裏に入る（docs/plan.md 6章47） */}
+      <div className="mt-4 lg:-mb-24 lg:grid lg:grid-cols-2 lg:gap-6">
         <section
           key={set.id}
           className={`${tab === 'materials' ? '' : 'hidden'} lg:sticky lg:top-[calc(var(--exam-bar)+1rem)] lg:block lg:max-h-[calc(100dvh-var(--exam-bar)-2rem)] lg:overflow-y-auto lg:pr-2`}
@@ -617,7 +619,7 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
             答案へ
           </button>
         </section>
-        <section className={`${tab === 'answer' ? '' : 'hidden'} lg:block`} aria-label="答案">
+        <section className={`${tab === 'answer' ? '' : 'hidden'} lg:block lg:pb-24`} aria-label="答案">
           <SetAnswer
             set={set}
             responses={responses}

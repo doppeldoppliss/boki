@@ -39,6 +39,32 @@ const KEYS: {
   { key: '.', label: '.' },
 ]
 
+/**
+ * スマホのキーの並び（5列×4段）。画面の下を占める高さを減らし、問題文と答えの欄を見えるところに残す
+ * （4列×5段だと画面の約6割をふさいでいた。docs/plan.md 6章47）。＝ は2段ぶんの高さ
+ */
+const MOBILE_KEYS: typeof KEYS = [
+  { key: '7', label: '7' },
+  { key: '8', label: '8' },
+  { key: '9', label: '9' },
+  { key: '/', label: '÷', tone: 'op' },
+  { key: 'C', label: 'C', tone: 'sub' },
+  { key: '4', label: '4' },
+  { key: '5', label: '5' },
+  { key: '6', label: '6' },
+  { key: '*', label: '×', tone: 'op' },
+  { key: 'BS', label: '⌫', tone: 'sub' },
+  { key: '1', label: '1' },
+  { key: '2', label: '2' },
+  { key: '3', label: '3' },
+  { key: '-', label: '−', tone: 'op' },
+  { key: '=', label: '＝', tall: true, tone: 'op' },
+  { key: '0', label: '0' },
+  { key: '00', label: '00' },
+  { key: '.', label: '.' },
+  { key: '+', label: '＋', tone: 'op' },
+]
+
 /** PCのキーボードから打つときの対応 */
 function keyFromKeyboard(e: KeyboardEvent): CalcKey | null {
   if (/^[0-9]$/.test(e.key)) return e.key as CalcKey
@@ -474,8 +500,8 @@ export function CalculatorButton({ onOpen, resetKey }: { onOpen?: () => void; re
             className={
               wide
                 ? 'group fixed z-30 rounded-2xl border border-slate-200 bg-white p-3 shadow-[0_4px_24px_rgba(15,23,42,0.25)]'
-                : `fixed inset-x-0 z-30 mx-auto max-w-md rounded-t-2xl border border-slate-200 bg-white p-3 shadow-[0_-4px_16px_rgba(15,23,42,0.15)] ${
-                    barHeight > 0 ? '' : 'pb-[calc(0.75rem+env(safe-area-inset-bottom))]'
+                : `fixed inset-x-0 z-30 mx-auto max-w-md rounded-t-2xl border border-slate-200 bg-white px-3 pt-2 pb-2.5 shadow-[0_-4px_16px_rgba(15,23,42,0.15)] ${
+                    barHeight > 0 ? '' : 'pb-[calc(0.625rem+env(safe-area-inset-bottom))]'
                   }`
             }
           >
@@ -501,7 +527,7 @@ export function CalculatorButton({ onOpen, resetKey }: { onOpen?: () => void; re
                 </div>
               ))}
             <div
-              className={`relative mb-2 flex items-center justify-between gap-1 ${wide ? 'cursor-move touch-none select-none' : ''}`}
+              className={`relative flex items-center justify-between gap-1 ${wide ? 'mb-2 cursor-move touch-none select-none' : 'mb-1.5'}`}
               onPointerDown={wide ? startDrag('move') : undefined}
               onPointerMove={wide ? onDragMove : undefined}
               onPointerUp={wide ? endDrag : undefined}
@@ -520,7 +546,7 @@ export function CalculatorButton({ onOpen, resetKey }: { onOpen?: () => void; re
                   onClick={fillLast}
                   disabled={!fillable || !fillTarget}
                   title={fillTarget ? `表示している数を「${targetName(fillTarget)}」に入れます` : '先に答えの欄を押してください'}
-                  className="h-9 shrink-0 rounded-lg bg-brand-50 px-2 text-xs font-bold text-brand-800 disabled:text-slate-300"
+                  className={`shrink-0 rounded-lg bg-brand-50 px-2 text-xs font-bold text-brand-800 disabled:text-slate-300 ${wide ? 'h-9' : 'h-8 px-3'}`}
                 >
                   欄に入れる
                 </button>
@@ -546,38 +572,53 @@ export function CalculatorButton({ onOpen, resetKey }: { onOpen?: () => void; re
                     </button>
                   </>
                 )}
-                <button type="button" onClick={() => setOpen(false)} className="h-9 shrink-0 rounded-lg bg-slate-100 px-3 text-sm">
+                <button type="button" onClick={() => setOpen(false)} className={`shrink-0 rounded-lg bg-slate-100 px-3 text-sm ${wide ? 'h-9' : 'h-8'}`}>
                   閉じる
                 </button>
               </span>
             </div>
             <div
-              className="relative mb-2 flex items-center justify-end gap-2 rounded-lg bg-slate-100 px-3"
-              style={{ height: wide ? Math.round(keyHeight * 1.15) : 56 }}
+              className={`relative flex items-center justify-end gap-2 rounded-lg bg-slate-100 px-3 ${wide ? 'mb-2' : 'mb-1.5'}`}
+              style={{ height: wide ? Math.round(keyHeight * 1.15) : 44 }}
             >
-              <span className="w-5 text-center text-lg text-slate-500" aria-label={state.op ? `演算 ${OP_LABEL[state.op]}` : undefined}>
+              {/* スマホでは、入れる先を表示の欄の左に小さく出す（1行ぶんの高さを減らすため） */}
+              {!wide && (
+                <span className="min-w-0 flex-1 truncate text-[11px] leading-tight text-slate-500">
+                  {fillTarget ? (
+                    <>
+                      入れる先
+                      <b className="block truncate text-slate-700">{targetName(fillTarget)}</b>
+                    </>
+                  ) : (
+                    '答えの欄を押すと、そこに入れられます'
+                  )}
+                </span>
+              )}
+              <span className="w-5 shrink-0 text-center text-lg text-slate-500" aria-label={state.op ? `演算 ${OP_LABEL[state.op]}` : undefined}>
                 {state.op ? OP_LABEL[state.op] : ''}
               </span>
               <output
                 aria-live="polite"
-                className="min-w-0 flex-1 truncate text-right text-3xl font-bold tabular-nums text-slate-800"
+                className={`min-w-0 truncate text-right font-bold tabular-nums text-slate-800 ${wide ? 'flex-1 text-3xl' : 'shrink-0 text-2xl'}`}
                 style={wide ? { fontSize: Math.round(keyHeight * 0.6) } : undefined}
               >
                 {displayOf(state)}
               </output>
             </div>
-            {/* 「欄に入れる」の入れ先 */}
-            <p className="relative mb-2 truncate text-xs text-slate-500">
-              {fillTarget ? (
-                <>
-                  入れる先：<b className="text-slate-700">{targetName(fillTarget)}</b>
-                </>
-              ) : (
-                '答えの欄を押すと、「欄に入れる」でそこに入れられます'
-              )}
-            </p>
-            <div className="relative grid grid-cols-4 gap-2">
-              {KEYS.map(({ key, label, tall, tone }) => (
+            {/* 「欄に入れる」の入れ先（PC） */}
+            {wide && (
+              <p className="relative mb-2 truncate text-xs text-slate-500">
+                {fillTarget ? (
+                  <>
+                    入れる先：<b className="text-slate-700">{targetName(fillTarget)}</b>
+                  </>
+                ) : (
+                  '答えの欄を押すと、「欄に入れる」でそこに入れられます'
+                )}
+              </p>
+            )}
+            <div className={`relative grid ${wide ? 'grid-cols-4 gap-2' : 'grid-cols-5 gap-1.5'}`}>
+              {(wide ? KEYS : MOBILE_KEYS).map(({ key, label, tall, tone }) => (
                 <button
                   key={key}
                   type="button"
@@ -593,7 +634,7 @@ export function CalculatorButton({ onOpen, resetKey }: { onOpen?: () => void; re
                         ? { fontSize: Math.round(keyHeight * 0.42) }
                         : undefined
                   }
-                  className={`rounded-lg text-xl font-bold tabular-nums active:scale-95 ${tall ? 'row-span-2 h-full' : 'h-12'} ${
+                  className={`rounded-lg text-xl font-bold tabular-nums active:scale-95 ${tall ? 'row-span-2 h-full' : wide ? 'h-12' : 'h-11'} ${
                     tone === 'op'
                       ? 'bg-brand-600 text-white'
                       : tone === 'sub'

@@ -1,5 +1,7 @@
 // 画面の見た目の設定（電卓の位置・大きさ、案内を閉じたかなど）。学習記録ではないので、書き出し・クラウド同期の対象にせず、
 // この端末の localStorage に置く。画面からはこの関数だけを使う。
+import type { SetPart } from '../domain/types'
+
 const PREFIX = 'boki2.ui.'
 
 export interface CalcBoxPref {
@@ -17,9 +19,11 @@ export interface UiPrefs {
   lastExportDay: string | null
   /** ホーム画面への追加の案内を閉じたか */
   installHintClosed: boolean
+  /** 大問まるごとの一覧で、最後に選んだ大問（all はすべて） */
+  drillPart: SetPart | 'all'
 }
 
-const DEFAULTS: UiPrefs = { calcBox: null, mockCalculator: false, lastExportDay: null, installHintClosed: false }
+const DEFAULTS: UiPrefs = { calcBox: null, mockCalculator: false, lastExportDay: null, installHintClosed: false, drillPart: 'all' }
 
 export function loadUiPref<K extends keyof UiPrefs>(key: K): UiPrefs[K] {
   try {
