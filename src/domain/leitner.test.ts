@@ -43,10 +43,10 @@ describe('addDays / daysBetween', () => {
 })
 
 describe('applyAnswer：初めて解く問題', () => {
-  it('正解なら箱2（3日後）', () => {
+  it('正解なら箱3（7日後）', () => {
     expect(answer(undefined, true, at(2026, 12, 3))).toMatchObject({
-      box: 2,
-      dueDay: '2026-12-06',
+      box: 3,
+      dueDay: '2026-12-10',
       mastered: false,
       rev: 1,
     })
@@ -98,12 +98,12 @@ describe('applyAnswer：復習', () => {
 
   it('問題が修正されていたら、初めて解く問題と同じ扱い', () => {
     expect(answer(card({ box: 4 }), true, at(2026, 12, 10), 2)).toMatchObject({
-      box: 2,
-      dueDay: '2026-12-13',
+      box: 3,
+      dueDay: '2026-12-17',
       rev: 2,
     })
     expect(answer(card({ box: 5, mastered: true }), true, at(2026, 12, 10), 2)).toMatchObject({
-      box: 2,
+      box: 3,
       mastered: false,
     })
   })

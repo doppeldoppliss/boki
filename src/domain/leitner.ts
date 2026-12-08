@@ -5,6 +5,9 @@ export type Box = 1 | 2 | 3 | 4 | 5
 /** 箱ごとの「次に出すまでの日数」 */
 export const BOX_INTERVAL_DAYS: Record<Box, number> = { 1: 1, 2: 3, 3: 7, 4: 14, 5: 30 }
 
+/** 初めて解いて正解した問題を入れる箱（7日後に出す） */
+export const FIRST_CORRECT_BOX: Box = 3
+
 /** 日付の切り替え時刻。午前4時までは前の日として扱う（夜更かし学習が翌日扱いにならないように） */
 export const DAY_START_HOUR = 4
 
@@ -56,7 +59,8 @@ export interface AnswerEvent {
 /**
  * 解答の結果から、次の復習の状態を決める。
  * - 不正解・わからない：期日に関係なく箱1へ（翌日に出す）
- * - 初めて解く（または問題が修正された）：正解なら箱2から始める
+ * - 初めて解く（または問題が修正された）：正解なら箱3（7日後）から始める
+ *   （2026-12-08 本人の希望で箱2＝3日後から変更。復習が出題の大半を占めて、同じ問題ばかりに感じるため。docs/plan.md 6章40）
  * - 期日より前に解いて正解：箱は進めない（詰め込みで箱が上がるのを防ぐ）
  * - 期日以降に正解：次の箱へ。箱5で正解したら「習得」
  */
@@ -72,7 +76,7 @@ export function applyAnswer(prev: CardState | undefined, event: AnswerEvent): Ca
     return { ...base, box: 1, dueDay: addDays(today, BOX_INTERVAL_DAYS[1]), mastered: false }
   }
   if (!prev || prev.rev !== event.rev) {
-    return { ...base, box: 2, dueDay: addDays(today, BOX_INTERVAL_DAYS[2]), mastered: false }
+    return { ...base, box: FIRST_CORRECT_BOX, dueDay: addDays(today, BOX_INTERVAL_DAYS[FIRST_CORRECT_BOX]), mastered: false }
   }
   if (prev.mastered || today < prev.dueDay) {
     return { ...base, box: prev.box, dueDay: prev.dueDay, mastered: prev.mastered }

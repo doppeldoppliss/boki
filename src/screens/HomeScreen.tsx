@@ -79,8 +79,6 @@ export function HomeScreen() {
   const nextTopic = setup.order === 'topic' ? nextNewTopic(matchedQuestions, data.cards) : null
   // 大問でしぼったときに1問もなくなる論点は、選んだ数に入れない
   const matchedTopics = new Set(matchedQuestions.map((q) => q.topic)).size
-  // 「すぐ始める」は範囲の中の問題しか出さないので、範囲の外にある期日の問題は「今日の復習だけ」で出す
-  const dueOutside = boxes.due - summarizeBoxes(matchedQuestions, data.cards, today).due
   const allTopicIds = [...new Set(pool.map((q) => q.topic))]
   const allTopics = setup.topics.length === allTopicIds.length
   const setupParts = normalizeParts(setup.parts)
@@ -158,7 +156,8 @@ export function HomeScreen() {
             {setup.excludeRevised && <b className="text-amber-700">・2027年改定の問題を除く</b>}）。
             {/* 出す順の説明は、ふだんと違う「論点の順」のときだけ */}
             {nextTopic !== null && <>新しい問題は論点の順に出します（次は「{topicById.get(nextTopic)?.name ?? nextTopic}」）。</>}
-            {dueOutside > 0 && `範囲の外にも、期日の来た問題が${dueOutside}問あります（「今日の復習だけ」で出ます）。`}
+            {/* 「すぐ始める」は範囲の中からランダムに出す。期日の来た問題をまとめて出すのは「今日の復習だけ」（方針書6章40） */}
+            {boxes.due > 0 && '期日の来た復習は「今日の復習だけ」で出ます。'}
             {boxes.due > REVIEW_LIMIT && `「今日の復習だけ」は1回${REVIEW_LIMIT}問までです。`}
           </p>
           <div className="grid grid-cols-2 gap-2 pt-1">
@@ -388,7 +387,7 @@ export function HomeScreen() {
           これからの復習：明日 <b className="tabular-nums">{forecast.tomorrow}</b>問・7日以内 <b className="tabular-nums">{forecast.week}</b>問
         </p>
         <p className="mt-2 text-xs text-slate-500">
-          初めて正解した問題は3日後に出ます。そのあと期日に正解するたびに7・14・30日後へ延び、30日後にも正解すると習得（もう出ません）。まちがえると翌日にもう一度出ます。期日より前に正解しても、箱は進みません。日付は朝4時に切り替わります。
+          初めて正解した問題は7日後に出ます。そのあと期日に正解するたびに14・30日後へ延び、30日後にも正解すると習得（今日の復習には出なくなります）。まちがえると翌日にもう一度出て、次に正解すると3日後に出ます。期日より前に正解しても、箱は進みません。日付は朝4時に切り替わります。
         </p>
       </section>
 

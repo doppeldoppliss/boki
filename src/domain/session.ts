@@ -128,17 +128,14 @@ export function startEndless(
 
 /**
  * 「範囲を選ぶ」「すぐ始める」（問数を決めない出題）：設定に合う問題から、次に出す1問を選ぶ。
- * - この出題の中で出した回数が少ない問題を先に出す（全問を一巡してから2周目に入る）
- * - 回数が同じなら、次の優先順で選ぶ：
- *   1) 復習の期日が来た問題  2) まだ解いていない問題  3) 期日前の問題（箱が小さい順）  4) 習得した問題
- *   （2周目以降は、この出題で間違えた問題＝箱1 が先に来る）
- * - まだ解いていない問題は、ふだんは範囲の中からばらばらに出す（同じ論点ばかり続いて飽きないように）。
- *   options.order が 'topic' のときは、論点の並び（pool の中で先に出てくる論点）の上から出す（基礎から順に進めたいとき）
- * - 優先度も同じなら、乱数で選ぶ
+ * 過去問道場と同じく、範囲の中からランダムに出す（2026-12-08 本人の希望。docs/plan.md 6章40）。
+ * 復習の期日が来た問題を先に出すのは「今日の復習」だけにする（期日を先に出すと、出題の大半が見たことのある問題になるため）。
+ * - この出題の中で出した回数が少ない問題を先に出す（範囲を一巡してから2周目に入る）
+ * - 回数が同じなら、今日まだ解いていない問題を先に出す（出題を始め直しても、さっき解いた問題がすぐまた出ないように）
+ * - options.order が 'topic' のときは、まだ解いていない問題を論点の並び（pool の中で先に出てくる論点）の上から先に出す（基礎から順に進めたいとき）
+ * - それ以外は乱数で選ぶ（期日・箱・習得は見ない）
  * - 直前に出した問題は、ほかに問題があるかぎり続けて出さない
  * - 同じ資料（groupId）の問いは、問題データの順に続けて出す。資料の問いをすべて出し終えるまで、ほかの問題をはさまない
- * - ただし、今日の分（期日が来た問題・まだ解いていない問題）が残っているあいだは、資料の中でも今日の分の問いだけを出す
- *   （期日前の問いまでまとめて出すと、1日の量がほぼ倍になり、期日前に解いても箱が進まないため。どの問いも資料だけで解ける）
  * 設定に合う問題が1問もなければ null。
  */
 export function pickNext(
@@ -158,46 +155,37 @@ export function pickNext(
   for (const id of asked) times.set(id, (times.get(id) ?? 0) + 1)
   const timesOf = (q: Question): number => times.get(q.id) ?? 0
 
-  const rank = (q: Question): number => {
+  /** 今日すでに解いた問題か（ほかの出題で解いた分も含む） */
+  const answeredToday = (q: Question): number => {
     const card = cards.get(q.id)
-    if (!card) return 10
-    if (isDue(card, today, q.meta.rev)) return 0
-    if (card.mastered) return 30
-    return 20 + card.box
+    return card !== undefined && studyDay(new Date(card.lastAnsweredAt)) === today ? 1 : 0
   }
-  /** 論点の並び（pool の中で最初に出てくる順）。まだ解いていない問題だけ、これで並べる */
+  /** 論点の並び（pool の中で最初に出てくる順）。論点の順のときの、まだ解いていない問題だけに使う */
   const topicRank = new Map<string, number>()
   for (const q of pool) if (!topicRank.has(q.topic)) topicRank.set(q.topic, topicRank.size)
-  const order = (q: Question, rankOfQ: number): number => (options.order === 'topic' && rankOfQ === 10 ? (topicRank.get(q.topic) ?? 0) : 0)
-  /** 今日の分（期日が来た問題・まだ解いていない問題） */
-  const forToday = (q: Question): boolean => rank(q) <= 10
+  const order = (q: Question): number => {
+    if (options.order !== 'topic') return 0
+    return cards.has(q.id) ? topicRank.size : (topicRank.get(q.topic) ?? 0)
+  }
 
   // 直前の問題と同じ資料の問いが残っていれば、その続きを出す
   const lastQuestion = matched.find((q) => q.id === last)
   if (lastQuestion?.groupId !== undefined) {
     const groupId = lastQuestion.groupId
-    const rest = matched.filter((q) => q.groupId === groupId && q.id !== last && timesOf(q) < timesOf(lastQuestion))
-    const todays = rest.find(forToday)
-    if (todays) return todays
-    // ほかに今日の分が残っていれば、期日前の問いは飛ばす（今日の分を解き終えたあとの練習なら、資料の続きを出す）
-    const othersForToday = candidates.some(
-      (q) => q.groupId !== groupId && timesOf(q) < timesOf(lastQuestion) && forToday(q),
-    )
-    if (rest[0] && !othersForToday) return rest[0]
+    const rest = matched.find((q) => q.groupId === groupId && q.id !== last && timesOf(q) < timesOf(lastQuestion))
+    if (rest) return rest
   }
 
   const [first] = shuffle(candidates, random)
-    .map((q) => ({ q, times: timesOf(q), rank: rank(q) }))
-    .sort((a, b) => a.times - b.times || a.rank - b.rank || order(a.q, a.rank) - order(b.q, b.rank))
+    .map((q) => ({ q, times: timesOf(q), order: order(q), today: answeredToday(q) }))
+    .sort((a, b) => a.times - b.times || a.order - b.order || a.today - b.today)
   const picked = first?.q ?? null
 
-  // 資料つきの問いが選ばれたら、その資料の最初の問い（まだ出した回数が少ないもの）から始める。
-  // 今日の分として選ばれたときは、資料の中の今日の分の問いから
+  // 資料つきの問いが選ばれたら、その資料の最初の問い（まだ出した回数が少ないもの）から始める
   if (picked?.groupId !== undefined) {
     const group = matched.filter((q) => q.groupId === picked.groupId)
     const fewest = Math.min(...group.map(timesOf))
-    const onlyToday = forToday(picked)
-    return group.find((q) => timesOf(q) === fewest && q.id !== last && (!onlyToday || forToday(q))) ?? picked
+    return group.find((q) => timesOf(q) === fewest && q.id !== last) ?? picked
   }
   return picked
 }

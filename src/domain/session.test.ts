@@ -139,16 +139,16 @@ describe('matchSetup / pickNext', () => {
     expect(matchSetup(byPart, base).map((q) => q.id)).toEqual(['P1', 'P13', 'P3', 'P4'])
   })
 
-  it('期日が来た問題 → 未着手 → 期日前（箱が小さい順）→ 習得 の順に優先する', () => {
+  it('期日・箱・習得に関係なく、範囲の中からランダムに出す（過去問道場と同じ）', () => {
     const cards = cardsOf(
       makeCard('A', { box: 5, dueDay: '2026-12-01', mastered: true }),
       makeCard('B', { box: 3, dueDay: '2026-12-20' }),
       makeCard('C', { box: 2, dueDay: '2026-12-10' }), // 期日が来ている
       // D は未着手
     )
-    for (const seed of [1, 2, 3, 4, 5]) {
-      expect(run(cards, fixed, 4, seed)).toEqual(['C', 'D', 'B', 'A'])
-    }
+    const firsts = new Set(Array.from({ length: 40 }, (_, i) => run(cards, fixed, 1, i + 1)[0]))
+    expect(firsts).toEqual(new Set(['A', 'B', 'C', 'D']))
+    for (const seed of [1, 2, 3]) expect([...run(cards, fixed, 4, seed)].sort()).toEqual(['A', 'B', 'C', 'D'])
   })
 
   it('全問を一巡してから2周目に入り、問数の上限なく出し続ける', () => {
@@ -168,15 +168,17 @@ describe('matchSetup / pickNext', () => {
     }
   })
 
-  it('2周目は、間違えて箱1に戻った問題から出す', () => {
+  it('今日まだ解いていない問題を先に出す（出題を始め直しても、さっき解いた問題がすぐまた出ない）', () => {
+    // A・B は今日解いた（どの時刻帯でも学習日は 2026-12-10）
     const cards = cardsOf(
-      makeCard('A', { box: 2, dueDay: '2026-12-13' }),
-      makeCard('B', { box: 1, dueDay: '2026-12-11' }), // この出題で間違えた
-      makeCard('C', { box: 2, dueDay: '2026-12-13' }),
-      makeCard('D', { box: 3, dueDay: '2026-12-17' }),
+      makeCard('A', { box: 1, dueDay: '2026-12-11', lastAnsweredAt: '2026-12-10T06:00:00.000Z' }),
+      makeCard('B', { box: 3, dueDay: '2026-12-17', lastAnsweredAt: '2026-12-10T06:00:00.000Z' }),
+      makeCard('C', { box: 2, dueDay: '2026-12-10' }),
     )
-    for (const seed of [1, 2, 3]) {
-      expect(pickNext(pool, cards, fixed, today, ['B', 'A', 'D', 'C'], seededRandom(seed))?.id).toBe('B')
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const asked = run(cards, fixed, 4, seed)
+      expect([...asked.slice(0, 2)].sort()).toEqual(['C', 'D'])
+      expect([...asked.slice(2)].sort()).toEqual(['A', 'B'])
     }
   })
 
@@ -201,9 +203,10 @@ describe('まだ解いていない問題は、ふだんは範囲の中からば�
     expect(firsts).toEqual(new Set(['basics', 'closing']))
   })
 
-  it('期日が来た復習は、新しい問題より先に出す', () => {
+  it('期日が来た復習も、ほかの問題と同じようにランダムに出す', () => {
     const cards = cardsOf(makeCard('C2', { dueDay: today }))
-    for (let seed = 1; seed <= 10; seed++) expect(pickNext(pool, cards, options, today, [], seededRandom(seed))?.id).toBe('C2')
+    const firsts = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((seed) => pickNext(pool, cards, options, today, [], seededRandom(seed))?.id))
+    expect(firsts.size).toBeGreaterThan(1)
   })
 
   it('前回の設定から引き継ぐ（論点の順を選んでいなければ、ばらばらのまま）', () => {
@@ -228,9 +231,9 @@ describe('論点の順を選んだときは、まだ解いていない問題を�
     }
   })
 
-  it('期日が来た復習は、論点にかかわらず新しい問題より先に出す', () => {
+  it('期日が来た復習より、まだ解いていない問題を先に出す', () => {
     const cards = cardsOf(makeCard('C2', { dueDay: today }))
-    expect(pickNext(pool, cards, options, today, [], seededRandom(3))?.id).toBe('C2')
+    for (let seed = 1; seed <= 10; seed++) expect(pickNext(pool, cards, options, today, [], seededRandom(seed))?.topic).toBe('basics')
   })
 
   it('上の論点を解き終えていれば、下の論点から出す', () => {
@@ -285,34 +288,16 @@ describe('同じ資料（groupId）の問いを続けて出す', () => {
     }
   })
 
-  it('今日の分が残っているあいだは、資料の中でも期日が来た問いだけを出す（期日前の問いははさまない）', () => {
-    // G1・G3 は期日が来ている。G2・H1・H2・C は期日前。A・B はまだ解いていない
-    const due = new Set(['G1', 'G3'])
+  it('期日がばらばらでも、資料は最初の問いから順に、まとめて出す', () => {
     const cards = cardsOf(
-      ...pool
-        .filter((q) => q.id !== 'A' && q.id !== 'B')
-        .map((q) => makeCard(q.id, { box: 3, dueDay: due.has(q.id) ? '2026-12-01' : '2026-12-20' })),
+      ...pool.map((q, i) => makeCard(q.id, { box: 3, dueDay: i % 2 === 0 ? '2026-12-01' : '2026-12-20' })),
     )
     for (const seed of [1, 2, 3, 4, 5]) {
-      const asked = run(cards, pool, 4, seed)
-      expect(asked.slice(0, 2)).toEqual(['G1', 'G3'])
-      expect([...asked.slice(2)].sort()).toEqual(['A', 'B'])
+      const lap = run(cards, pool, pool.length, seed)
+      expect([...lap].sort()).toEqual(pool.map((q) => q.id).sort())
+      expectTogether(lap, ['G1', 'G2', 'G3'])
+      expectTogether(lap, ['H1', 'H2'])
     }
-  })
-
-  it('資料の途中の問いだけ期日が来ているときは、その問いから出す', () => {
-    const cards = cardsOf(
-      ...pool.map((q) => makeCard(q.id, { box: 3, dueDay: q.id === 'G3' ? '2026-12-01' : '2026-12-20' })),
-    )
-    for (const seed of [1, 2, 3]) expect(run(cards, pool, 1, seed)).toEqual(['G3'])
-  })
-
-  it('今日の分を解き終えたあとの練習では、資料の残りの問いも続けて出す', () => {
-    // 期日が来ているのは G2 だけ。ほかはすべて期日前
-    const cards = cardsOf(
-      ...pool.map((q) => makeCard(q.id, { box: 3, dueDay: q.id === 'G2' ? '2026-12-01' : '2026-12-20' })),
-    )
-    for (const seed of [1, 2, 3]) expect(run(cards, pool, 3, seed)).toEqual(['G2', 'G1', 'G3'])
   })
 
   it('2周目以降も、資料ごとにまとめて出す', () => {
@@ -397,10 +382,15 @@ describe('startEndless（問数を決めない出題を始める）', () => {
     expect(['B', 'C']).toContain(session?.questionIds[0])
   })
 
-  it('復習の期日が来た問題から始める', () => {
-    const cards = cardsOf(makeCard('C', { box: 1, dueDay: today }))
-    const session = startEndless(pool, cards, { topics: ['fixed-assets', 'lease'], excludeRevised: false }, now, seededRandom(1))
-    expect(session?.questionIds).toEqual(['C'])
+  it('今日解いた問題は、あとに回す', () => {
+    const cards = cardsOf(
+      makeCard('A', { lastAnsweredAt: '2026-12-10T06:00:00.000Z' }),
+      makeCard('B', { lastAnsweredAt: '2026-12-10T06:00:00.000Z' }),
+    )
+    for (const seed of [1, 2, 3]) {
+      const session = startEndless(pool, cards, { topics: ['fixed-assets', 'lease'], excludeRevised: false }, now, seededRandom(seed))
+      expect(session?.questionIds).toEqual(['C'])
+    }
   })
 
   it('設定に合う問題がなければ null', () => {

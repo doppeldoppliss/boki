@@ -216,7 +216,7 @@ export function SetupScreen() {
       <section className="rounded-xl bg-white p-4 shadow-sm">
         <h2 className="mb-2 font-bold">出題のしかた</h2>
         <p className="text-sm leading-relaxed text-slate-600">
-          問数は決めません。「終わる」を押すまで、選んだ範囲から1問ずつ出し続けます。復習の期日が来た問題を先に出し、まだ解いていない問題は{options.order === 'topic' ? '上の論点から順に' : '範囲の中からばらばらに'}出します。全問を一巡したら2周目に入り、間違えた問題から出します。
+          問数は決めません。選んだ範囲からランダムに1問ずつ出し続けます（やめたいときは、上の題名でホームへ）。{options.order === 'topic' && 'まだ解いていない問題を、上の論点から順に先に出します。'}今日すでに解いた問題はあとに回し、全問を一巡したら2周目に入ります。復習の期日が来た問題をまとめて解くときは、ホームの「今日の復習だけ」を使います。
         </p>
         <label className="mt-2 flex min-h-12 items-center gap-3 text-sm">
           <input
@@ -230,7 +230,7 @@ export function SetupScreen() {
           />
           <span>
             新しい問題を論点の順に出す
-            <span className="block text-xs text-slate-500">基礎から順に進めたいとき用。付けないと、範囲の中からばらばらに出ます。</span>
+            <span className="block text-xs text-slate-500">基礎から順に進めたいとき用。付けないと、範囲の中からランダムに出ます。</span>
           </span>
         </label>
         {/* 2027年3月に受けるなら使わない設定なので、たたんでおく（付けたままなら開いて見せる） */}
