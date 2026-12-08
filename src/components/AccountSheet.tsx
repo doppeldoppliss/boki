@@ -11,6 +11,9 @@ interface Props {
   scroll?: boolean
 }
 
+/** 自動で開いた欄を見せるために動かす量の上限（px）。問題カードの上の余白と「商業簿記・論点・ID」の行ぶん */
+const AUTO_SCROLL_MAX = 48
+
 /**
  * 勘定科目を選ぶ欄。仕訳の入力欄のすぐ下に開く（重ねて出さないので、問題文や資料を見ながら選べる）。
  * 開いたら、画面の外にはみ出さないところまでスクロールする。
@@ -55,8 +58,17 @@ export function AccountSheet({ title, choices, selected, onSelect, onClose, scro
   // 開いた欄が見えるところまでだけスクロールする（上の問題文はできるだけ画面に残す）。
   // キーボードでも選べるよう最初の科目にフォーカスを移すが、そのときに画面は飛ばさない
   useEffect(() => {
-    if (scroll) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-    ref.current?.querySelector<HTMLButtonElement>('li button')?.focus({ preventScroll: true })
+    const el = ref.current
+    if (!el) return
+    if (scroll) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    else {
+      // 自動で開いた欄も、下の段が操作ボタンの帯に隠れるときだけ、少しだけ動かす（問題文は上に残る量まで。docs/plan.md 6章46）
+      const bar = document.querySelector('[data-action-bar]')
+      const limit = (bar?.getBoundingClientRect().top ?? window.innerHeight) - 8
+      const over = el.getBoundingClientRect().bottom - limit
+      if (over > 0) window.scrollBy({ top: Math.min(over, AUTO_SCROLL_MAX) })
+    }
+    el.querySelector<HTMLButtonElement>('li button')?.focus({ preventScroll: true })
   }, [title])
 
   return (
@@ -65,21 +77,23 @@ export function AccountSheet({ title, choices, selected, onSelect, onClose, scro
       role="group"
       aria-label={title}
       data-account-picker
-      className="col-span-2 scroll-mt-28 scroll-mb-24 rounded-xl border-2 border-brand-600 bg-white p-3 shadow-sm"
+      // 狭い枠（スマホ）では少し詰めて、8つの科目（4段）が下の操作ボタンの帯に隠れにくくする（docs/plan.md 6章46）
+      className="col-span-2 scroll-mt-28 scroll-mb-24 rounded-xl border-2 border-brand-600 bg-white p-2.5 shadow-sm @md:p-3"
     >
-      <div className="mb-2 flex items-center justify-between gap-2">
+      <div className="mb-1.5 flex items-center justify-between gap-2 @md:mb-2">
         <p className="text-sm font-bold text-slate-600">{title}</p>
-        <button type="button" onClick={onClose} className="h-9 shrink-0 rounded-lg bg-slate-100 px-4 text-sm">
+        <button type="button" onClick={onClose} className="h-8 shrink-0 rounded-lg bg-slate-100 px-4 text-sm @md:h-9">
           閉じる
         </button>
       </div>
-      <ul className="grid grid-cols-2 gap-2 @md:grid-cols-4">
+      <ul className="grid grid-cols-2 gap-1.5 @md:grid-cols-4 @md:gap-2">
         {choices.map((account, i) => (
           <li key={account}>
             <button
               type="button"
               onClick={() => onSelect(account)}
-              className={`relative flex min-h-12 w-full items-center justify-center rounded-lg border px-2 py-2 text-center text-sm leading-tight ${
+              // キーボードで動かしたときの枠は、選んだ印（緑）とまちがえないよう灰色の点線にする（index.css。docs/plan.md 6章46）
+              className={`relative flex min-h-11 w-full items-center justify-center rounded-lg border px-2 py-1.5 text-center text-sm leading-tight @md:min-h-12 @md:py-2 ${
                 account === selected ? 'border-brand-700 bg-brand-50 font-bold text-brand-800' : 'border-slate-300 bg-white'
               }`}
             >

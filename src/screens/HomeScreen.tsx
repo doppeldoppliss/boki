@@ -1,19 +1,15 @@
 import { Link, useNavigate } from 'react-router'
 import { InstallHint } from '../components/InstallHint'
-import { FIELD_NAMES, allQuestions, questionById, sisterUnits, topicById, topics } from '../data'
+import { allQuestions, questionById, sisterUnits, topicById } from '../data'
 import { EXAM_PARTS, normalizeParts, partNames } from '../domain/examPart'
-import type { ExamPart } from '../domain/examPart'
 import { daysBetween, studyDay } from '../domain/leitner'
 import { EXAM_DAY, GOAL_DAY, LAP_DAY, dailyPace } from '../domain/pace'
 import type { SessionState, SetupOptions } from '../domain/records'
 import { REVIEW_LIMIT, initialSetup, matchSetup, nextNewTopic, pickForReview, playable, startEndless } from '../domain/session'
 import {
   RECENT_LIMIT,
-  accuracyByField,
-  accuracyByPart,
   accuracyByTopic,
   accuracyOf,
-  dueForecast,
   firstAttempts,
   rate,
   recentAttempts,
@@ -63,14 +59,10 @@ export function HomeScreen() {
   // 数えるときは、姉妹問題の組を1問とする（docs/plan.md 6章41）。出題には pool と sisterUnits を渡す
   const units = unitPool(pool, sisterUnits)
   const boxes = summarizeBoxes(units, data.cards, today)
-  const forecast = dueForecast(units, data.cards, today)
-  // 正答率は直近の解答で出し、通算は小さく添える（はじめのころのまちがいが、いつまでも残らないように）
+  // 正答率は直近の解答で出す（はじめのころのまちがいが、いつまでも残らないように）。初見はいちばん本番に近い数字
   const recent = recentAttempts(data.attempts, questionById)
-  // 初見正答率：各問題をはじめて解いたときだけで出す（本番は毎回はじめての問題なので、いちばん本番に近い数字）
   const first = firstAttempts(unitAttempts(data.attempts, allQuestions, sisterUnits), questionById)
-  const overall = { recent: accuracyOf(recent), total: accuracyOf(data.attempts.filter((a) => questionById.has(a.questionId))), first: accuracyOf(first) }
-  const byField = { recent: accuracyByField(recent, questionById), first: accuracyByField(first, questionById) }
-  const byPart = { recent: accuracyByPart(recent, questionById), first: accuracyByPart(first, questionById) }
+  const overall = { recent: accuracyOf(recent), first: accuracyOf(first) }
   // 苦手論点は、論点ごとの直近の解答で決める（記録画面と同じ）
   const byTopic = accuracyByTopic(recentAttemptsByTopic(data.attempts, questionById), questionById)
   const weak = weakTopics(byTopic).filter((id) => pool.some((q) => q.topic === id))
@@ -95,8 +87,6 @@ export function HomeScreen() {
   // 一度でも解いた問題の割合（全問を一巡できているか）
   const solved = units.length - boxes.unseen
   const solvedRate = units.length === 0 ? null : solved / units.length
-  const draft = allQuestions.filter((q) => q.status === 'draft').length
-  const verified = allQuestions.filter((q) => q.status === 'verified').length
   const excludeRevised = data.settings.lastSetup?.excludeRevised ?? false
 
   /** 問数を決めない出題を始める（「前回選んだ範囲」は変えない） */
@@ -106,7 +96,6 @@ export function HomeScreen() {
     await repo.saveSession(next)
     navigate('/play')
   }
-  const startPart = (part: ExamPart) => startWith({ topics: allTopicIds, excludeRevised, parts: [part], ...(setup.order ? { order: setup.order } : {}) })
   const startTopic = (topic: string) => startWith({ topics: [topic], excludeRevised })
 
   const startReview = async () => {
@@ -284,121 +273,14 @@ export function HomeScreen() {
           </table>
           <p className="mt-1 text-xs text-slate-500">1週間に1日までなら、休んでも続けた日数は切れません。マスは解いた回数が多い日ほど濃くなります。</p>
         </div>
-      </section>
-
-      <section className="rounded-xl bg-white p-4 shadow-sm">
-        <h2 className="text-sm text-slate-500">正答率（直近{RECENT_LIMIT}回）</h2>
-        <p className="mt-1 flex items-baseline gap-2">
-          <b className="text-3xl">{percent(rate(overall.recent))}</b>
-          <span className="text-sm text-slate-500">
-            {overall.recent.attempts}回・通算 {percent(rate(overall.total))}
+        {/* 正答率・大問別・復習箱のくわしい数字は記録の画面へ移した（ホームを短くするため。docs/plan.md 6章46） */}
+        <Link to="/records" className="mt-3 flex min-h-11 items-center justify-between gap-2 border-t border-slate-100 pt-3 text-sm">
+          <span>
+            正答率（直近{RECENT_LIMIT}回） <b className="text-base">{percent(rate(overall.recent))}</b>
+            <span className="ml-2 text-slate-500">初見 {percent(rate(overall.first))}</span>
           </span>
-        </p>
-        <p className="mt-1 text-sm">
-          初見 <b className="text-base">{percent(rate(overall.first))}</b>
-          <span className="ml-2 text-slate-500">（はじめて解いた{overall.first.attempts}問のうち{overall.first.correct}問正解）</span>
-        </p>
-        <ul className="mt-3 space-y-3">
-          {(['commercial', 'industrial'] as const).map((field) => {
-            const a = byField.recent.get(field) ?? { attempts: 0, correct: 0 }
-            const r = rate(a)
-            const firstRate = rate(byField.first.get(field) ?? { attempts: 0, correct: 0 })
-            return (
-              <li key={field}>
-                <div className="flex items-baseline justify-between text-sm">
-                  <span className="font-bold">{FIELD_NAMES[field]}</span>
-                  <span>
-                    <b className="text-base">{percent(r)}</b>
-                    <span className="ml-2 text-slate-500">
-                      {a.attempts}回・初見 {percent(firstRate)}
-                    </span>
-                  </span>
-                </div>
-                <div className="mt-1 h-2 overflow-hidden rounded bg-slate-100">
-                  <div className={`h-full ${r !== null && r >= 0.7 ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${(r ?? 0) * 100}%` }} />
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-        <p className="mt-2 text-xs text-slate-500">
-          合格ラインは70％です。直近{RECENT_LIMIT}回の解答で出しています（同じ日に同じ問題を解き直した分は、1回目だけを数えます）。復習が多い時期は、前にまちがえた問題が多く出るので低めに出ます。「初見」は、各問題をはじめて解いたときだけの正答率です。本番は毎回はじめての問題なので、いちばん本番に近い数字です（復習でくり返した問題は、答えを覚えたぶん高めに出ます）。
-        </p>
-      </section>
-
-      <section className="rounded-xl bg-white p-4 shadow-sm">
-        <h2 className="text-sm text-slate-500">大問別の正答率（直近{RECENT_LIMIT}回）</h2>
-        <ul className="mt-2 space-y-1">
-          {EXAM_PARTS.map((part) => {
-            const a = byPart.recent.get(part.id) ?? { attempts: 0, correct: 0 }
-            const r = rate(a)
-            const firstRate = rate(byPart.first.get(part.id) ?? { attempts: 0, correct: 0 })
-            const low = r !== null && r < 0.7
-            const available = matchSetup(pool, { topics: allTopicIds, excludeRevised, parts: [part.id] }).length > 0
-            return (
-              <li key={part.id}>
-                {/* 行を押すと、その大問の練習になる問題だけを解く（「前回選んだ範囲」は変えない） */}
-                <button
-                  type="button"
-                  onClick={() => void startPart(part.id)}
-                  disabled={!available}
-                  aria-label={`${part.name}の問題を解く（正答率 ${percent(r)}）`}
-                  className="-mx-2 block min-h-12 w-[calc(100%+1rem)] rounded-lg px-2 py-1.5 text-left hover:bg-slate-50 disabled:opacity-60"
-                >
-                  <span className="flex items-baseline justify-between gap-2 text-sm">
-                    <span className="min-w-0">
-                      <b>{part.name}</b>
-                      <span className="ml-2 text-xs text-slate-500">
-                        {part.summary}・{part.points}点
-                      </span>
-                    </span>
-                    <span className="shrink-0">
-                      <b>{percent(r)}</b>
-                      <span className="ml-2 inline-block w-10 text-right text-xs text-slate-500">{a.attempts}回</span>
-                    </span>
-                  </span>
-                  <span className="mt-1 flex items-center gap-2">
-                    <span className="h-1.5 flex-1 overflow-hidden rounded bg-slate-100">
-                      <span className={`block h-full ${r !== null && r >= 0.7 ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${(r ?? 0) * 100}%` }} />
-                    </span>
-                    <span className="w-16 shrink-0 text-right text-xs text-slate-500">初見 {percent(firstRate)}</span>
-                    <span className={`w-12 shrink-0 text-right text-xs font-bold text-brand-700 ${low ? '' : 'opacity-60'}`}>{low ? '練習 ›' : '›'}</span>
-                  </span>
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-        <p className="mt-2 text-xs text-slate-500">配点の大きい大問から、70％を超えるようにしていきます。行を押すと、その大問の練習になる問題だけを解けます。</p>
-      </section>
-
-      <section className="rounded-xl bg-white p-4 shadow-sm">
-        <h2 className="text-sm text-slate-500">復習箱</h2>
-        <ul className="mt-2 grid grid-cols-7 gap-1 text-center text-xs">
-          {[
-            { label: '未着手', value: boxes.unseen },
-            ...boxes.boxes.map((value, i) => ({ label: `箱${i + 1}`, value })),
-            { label: '習得', value: boxes.mastered },
-          ].map((cell) => (
-            <li key={cell.label} className="rounded bg-slate-50 py-2">
-              <div className="text-base font-bold tabular-nums">{cell.value}</div>
-              <div className="whitespace-nowrap text-slate-500">{cell.label}</div>
-            </li>
-          ))}
-        </ul>
-        <p className="mt-2 text-sm">
-          これからの復習：明日 <b className="tabular-nums">{forecast.tomorrow}</b>問・7日以内 <b className="tabular-nums">{forecast.week}</b>問
-        </p>
-        <p className="mt-2 text-xs text-slate-500">
-          初めて正解した問題は7日後に出ます。そのあと期日に正解するたびに14・30日後へ延び、30日後にも正解すると習得（今日の復習には出なくなります）。まちがえると翌日にもう一度出て、次に正解すると3日後に出ます。期日より前に正解しても、箱は進みません。日付は朝4時に切り替わります。
-        </p>
-      </section>
-
-      <section className="rounded-xl bg-white p-4 shadow-sm">
-        <h2 className="text-sm text-slate-500">収録問題</h2>
-        <p className="mt-1">
-          出題可能 <b>{verified}</b> 問 ／ 検証待ち <b>{draft}</b> 問 ／ 論点 {topics.length}
-        </p>
+          <span className="shrink-0 font-bold text-brand-700">大問別・復習箱は記録で ›</span>
+        </Link>
       </section>
     </div>
   )

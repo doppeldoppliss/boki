@@ -2,8 +2,10 @@ import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { CorrectAnswer } from '../components/AnswerView'
 import { MasteryBar, MasteryLegend } from '../components/MasteryBar'
+import { AccuracySection, PartAccuracySection, ReviewBoxSection } from '../components/StudyStats'
 import { Sentences } from '../components/Sentences'
 import { allQuestions, questionById, sisterUnits, topicById, topics } from '../data'
+import type { ExamPart } from '../domain/examPart'
 import { studyDay } from '../domain/leitner'
 import { buildExport, mergeRecords, parseExport } from '../domain/records'
 import type { SessionState } from '../domain/records'
@@ -95,6 +97,16 @@ export function RecordsScreen() {
     navigate('/play')
   }
 
+  /** 大問別の正答率の行から、その大問の練習になる問題だけを解く（前回「範囲を選ぶ」で選んだ範囲は変えない。出す順は前回のまま） */
+  const practicePart = async (part: ExamPart) => {
+    const last = data.settings.lastSetup
+    const options = { topics: [...new Set(pool.map((q) => q.topic))], excludeRevised: last?.excludeRevised ?? false, parts: [part], ...(last?.order ? { order: last.order } : {}) }
+    const next = startEndless(pool, data.cards, options, new Date(), Math.random, sisterUnits)
+    if (!next) return
+    await repo.saveSession(next)
+    navigate('/play')
+  }
+
   /** まちがいノートの問題を、まとめて解き直す（「まちがえた問題だけ解き直す」と同じ。問数を決める出題） */
   const retryMistakes = async () => {
     if (mistakes.length === 0) return
@@ -110,6 +122,10 @@ export function RecordsScreen() {
 
   return (
     <div className="space-y-4">
+      {/* 正答率・大問別・復習箱は、2026-12-08 にホームから移した（docs/plan.md 6章46） */}
+      <AccuracySection attempts={data.attempts} />
+      <PartAccuracySection attempts={data.attempts} pool={pool} excludeRevised={data.settings.lastSetup?.excludeRevised ?? false} onPart={(part) => void practicePart(part)} />
+
       <section className="rounded-xl bg-white p-4 shadow-sm">
         <h2 className="font-bold">苦手論点</h2>
         {weak.length === 0 ? (
@@ -222,6 +238,8 @@ export function RecordsScreen() {
         </ul>
       </section>
 
+      <ReviewBoxSection units={units} cards={data.cards} today={today} />
+
       <section className="rounded-xl bg-white p-4 shadow-sm">
         <h2 className="font-bold">疑義を付けた問題（{flags.length}）</h2>
         {flags.length === 0 ? (
@@ -307,6 +325,10 @@ export function RecordsScreen() {
             検証待ちの問題も出題する（いま {allQuestions.filter((q) => q.status === 'draft').length}問。正解が誤っている可能性があります）
           </span>
         </label>
+        {/* ホームの「778問」は姉妹問題の組を1問と数えた数。ここは問題データの数そのまま */}
+        <p className="mt-1 text-xs text-slate-500">
+          収録問題：出題可能 {allQuestions.filter((q) => q.status === 'verified').length}問 ／ 検証待ち {allQuestions.filter((q) => q.status === 'draft').length}問 ／ 論点 {topics.length}（姉妹問題の組を1問と数えると {unitPool(playable(allQuestions, false), sisterUnits).length}問）
+        </p>
       </section>
     </div>
   )

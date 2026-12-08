@@ -39,6 +39,11 @@ body {
   outline-offset: 2px;
 }
 
+/* 勘定科目を選ぶ欄の選択肢は、開いたときに1つ目へフォーカスが移る。選んだ印（緑）やヒントに見えないよう、灰色の点線にする */
+[data-account-picker] li button:focus-visible {
+  outline: 2px dashed var(--color-slate-400);
+}
+
 
 /*
  * ダークモード（端末の設定に合わせる）。画面の色はすべて Tailwind の色の変数を通しているので、

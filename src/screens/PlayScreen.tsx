@@ -654,6 +654,8 @@ function ResultPanel({
   onNext: () => void
 }) {
   const [flagged, setFlagged] = useState<boolean | null>(null)
+  // 解説の上の問題文を、はじめから開いておくか（縦に余裕のある広い画面だけ）
+  const [openQuestion] = useState(() => window.matchMedia('(min-width: 1024px) and (min-height: 700px)').matches)
 
   // PCのキーボード：Enter＝次の問題へ（採点直後の2回押しで解説を飛ばさないよう、少し待ってから受ける）
   const [shownAt] = useState(() => performance.now())
@@ -702,8 +704,8 @@ function ResultPanel({
       )}
       <section className="rounded-xl bg-white shadow-sm">
         <div className="space-y-4 p-4">
-          {/* 解説を読みながら問題を確かめられるよう、ここにも問題文を（たたんで）置く */}
-          <details className="rounded-lg bg-slate-50 p-3">
+          {/* 解説を読みながら問題を確かめられるよう、ここにも問題文を置く。スマホはたたみ、縦に余裕のあるPCは開いておく（docs/plan.md 6章46） */}
+          <details className="rounded-lg bg-slate-50 p-3" open={openQuestion || undefined}>
             <summary onMouseDown={keepFocus} className="cursor-pointer text-sm font-bold text-brand-800">問題文を見る</summary>
             {question.context && <p className="mt-2 whitespace-pre-wrap rounded bg-white p-2 text-sm leading-relaxed">{question.context}</p>}
             <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{question.question}</p>

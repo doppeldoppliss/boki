@@ -76,8 +76,10 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
       [side]: value[side].map((line, i) => (i === index ? { ...line, ...patch } : line)),
     })
   }
+  /** 行を足したら、その行の科目を選ぶ欄をすぐ開く（もう1回押さなくてよいように。docs/plan.md 6章46） */
   const addLine = (side: Side) => {
     onChange({ ...value, [side]: [...value[side], { account: null, amount: null }] })
+    setPicking({ side, index: value[side].length })
   }
   /**
    * 「×」：
