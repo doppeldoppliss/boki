@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { formatAmount, hasNonIntegerMark, parseAmount } from '../domain/amount'
+import { evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, parseAmount } from '../domain/amount'
 import type { Mark } from '../domain/scoring'
 
 interface Props {
@@ -17,7 +17,11 @@ interface Props {
   enterKeyHint?: 'next' | 'done'
 }
 
-/** 金額の入力欄。数字キーボードを出し、3桁区切りで表示する */
+/**
+ * 金額の入力欄。数字キーボードを出し、3桁区切りで表示する。
+ * 「600*0.2」のように式を打つと、計算した答えを下に出し、Enter（または欄を離れる）でその答えを入れる
+ * （PCで電卓の窓と欄を行き来しなくてよいように。2026-12-08 本人の希望。docs/plan.md 6章44）
+ */
 export function AmountInput({
   value,
   onChange,
@@ -38,6 +42,16 @@ export function AmountInput({
     const timer = setTimeout(() => setNotice(false), 2500)
     return () => clearTimeout(timer)
   }, [notice])
+  // 打ちかけの式（null＝ふつうの数字）。答えが出るまでは value を変えない
+  const [formula, setFormula] = useState<string | null>(null)
+  const result = formula === null ? null : evaluateFormula(formula)
+  /** 式の答えを欄に入れる。入れられたら true */
+  const commit = (): boolean => {
+    if (result === null || !('value' in result)) return false
+    onChange(result.value)
+    setFormula(null)
+    return true
+  }
   return (
     <>
       <input
@@ -50,16 +64,37 @@ export function AmountInput({
         placeholder={readOnly ? '未入力' : placeholder}
         readOnly={readOnly}
         tabIndex={readOnly ? -1 : undefined}
-        value={value === null ? '' : formatAmount(value)}
+        value={formula ?? (value === null ? '' : formatAmount(value))}
         onChange={(e) => {
-          if (hasNonIntegerMark(e.target.value)) {
+          const text = e.target.value
+          if (isFormula(text)) {
+            setFormula(text)
+            return
+          }
+          setFormula(null)
+          if (hasNonIntegerMark(text)) {
             setNotice(true)
             return
           }
-          onChange(parseAmount(e.target.value))
+          onChange(parseAmount(text))
+        }}
+        onBlur={() => {
+          // 計算できない式のまま離れたら、式を消して前の値にもどす
+          if (formula !== null && !commit()) setFormula(null)
         }}
         onKeyDown={(e) => {
-          if (e.key !== 'Enter' || readOnly || !onEnter || e.nativeEvent.isComposing) return
+          if (e.key === 'Escape' && formula !== null) {
+            setFormula(null)
+            return
+          }
+          if (e.key !== 'Enter' || readOnly || e.nativeEvent.isComposing) return
+          // 式を打っているときの Enter は、答えを入れるだけ（次の欄へは、もう一度 Enter）
+          if (formula !== null) {
+            e.preventDefault()
+            commit()
+            return
+          }
+          if (!onEnter) return
           e.preventDefault()
           onEnter()
         }}
@@ -71,6 +106,11 @@ export function AmountInput({
               : 'border border-slate-300 bg-white'
         } ${readOnly ? '' : 'focus:border-brand-600 focus:ring-2 focus:ring-brand-600/30'} ${className}`}
       />
+      {result && (
+        <span role="status" className="fixed inset-x-4 bottom-28 z-30 mx-auto max-w-sm rounded-lg bg-slate-800 px-3 py-2 text-center text-sm text-white shadow-lg tabular-nums">
+          {'value' in result ? <>＝ {formatAmount(result.value)}（Enter で入れる）</> : <>{result.error}</>}
+        </span>
+      )}
       {notice && (
         <span role="alert" className="fixed inset-x-4 bottom-28 z-30 mx-auto max-w-sm rounded-lg bg-slate-800 px-3 py-2 text-center text-sm text-white shadow-lg">
           答えはすべて0以上の整数です。小数点やマイナスは入れられません。

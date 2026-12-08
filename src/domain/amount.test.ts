@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasNonIntegerMark } from './amount'
+import { evaluateFormula, hasNonIntegerMark, isFormula } from './amount'
 
 describe('hasNonIntegerMark（小数点・マイナスの記号）', () => {
   it('小数点とマイナスの記号（半角・全角・△▲）を見つける', () => {
@@ -12,5 +12,31 @@ describe('hasNonIntegerMark（小数点・マイナスの記号）', () => {
     for (const text of ['1,200', '１，２００円', ' 300 ', '']) {
       expect(hasNonIntegerMark(text)).toBe(false)
     }
+  })
+})
+
+describe('isFormula・evaluateFormula（答えの欄での計算）', () => {
+  it('記号が入っていれば式とみなす', () => {
+    for (const text of ['600*0.2', '600×0.2', '500-200', '1,200÷3', '(100+200)*2', '2.5']) expect(isFormula(text)).toBe(true)
+    for (const text of ['1,200', '１２００', '']) expect(isFormula(text)).toBe(false)
+  })
+
+  it('掛け算・割り算を先に、かっこの中をさらに先に計算する', () => {
+    expect(evaluateFormula('600*0.2')).toEqual({ value: 120 })
+    expect(evaluateFormula('100+200*3')).toEqual({ value: 700 })
+    expect(evaluateFormula('(100+200)*3')).toEqual({ value: 900 })
+    expect(evaluateFormula('6,000×6÷12')).toEqual({ value: 3000 })
+    expect(evaluateFormula('５００−２００')).toEqual({ value: 300 })
+    expect(evaluateFormula('1000*0.1*0.3')).toEqual({ value: 30 })
+  })
+
+  it('整数にならない・マイナス・0で割る・読めない式は error', () => {
+    expect(evaluateFormula('10/3')).toEqual({ error: '整数になりません' })
+    expect(evaluateFormula('2.5')).toEqual({ error: '整数になりません' })
+    expect(evaluateFormula('200-500')).toEqual({ error: 'マイナスになります' })
+    expect(evaluateFormula('-300')).toEqual({ error: 'マイナスになります' })
+    expect(evaluateFormula('5/0')).toEqual({ error: '0では割れません' })
+    expect(evaluateFormula('5+')).toEqual({ error: '式が読めません' })
+    expect(evaluateFormula('(5+1')).toEqual({ error: '式が読めません' })
   })
 })

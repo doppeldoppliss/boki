@@ -24,3 +24,87 @@ export function parseAmount(text: string): number | null {
     .slice(0, 12)
   return digits === '' ? null : Number(digits)
 }
+
+/**
+ * 答えの欄に打った式か（数字のほかに ＋ − × ÷ ・かっこ・小数点が入っている）。
+ * 式なら、欄の中で計算してから入れる（PCで電卓の窓と欄を行き来しなくてよいように。2026-12-08 本人の希望。docs/plan.md 6章44）
+ */
+export function isFormula(text: string): boolean {
+  return /[+＋*＊×xX/／÷()（）.．\-−－]/.test(text)
+}
+
+export type FormulaResult = { value: number } | { error: string }
+
+/**
+ * 式を計算する（四則とかっこ。掛け算・割り算が先）。答えの欄に入れられるのは0以上の整数だけなので、
+ * 割り切れない・マイナスになるときは error を返す。式として読めないときも error。
+ */
+export function evaluateFormula(text: string): FormulaResult {
+  const src = text
+    .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[，,\s円]/g, '')
+    .replace(/[＋]/g, '+')
+    .replace(/[−－]/g, '-')
+    .replace(/[＊×xX]/g, '*')
+    .replace(/[／÷]/g, '/')
+    .replace(/（/g, '(')
+    .replace(/）/g, ')')
+    .replace(/．/g, '.')
+  if (src === '' || !/^[0-9.+\-*/()]+$/.test(src)) return { error: '式が読めません' }
+  let pos = 0
+  const peek = () => src[pos]
+  const fail = (): never => {
+    throw new Error('式が読めません')
+  }
+  const number = (): number => {
+    const m = /^\d+(\.\d+)?|^\.\d+/.exec(src.slice(pos))
+    if (!m) return fail()
+    pos += m[0].length
+    return Number(m[0])
+  }
+  const factor = (): number => {
+    if (peek() === '-') {
+      pos++
+      return -factor()
+    }
+    if (peek() === '(') {
+      pos++
+      const v = expr()
+      if (peek() !== ')') fail()
+      pos++
+      return v
+    }
+    return number()
+  }
+  const term = (): number => {
+    let v = factor()
+    while (peek() === '*' || peek() === '/') {
+      const op = src[pos++]
+      const r = factor()
+      if (op === '/' && r === 0) throw new Error('0では割れません')
+      v = op === '*' ? v * r : v / r
+    }
+    return v
+  }
+  const expr = (): number => {
+    let v = term()
+    while (peek() === '+' || peek() === '-') {
+      const op = src[pos++]
+      const r = term()
+      v = op === '+' ? v + r : v - r
+    }
+    return v
+  }
+  let value: number
+  try {
+    value = expr()
+    if (pos !== src.length) fail()
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : '式が読めません' }
+  }
+  const rounded = Math.round(value)
+  if (Math.abs(value - rounded) > 1e-9) return { error: '整数になりません' }
+  if (rounded < 0) return { error: 'マイナスになります' }
+  if (rounded > 999_999_999_999) return { error: '大きすぎます' }
+  return { value: rounded }
+}
