@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { formatAmount } from '../domain/amount'
 import type { NumericInput as NumericInputValue, NumericMark } from '../domain/scoring'
 import { directionText } from '../domain/direction'
@@ -15,10 +16,24 @@ interface Props {
   marks?: NumericMark[]
   /** 最後の欄で Enter を押したとき（「解答する」と同じにする） */
   onComplete?: () => void
+  /**
+   * 問題を出したとき、最初の欄にカーソルを置く（一問一答。docs/plan.md 6章43）。
+   * PC（マウスのある端末）だけ。スマホでは数字のキーボードが問題文を隠すので、押すまで出さない
+   */
+  autoFocus?: boolean
 }
 
 /** 数値問題の入力。向き（借方/貸方、益/損）を問う値には選択ボタンを出す */
-export function NumericInput({ asks, value, onChange, marks, onComplete }: Props) {
+export function NumericInput({ asks, value, onChange, marks, onComplete, autoFocus = false }: Props) {
+  const first = asks[0]?.label
+  useEffect(() => {
+    if (!autoFocus || marks !== undefined || first === undefined) return
+    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return
+    document.querySelector<HTMLInputElement>(`input[aria-label="${first}"]`)?.focus({ preventScroll: true })
+    // 問題を出したときだけ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   /** Enter で次のまだ入れていない欄へ。残っていなければ onComplete */
   const goNext = (index: number) => {
     const order = [...asks.keys()].filter((i) => i !== index)

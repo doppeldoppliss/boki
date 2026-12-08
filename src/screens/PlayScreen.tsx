@@ -218,7 +218,7 @@ export function PlayScreen() {
               {MODE_NAMES[session.mode]}　<b className="text-base text-slate-800 tabular-nums">{session.index + 1}</b> / {total}
             </span>
             <div className="flex gap-2">
-              <CalculatorButton />
+              <CalculatorButton resetKey={String(session.index)} />
               <Link to="/" className="flex h-10 shrink-0 items-center rounded-lg border border-slate-300 bg-white px-4 text-brand-700">
                 中断する
               </Link>
@@ -284,7 +284,7 @@ function EndlessHeader({
             範囲 {matched} 問{lap > 1 && `・${lap}周目`}
           </span>
         </p>
-        <CalculatorButton />
+        <CalculatorButton resetKey={String(session.index)} />
       </div>
     </StickyBar>
   )
@@ -424,6 +424,7 @@ function AnswerForm({
         maxRows={maxRows}
         onComplete={() => trySubmitRef.current()}
         balanceCheck
+        autoPick={!outcome}
         {...(marks ? { marks } : {})}
         {...(corrections ? { corrections } : {})}
       />
@@ -431,7 +432,7 @@ function AnswerForm({
   } else if (question.type === 'numeric') {
     response = { type: 'numeric', values: question.answer.values.map((_, i) => numeric[i] ?? { value: null }) }
     const marks = scored?.type === 'numeric' ? markNumeric(question.answer, scored) : undefined
-    input = <NumericInput asks={question.answer.values} value={numeric} onChange={setNumeric} onComplete={() => trySubmitRef.current()} {...(marks ? { marks } : {})} />
+    input = <NumericInput asks={question.answer.values} value={numeric} onChange={setNumeric} onComplete={() => trySubmitRef.current()} autoFocus={!outcome} {...(marks ? { marks } : {})} />
   } else {
     response = { type: 'choice', choice }
     // 択一は、選んだらすぐ解答にする（「解答する」を押す手間をはぶく）

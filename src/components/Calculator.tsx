@@ -173,10 +173,18 @@ interface CalcBox {
   width: number
 }
 
-/** 解いている画面の見出しに置く「電卓」ボタン。押すと電卓が出る（スマホは画面の下、PCは動かせる窓）。値と位置は閉じても残る */
-export function CalculatorButton({ onOpen }: { onOpen?: () => void } = {}) {
+/**
+ * 解いている画面の見出しに置く「電卓」ボタン。押すと電卓が出る（スマホは画面の下、PCは動かせる窓）。値と位置は閉じても残る。
+ * resetKey が変わったら値を消す（一問一答で次の問題に移ったとき。開いているかどうかと位置はそのまま。docs/plan.md 6章43）
+ */
+export function CalculatorButton({ onOpen, resetKey }: { onOpen?: () => void; resetKey?: string } = {}) {
   const [open, setOpen] = useState(false)
   const [state, setState] = useState(initialCalc)
+  const [shownKey, setShownKey] = useState(resetKey)
+  if (resetKey !== shownKey) {
+    setShownKey(resetKey)
+    setState(initialCalc)
+  }
   const stateRef = useRef(state)
   stateRef.current = state
   const wide = useWideScreen()

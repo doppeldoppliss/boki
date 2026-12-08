@@ -35,6 +35,8 @@ interface Props {
    * 大問まるごと・模試の答案では使わない（本試験の画面に、この助けはないため）
    */
   balanceCheck?: boolean
+  /** 問題を出したとき、借方1行目の科目を選ぶ欄を開いておく（一問一答。2026-12-08 本人の希望。docs/plan.md 6章43） */
+  autoPick?: boolean
 }
 
 const isBlank = (line: JournalLineInput) => line.account === null && line.amount === null
@@ -51,9 +53,12 @@ function correctionText(fix: LineCorrection): string {
  * 画面の幅ではなく枠の幅で決めるので、PCの模試の答案（左右2列の右側）でも科目名が切れない。
  * 採点後（marks あり）は、入力したときの行の並びのまま表示する。
  */
-export function JournalInput({ choices, value, onChange, maxRows, marks, corrections, onComplete, balanceCheck = false }: Props) {
+export function JournalInput({ choices, value, onChange, maxRows, marks, corrections, onComplete, balanceCheck = false, autoPick = false }: Props) {
   const marked = marks !== undefined
-  const [pickingState, setPicking] = useState<{ side: Side; index: number } | null>(null)
+  // auto：問題を出したときに自動で開いた欄（画面はスクロールしない。問題文を上に残す）
+  const [pickingState, setPicking] = useState<{ side: Side; index: number; auto?: boolean } | null>(() =>
+    autoPick && marks === undefined && value.debit[0]?.account === null ? { side: 'debit', index: 0, auto: true } : null,
+  )
   // 採点したら選ぶ欄は閉じる
   const picking = marked ? null : pickingState
   /** 「×」で中身を消した行（clear）・行ごと消した行（remove）と、消す前の中身（数秒だけ「元に戻す」を出す） */
@@ -264,6 +269,7 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
         {picking && (
           <AccountSheet
             title={`${SIDE_NAMES[picking.side]}${picking.index + 1}行目の勘定科目を選ぶ`}
+            scroll={!picking.auto}
             choices={choices}
             selected={pickingLine?.account ?? null}
             onSelect={(account) => {

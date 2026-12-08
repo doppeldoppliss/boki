@@ -7,6 +7,8 @@ interface Props {
   selected: string | null
   onSelect: (account: string | null) => void
   onClose: () => void
+  /** 開いたとき、欄が見えるところまでスクロールする（問題を出したときに自動で開いた欄ではしない） */
+  scroll?: boolean
 }
 
 /**
@@ -14,7 +16,7 @@ interface Props {
  * 開いたら、画面の外にはみ出さないところまでスクロールする。
  * PCでは数字キー（1〜9）でも選べる（本試験のプルダウン＋キーボードの入力に近い速さで練習できるように）。
  */
-export function AccountSheet({ title, choices, selected, onSelect, onClose }: Props) {
+export function AccountSheet({ title, choices, selected, onSelect, onClose, scroll = true }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const latest = useRef({ choices, onSelect, onClose })
   latest.current = { choices, onSelect, onClose }
@@ -53,7 +55,7 @@ export function AccountSheet({ title, choices, selected, onSelect, onClose }: Pr
   // 開いた欄が見えるところまでだけスクロールする（上の問題文はできるだけ画面に残す）。
   // キーボードでも選べるよう最初の科目にフォーカスを移すが、そのときに画面は飛ばさない
   useEffect(() => {
-    ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    if (scroll) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
     ref.current?.querySelector<HTMLButtonElement>('li button')?.focus({ preventScroll: true })
   }, [title])
 
