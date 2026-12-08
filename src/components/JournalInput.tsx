@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { formatAmount } from '../domain/amount'
+import { isBlankLine, pressCross, undoCross } from '../domain/journalEdit'
+import type { CrossUndo } from '../domain/journalEdit'
 import { journalTotals } from '../domain/scoring'
 import type { JournalCorrections, JournalLineInput, JournalMarks, JournalResponse, LineCorrection } from '../domain/scoring'
 import { AccountSheet } from './AccountSheet'
@@ -39,7 +41,7 @@ interface Props {
   autoPick?: boolean
 }
 
-const isBlank = (line: JournalLineInput) => line.account === null && line.amount === null
+const isBlank = isBlankLine
 
 function correctionText(fix: LineCorrection): string {
   if (fix.extra) return 'この行は不要'
@@ -61,8 +63,8 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
   )
   // 採点したら選ぶ欄は閉じる
   const picking = marked ? null : pickingState
-  /** 「×」で中身を消した行（clear）・行ごと消した行（remove）と、消す前の中身（数秒だけ「元に戻す」を出す） */
-  const [removed, setRemoved] = useState<{ kind: 'clear' | 'remove'; side: Side; index: number; line: JournalLineInput } | null>(null)
+  /** 「×」で金額だけ消した行（amount）・行ごと消した行（remove）と、消す前の中身（数秒だけ「元に戻す」を出す） */
+  const [removed, setRemoved] = useState<(CrossUndo & { side: Side }) | null>(null)
 
   useEffect(() => {
     if (!removed) return
@@ -82,37 +84,18 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
     setPicking({ side, index: value[side].length })
   }
   /**
-   * 「×」：
-   * - 金額を入れた行は、行は残したまま科目と金額だけを消す（行の数と位置は変えない）
-   * - 金額のない行（空の行・科目だけの行）は、行ごと消す（その側に1行しかなければ空の行にする）
+   * 「×」（二段式。domain/journalEdit.ts）：科目と金額の両方が入っている行は金額だけを消し、それ以外は行ごと消す。
    * 空のまま残した行は答えに含めない（一問一答は採点の前に除き、空の行は採点にも影響しない）
    */
-  const pressCross = (side: Side, index: number) => {
+  const cross = (side: Side, index: number) => {
     setPicking(null)
-    const line = value[side][index]
-    if (!line) return
-    if (line.amount !== null) {
-      setRemoved({ kind: 'clear', side, index, line })
-      updateLine(side, index, { account: null, amount: null })
-      return
-    }
-    setRemoved(isBlank(line) ? null : { kind: 'remove', side, index, line })
-    const rest = value[side].filter((_, i) => i !== index)
-    onChange({ ...value, [side]: rest.length > 0 ? rest : [{ account: null, amount: null }] })
+    const result = pressCross(value[side], index, removed?.side === side ? removed : null)
+    setRemoved(result.undo ? { ...result.undo, side } : null)
+    onChange({ ...value, [side]: result.lines })
   }
   const undoRemove = () => {
     if (!removed) return
-    const { kind, side, index, line } = removed
-    const lines = value[side]
-    if (kind === 'clear') {
-      // 消したあとに同じ行へ入れ直していたら、上書きしない
-      const now = lines[index]
-      if (now && isBlank(now)) updateLine(side, index, line)
-    } else {
-      // 1行だけ残った空の行は、消した行で置きかえる
-      const next = lines.length === 1 && lines[0] && isBlank(lines[0]) ? [line] : [...lines.slice(0, index), line, ...lines.slice(index)]
-      onChange({ ...value, [side]: next })
-    }
+    onChange({ ...value, [removed.side]: undoCross(value[removed.side], removed) })
     setRemoved(null)
   }
 
@@ -218,10 +201,10 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
                             金額の欄と押しまちがえないよう、間をあけて枠を付ける。Tab では飛ばす（答えの欄だけを順にたどれるように） */}
                         <button
                           type="button"
-                          onClick={() => pressCross(side, index)}
+                          onClick={() => cross(side, index)}
                           disabled={!removable}
                           tabIndex={-1}
-                          aria-label={`${SIDE_NAMES[side]}${index + 1}行目${line.amount !== null ? 'の科目と金額' : ''}を消す`}
+                          aria-label={`${SIDE_NAMES[side]}${index + 1}行目${line.account !== null && line.amount !== null ? 'の金額' : ''}を消す`}
                           className={`h-10 w-9 shrink-0 rounded-lg border border-slate-300 bg-white/70 text-lg text-slate-500 ${removable ? '' : 'invisible'}`}
                         >
                           ×
