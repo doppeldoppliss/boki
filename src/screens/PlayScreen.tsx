@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { CorrectAnswer, RevisionBadge } from '../components/AnswerView'
+import { CorrectAnswer, JournalTable, RevisionBadge } from '../components/AnswerView'
 import { CalculatorButton } from '../components/Calculator'
 import { ChoiceInput } from '../components/ChoiceInput'
 import { EMPTY_JOURNAL, JournalInput } from '../components/JournalInput'
@@ -52,6 +52,8 @@ export function PlayScreen() {
   const draft = useRef<(Draft & { key: string }) | null>(null)
   // 問題ごとのこれまでの解答（採点のあとに、前の結果を1行出すため。解くたびに足していく）
   const history = useRef<Map<string, Attempt[]>>(new Map())
+  // 問題文のカード（流れて見えなくなったかを QuestionPeek が見る）
+  const cardRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
     Promise.all([repo.getSession(), repo.getSettings(), loadCards(), repo.getAttempts()])
@@ -130,6 +132,8 @@ export function PlayScreen() {
   }
 
   const question = questionById.get(session.questionIds[session.index] ?? '')
+  // 解いているあいだ、問題文が上に流れたら見出しの下に出す（答えたあとは解説の上に問題文があるので出さない）
+  const peek = question && !outcome ? <QuestionPeek key={`${question.id}-${session.index}`} question={question} target={cardRef} /> : null
 
   /**
    * いまの問題を解き終えたあとの出題の状態を作る。
@@ -210,9 +214,10 @@ export function PlayScreen() {
           session={session}
           current={current}
           matched={unitPool(matchSetup(playable(allQuestions, settings.includeDraft), session.setup), sisterUnits).length}
+          peek={peek}
         />
       ) : (
-        <StickyBar>
+        <StickyBar peek={peek}>
           <div className="flex items-center justify-between gap-2 text-sm text-slate-600">
             <span className="min-w-0 truncate">
               {MODE_NAMES[session.mode]}　<b className="text-base text-slate-800 tabular-nums">{session.index + 1}</b> / {total}
@@ -230,7 +235,7 @@ export function PlayScreen() {
         </StickyBar>
       )}
 
-      <QuestionCard question={question} />
+      <QuestionCard question={question} sectionRef={cardRef} />
 
       {/* 解答したあとも入力欄をそのまま残し、採点結果の色を付ける */}
       <AnswerForm
@@ -261,18 +266,20 @@ function EndlessHeader({
   session,
   current,
   matched,
+  peek,
 }: {
   /** いま表示している問題の位置を持つ状態 */
   session: SessionState
   /** 成績を数える状態（解説を見ているあいだは、その問題も含む） */
   current: SessionState
   matched: number
+  peek: React.ReactNode
 }) {
   const answered = current.results.length
   const correct = current.results.filter((r) => r === 'correct').length
   const lap = lapNumber(session.questionIds, session.index, sisterUnits)
   return (
-    <StickyBar>
+    <StickyBar peek={peek}>
       <div className="flex items-center justify-between gap-2 text-sm text-slate-600">
         <p className="min-w-0 leading-tight tabular-nums">
           <b className="text-base text-slate-800">{session.index + 1}</b> 問目
@@ -291,10 +298,66 @@ function EndlessHeader({
 }
 
 /** 解いているあいだ、上の帯の下に固定する見出し（どこまでスクロールしても、何問目か・電卓・中断が見える） */
-function StickyBar({ children }: { children: React.ReactNode }) {
+function StickyBar({ children, peek = null }: { children: React.ReactNode; peek?: React.ReactNode }) {
   return (
     <div className="sticky top-[calc(3rem+env(safe-area-inset-top))] z-10 -mx-4 -mt-4 border-b border-slate-200 bg-slate-50/95 px-4 py-2 backdrop-blur">
       {children}
+      {peek}
+    </div>
+  )
+}
+
+/** 問題文のカードが、見出しの下にこれだけ（px）見えていなければ、問題文の帯を出す（本文が2行ほど見えていれば出さない） */
+const PEEK_MIN_VISIBLE = 64
+
+/**
+ * 問題文が上に流れて見えなくなったら、見出しのすぐ下に問題文を重ねて出す（2行。押すと全文）。
+ * 2〜3行の仕訳を入れているあいだや、長い問題で答えの欄まで下りたときも、問題の条件を見直せるように（docs/plan.md 6章49）。
+ * 見出しに重ねて出すので、下の問題文や入力欄は動かない。
+ */
+function QuestionPeek({ question, target }: { question: Question; target: React.RefObject<HTMLElement | null> }) {
+  const self = useRef<HTMLDivElement>(null)
+  const [shown, setShown] = useState(false)
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    const check = () => {
+      const card = target.current
+      const bar = self.current?.parentElement
+      if (!card || !bar) return
+      setShown(card.getBoundingClientRect().bottom - bar.getBoundingClientRect().bottom < PEEK_MIN_VISIBLE)
+    }
+    check()
+    window.addEventListener('scroll', check, { passive: true })
+    window.addEventListener('resize', check)
+    // 科目を選ぶ欄の開け閉めなど、スクロールせずに位置が変わるときも見る
+    const observer = new ResizeObserver(check)
+    observer.observe(document.body)
+    return () => {
+      window.removeEventListener('scroll', check)
+      window.removeEventListener('resize', check)
+      observer.disconnect()
+    }
+  }, [target])
+  // 問題文が見える所まで戻ったら、開いていた全文もたたむ
+  useEffect(() => {
+    if (!shown) setOpen(false)
+  }, [shown])
+
+  return (
+    <div ref={self} className={`absolute inset-x-0 top-full ${shown ? '' : 'hidden'}`}>
+      <button
+        type="button"
+        onMouseDown={keepFocus}
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="flex w-full items-start gap-2 border-b border-slate-200 bg-white/95 px-4 py-1.5 text-left text-sm leading-snug text-slate-700 shadow-sm backdrop-blur"
+      >
+        <span className={`min-w-0 flex-1 ${open ? 'max-h-[45vh] overflow-y-auto whitespace-pre-wrap' : 'line-clamp-2'}`}>
+          {open && question.context && <span className="mb-2 block whitespace-pre-wrap rounded bg-slate-50 p-2">{question.context}</span>}
+          {question.question}
+        </span>
+        <span className="shrink-0 text-xs font-bold text-brand-700">{open ? '▲ たたむ' : '▼ 全文'}</span>
+      </button>
     </div>
   )
 }
@@ -319,10 +382,10 @@ function Notice({ children }: { children: React.ReactNode }) {
   return <div className="rounded-xl bg-white p-4 text-slate-600 shadow-sm">{children}</div>
 }
 
-function QuestionCard({ question }: { question: Question }) {
+function QuestionCard({ question, sectionRef }: { question: Question; sectionRef: React.Ref<HTMLElement> }) {
   const topic = topicById.get(question.topic)
   return (
-    <section className="rounded-xl bg-white p-4 shadow-sm">
+    <section ref={sectionRef} className="rounded-xl bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
         <span>{FIELD_NAMES[question.field]}</span>
         <span>{topic?.name ?? question.topic}</span>
@@ -406,6 +469,9 @@ function AnswerForm({
 
   // 採点した答え。「わからない」は採点していないので null（入力欄は出さない）
   const scored = outcome?.response ?? null
+  // 仕訳・数値で正解したときは、入力欄の形（1行ごとに大きな枠）をやめ、小さな表にして解説を上に寄せる。
+  // まちがえたときは、どの欄がちがうかを見せるため入力欄の形のまま（docs/plan.md 6章49）
+  const compact = outcome?.result === 'correct' && question.type !== 'choice'
 
   let response: QuestionResponse
   let input: React.ReactNode
@@ -519,10 +585,11 @@ function AnswerForm({
   return (
     <>
       {flash && (
-        <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center" aria-hidden>
-          <div className={`result-flash flex h-36 w-36 flex-col items-center justify-center rounded-full bg-white/95 shadow-lg ring-4 ${flash.style}`}>
-            <span className="text-6xl leading-none font-bold">{flash.mark}</span>
-            <span className="mt-1 text-lg font-bold">{flash.text}</span>
+        // 採点すると正誤の帯が見出しのすぐ下に来るので、その帯の上に重ねて出す（画面のまん中に出すと、入れた答えが一瞬読めない。docs/plan.md 6章49）
+        <div className="pointer-events-none fixed inset-x-0 top-[calc(6.75rem+env(safe-area-inset-top))] z-20 flex justify-center" aria-hidden>
+          <div className={`result-flash flex h-12 items-center gap-2 rounded-full bg-white/95 px-6 shadow-lg ring-4 ${flash.style}`}>
+            <span className="text-3xl leading-none font-bold">{flash.mark}</span>
+            <span className="text-lg font-bold">{flash.text}</span>
           </div>
         </div>
       )}
@@ -547,12 +614,19 @@ function AnswerForm({
             {outcome && (
               <h3 className="mb-2 text-xs font-bold text-slate-500">
                 あなたの答え
+                {compact && '（正解と同じ）'}
                 {outcome.result === 'wrong' && question.type !== 'choice' && (
                   <span className="ml-1 text-rose-700">（赤い欄がまちがい。緑の「正：」が正しい答え）</span>
                 )}
               </h3>
             )}
-            {input}
+            {compact && scored?.type === 'journal' ? (
+              <JournalTable debit={scored.debit} credit={scored.credit} />
+            ) : compact ? (
+              <CorrectAnswer question={question} />
+            ) : (
+              input
+            )}
           </div>
         )}
       </section>
