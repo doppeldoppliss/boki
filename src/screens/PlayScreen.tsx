@@ -168,10 +168,11 @@ export function PlayScreen() {
     )
   }
 
-  const submit = async (response: QuestionResponse | null) => {
+  // gaveUp：途中まで入れてから「わからない」を押した。結果は「わからない」のまま、入れたところまでを正解と見比べて出す（2026-12-09 本人の希望）
+  const submit = async (response: QuestionResponse | null, gaveUp = false) => {
     const now = new Date()
-    const score = response ? scoreQuestion(question, response) : { correct: false }
-    const result: AttemptResult = response === null ? 'unknown' : score.correct ? 'correct' : 'wrong'
+    const score = response && !gaveUp ? scoreQuestion(question, response) : { correct: false }
+    const result: AttemptResult = response === null || gaveUp ? 'unknown' : score.correct ? 'correct' : 'wrong'
     try {
       // 姉妹問題は組で共有した復習箱から進める（記録は解いた問題のIDで残す）
       const prev = (await loadCards()).get(question.id)
@@ -241,7 +242,7 @@ export function PlayScreen() {
         key={`${question.id}-${session.index}`}
         question={question}
         outcome={outcome}
-        onSubmit={(r) => void submit(r)}
+        onSubmit={(r, gaveUp) => void submit(r, gaveUp)}
         draft={draft.current?.key === `${question.id}-${session.index}` ? draft.current : null}
         onDraft={(d) => (draft.current = { ...d, key: `${question.id}-${session.index}` })}
       />
@@ -440,7 +441,8 @@ function AnswerForm({
 }: {
   question: Question
   outcome: Outcome | null
-  onSubmit: (response: QuestionResponse | null) => void
+  /** gaveUp：途中まで入れた答えのまま「わからない」を押した */
+  onSubmit: (response: QuestionResponse | null, gaveUp?: boolean) => void
   /** 前に入れかけていた答え（なければ null） */
   draft: Draft | null
   onDraft: (draft: Draft) => void
@@ -468,6 +470,8 @@ function AnswerForm({
 
   // 採点した答え。「わからない」は採点していないので null（入力欄は出さない）
   const scored = outcome?.response ?? null
+  // 正解と見比べて、まちがいの欄を赤く・正しい答えを緑で出すか（まちがえたとき、途中まで入れて「わからない」にしたとき）
+  const compared = outcome?.result === 'wrong' || (outcome?.result === 'unknown' && scored !== null)
   // 仕訳・数値で正解したときは、入力欄の形（1行ごとに大きな枠）をやめ、小さな表にして解説を上に寄せる。
   // まちがえたときは、どの欄がちがうかを見せるため入力欄の形のまま（docs/plan.md 6章49）
   const compact = outcome?.result === 'correct' && question.type !== 'choice'
@@ -480,7 +484,7 @@ function AnswerForm({
     response = { type: 'journal', ...filled }
     const maxRows = Math.max(MAX_ROWS, question.answer.debit.length, question.answer.credit.length)
     const marks = scored?.type === 'journal' ? markJournal(question.answer, scored) : undefined
-    const corrections = scored?.type === 'journal' && outcome?.result === 'wrong' ? journalCorrections(question.answer, scored) : undefined
+    const corrections = scored?.type === 'journal' && compared ? journalCorrections(question.answer, scored) : undefined
     input = (
       <JournalInput
         choices={choices}
@@ -509,10 +513,10 @@ function AnswerForm({
     input = <ChoiceInput choices={choices} value={choice} onChange={pick} keyHints={!scored} {...(scored ? { correct: question.answer.choice } : {})} />
   }
 
-  const send = (r: QuestionResponse | null) => {
+  const send = (r: QuestionResponse | null, gaveUp = false) => {
     if (busy) return
     setBusy(true)
-    onSubmit(r)
+    onSubmit(r, gaveUp)
   }
 
   // 入れていない欄がある・借方と貸方の合計が合わないあいだは、「解答する」を押せない（Enter でも採点しない）。
@@ -550,9 +554,13 @@ function AnswerForm({
   trySubmitRef.current = trySubmit
 
   // 「わからない」は1回で正解を見る（2026-12-08 本人の希望。表示直後の押しまちがいは ActionBar の TAP_GUARD_MS で防ぐ）
+  // 途中まで入れていたら、その答えも渡す（正解と見比べて、まちがいの欄・足りない欄を赤く出す。結果は「わからない」のまま）
   const pressUnknown = () => {
     if (busy) return
-    send(null)
+    // 入れた答えは採点後も欄の形のまま残るので、欄からカーソルを外す（外さないと、解説の画面の Enter が欄に取られて次へ進めない）
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    if (question.type !== 'choice' && hasInput(response)) send(response, true)
+    else send(null)
   }
 
   // PCのキーボード：Enter＝解答する、1〜8＝選択肢を選ぶ、Ctrl＋Enter＝わからない
@@ -627,10 +635,10 @@ function AnswerForm({
             {banner.text}
           </p>
         )}
-        {outcome?.result === 'wrong' && question.type === 'journal' && scored?.type === 'journal' && isSwapped(question.answer, scored) && (
+        {compared && question.type === 'journal' && scored?.type === 'journal' && isSwapped(question.answer, scored) && (
           <p className="bg-rose-50 px-4 py-2 text-sm font-bold text-rose-800">借方と貸方が逆です。左右を入れかえると正解です。</p>
         )}
-        {outcome?.result === 'wrong' && question.type === 'journal' && scored?.type === 'journal' && hasDuplicatedAccount(scored) && (
+        {compared && question.type === 'journal' && scored?.type === 'journal' && hasDuplicatedAccount(scored) && (
           <p className="bg-rose-50 px-4 py-2 text-sm font-bold text-rose-800">
             同じ科目を同じ側に2行以上入れています（赤い科目）。本試験では、それだけで不正解です。1行にまとめて、合計の金額を入れてください。
             {matchesWhenMerged(question.answer, scored) && '合計の金額は合っています。'}
@@ -642,7 +650,8 @@ function AnswerForm({
               <h3 className="mb-2 text-xs font-bold text-slate-500">
                 あなたの答え
                 {compact && '（正解と同じ）'}
-                {outcome.result === 'wrong' && question.type !== 'choice' && (
+                {outcome.result === 'unknown' && '（途中まで）'}
+                {compared && question.type !== 'choice' && (
                   <span className="ml-1 text-rose-700">（赤い欄がまちがい。緑の「正：」が正しい答え）</span>
                 )}
               </h3>
