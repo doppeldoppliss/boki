@@ -3,6 +3,8 @@
 import { isDue, daysBetween } from './leitner'
 import type { CardState } from './leitner'
 import type { Attempt } from './records'
+import { unitKey } from './sisters'
+import type { SisterUnits } from './sisters'
 import type { Question } from './types'
 
 /** 目標の期限：2027年3月中の合格（ネット試験は3月4日〜31日。4月からは出題区分表が変わる） */
@@ -34,16 +36,45 @@ export function paceDeadline(today: string): string | null {
   return null
 }
 
-/** 一度でも正解した問題と、はじめて正解した学習日（範囲にない問題の記録は数えない） */
+/**
+ * 1つの問題（姉妹問題は組）の記録から、「はじめて正解した」と数える学習日（まだなら null）。
+ * その日にまちがえた・「わからない」にした（＝答えを見た）あとの正解は数えない。答えを覚えているだけかもしれないため。
+ * 翌日以降の復習で正解したときに数える（2026-12-09。docs/plan.md 6章15）
+ */
+export function firstSolveDay(attempts: readonly Attempt[]): string | null {
+  const sorted = [...attempts].sort((x, y) => (x.answeredAt < y.answeredAt ? -1 : x.answeredAt > y.answeredAt ? 1 : 0))
+  const missed = new Set<string>()
+  for (const a of sorted) {
+    if (a.result !== 'correct') missed.add(a.day)
+    else if (!missed.has(a.day)) return a.day
+  }
+  return null
+}
+
+/** 一度でも正解した問題と、はじめて正解したと数える学習日（範囲にない問題の記録は数えない。数え方は firstSolveDay） */
 export function firstCorrectDays(pool: readonly Question[], attempts: readonly Attempt[]): Map<string, string> {
   const ids = new Set(pool.map((q) => q.id))
-  const firstDay = new Map<string, string>()
+  const byQuestion = new Map<string, Attempt[]>()
   for (const a of attempts) {
-    if (a.result !== 'correct' || !ids.has(a.questionId)) continue
-    const known = firstDay.get(a.questionId)
-    if (known === undefined || a.day < known) firstDay.set(a.questionId, a.day)
+    if (!ids.has(a.questionId)) continue
+    byQuestion.set(a.questionId, [...(byQuestion.get(a.questionId) ?? []), a])
+  }
+  const firstDay = new Map<string, string>()
+  for (const [id, list] of byQuestion) {
+    const day = firstSolveDay(list)
+    if (day !== null) firstDay.set(id, day)
   }
   return firstDay
+}
+
+/** 一度でも正解した（と数える）問題。姉妹問題の組は組の鍵（unitKey）で返す。出題で、まだ正解していない問題を先に出すのに使う */
+export function solvedUnitKeys(attempts: readonly Attempt[], units?: SisterUnits): Set<string> {
+  const byUnit = new Map<string, Attempt[]>()
+  for (const a of attempts) {
+    const key = unitKey(units, a.questionId)
+    byUnit.set(key, [...(byUnit.get(key) ?? []), a])
+  }
+  return new Set([...byUnit].filter(([, list]) => firstSolveDay(list) !== null).map(([key]) => key))
 }
 
 /**

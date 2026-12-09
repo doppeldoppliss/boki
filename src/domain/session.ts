@@ -150,8 +150,10 @@ export function startEndless(
   now: Date,
   random: () => number = Math.random,
   units?: SisterUnits,
+  /** 一度でも正解した問題（組の鍵。pace.ts の solvedUnitKeys） */
+  solved?: ReadonlySet<string>,
 ): SessionState | null {
-  const first = pickNext(pool, cards, options, studyDay(now), [], random, units)
+  const first = pickNext(pool, cards, options, studyDay(now), [], random, units, solved)
   if (!first) return null
   return { mode: 'custom', questionIds: [first.id], index: 0, results: [], startedAt: now.toISOString(), setup: options }
 }
@@ -161,7 +163,9 @@ export function startEndless(
  * 過去問道場と同じく、範囲の中からランダムに出す（2026-12-08 本人の希望。docs/plan.md 6章40）。
  * 復習の期日が来た問題を先に出すのは「今日の復習」だけにする（期日を先に出すと、出題の大半が見たことのある問題になるため）。
  * - この出題の中で出した回数が少ない問題を先に出す（範囲を一巡してから2周目に入る）
- * - 回数が同じなら、今日まだ解いていない問題を先に出す（出題を始め直しても、さっき解いた問題がすぐまた出ないように）
+ * - 回数が同じなら、まだ一度も正解していなかった問題（今日まだ解いていないもの）を先に出す。論点はばらばらのまま
+ *   （1日の目安が「一度でも正解した問題」の数なので、正解済みの問題ばかり出て目安が進まないことがないように。2026-12-09 docs/plan.md 6章15）
+ * - そのうえで、今日まだ解いていない問題を先に出す（出題を始め直しても、さっき解いた問題がすぐまた出ないように）
  * - options.order が 'topic' のときは、まだ解いていない問題を論点の並び（pool の中で先に出てくる論点）の上から先に出す（基礎から順に進めたいとき）
  * - それ以外は乱数で選ぶ（期日・箱・習得は見ない）
  * - 直前に出した問題は、ほかに問題があるかぎり続けて出さない
@@ -180,6 +184,8 @@ export function pickNext(
   asked: readonly string[],
   random: () => number = Math.random,
   units?: SisterUnits,
+  /** 一度でも正解した問題（組の鍵）。ないときは区別しない */
+  solved?: ReadonlySet<string>,
 ): Question | null {
   const matched = matchSetup(pool, options)
   const last = asked[asked.length - 1]
@@ -202,6 +208,8 @@ export function pickNext(
     const card = cards.get(q.id)
     return card !== undefined && studyDay(new Date(card.lastAnsweredAt)) === today ? 1 : 0
   }
+  /** 0：まだ正解していなくて、今日まだ解いていない問題（解けば今日の目安が進む）。1：それ以外 */
+  const fresh = (q: Question): number => (solved === undefined || (!solved.has(key(q.id)) && answeredToday(q) === 0) ? 0 : 1)
   /** 論点の並び（pool の中で最初に出てくる順）。論点の順のときの、まだ解いていない問題だけに使う */
   const topicRank = new Map<string, number>()
   for (const q of pool) if (!topicRank.has(q.topic)) topicRank.set(q.topic, topicRank.size)
@@ -222,6 +230,7 @@ export function pickNext(
     .map((q) => ({
       q,
       times: timesOf(q),
+      fresh: fresh(q),
       order: order(q),
       urgent: urgent(q),
       group: sameGroup(q),
@@ -231,6 +240,7 @@ export function pickNext(
     .sort(
       (a, b) =>
         a.times - b.times ||
+        a.fresh - b.fresh ||
         a.order - b.order ||
         a.urgent - b.urgent ||
         a.group - b.group ||

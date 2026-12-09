@@ -10,7 +10,7 @@ import { Sentences } from '../components/Sentences'
 import { FIELD_NAMES, allQuestions, questionById, sisterUnits, topicById } from '../data'
 import { applyAnswer, daysBetween, studyDay } from '../domain/leitner'
 import type { CardState } from '../domain/leitner'
-import { dailyPace, dayMilestone, progressAfter } from '../domain/pace'
+import { dailyPace, dayMilestone, firstSolveDay, progressAfter, solvedUnitKeys } from '../domain/pace'
 import type { DayProgress } from '../domain/pace'
 import type { Attempt, AttemptResult, SessionState, StudySettings } from '../domain/records'
 import { aggregateSide, hasDuplicatedAccount, isSwapped, journalCorrections, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreQuestion, unbalancedTotals, withoutBlankLines } from '../domain/scoring'
@@ -143,7 +143,8 @@ export function PlayScreen() {
     if (session.setup) {
       const cards = await loadCards()
       const pool = playable(allQuestions, settings.includeDraft)
-      const nextQuestion = pickNext(pool, cards, session.setup, studyDay(now), questionIds, Math.random, sisterUnits)
+      const solved = solvedUnitKeys([...history.current.values()].flat(), sisterUnits)
+      const nextQuestion = pickNext(pool, cards, session.setup, studyDay(now), questionIds, Math.random, sisterUnits, solved)
       if (nextQuestion) questionIds = [...questionIds, nextQuestion.id]
     }
     const next: SessionState = { ...session, questionIds, index: session.index + 1, results: [...session.results, result] }
@@ -195,8 +196,8 @@ export function PlayScreen() {
       const next = await advance(result, now)
       let milestone: Outcome['milestone'] = null
       if (progress) {
-        // はじめて正解したか（姉妹問題は組で1問。組のどれかを前に正解していれば、はじめてではない）
-        const firstSolve = result === 'correct' && !pastAttempts.some((a) => a.result === 'correct')
+        // はじめて正解したと数えるか（姉妹問題は組で1問。今日まちがえた・「わからない」にしたあとの正解は数えない）
+        const firstSolve = firstSolveDay(pastAttempts) === null && firstSolveDay([...pastAttempts, attempt]) !== null
         const after = progressAfter(progress, prev, card, studyDay(now), question.meta.rev, firstSolve)
         // まちがえた問題の解き直しでは知らせない（今日の分とは別の練習のため）
         if (session.mode !== 'retry') milestone = dayMilestone(progress, after)

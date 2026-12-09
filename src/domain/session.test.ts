@@ -182,6 +182,32 @@ describe('matchSetup / pickNext', () => {
     }
   })
 
+  it('まだ一度も正解していない問題を先に出す。今日まちがえた問題は、正解済みの問題よりあと（今日正解しても目安に数えないため）', () => {
+    const pick = (cards: ReadonlyMap<string, CardState>, solved: ReadonlySet<string>, seed: number): string[] => {
+      const random = seededRandom(seed)
+      const asked: string[] = []
+      for (let i = 0; i < 4; i++) {
+        const next = pickNext(pool, cards, fixed, today, asked, random, undefined, solved)
+        if (!next) break
+        asked.push(next.id)
+      }
+      return asked
+    }
+    const none = new Map<string, CardState>()
+    // A・B は前に正解した
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const asked = pick(none, new Set(['A', 'B']), seed)
+      expect([...asked.slice(0, 2)].sort()).toEqual(['C', 'D'])
+    }
+    // A は今日まちがえた、B は前に正解した → C・D、B、A の順
+    const wrongToday = cardsOf(makeCard('A', { box: 1, dueDay: '2026-12-11', lastAnsweredAt: '2026-12-10T06:00:00.000Z' }))
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const asked = pick(wrongToday, new Set(['B']), seed)
+      expect([...asked.slice(0, 2)].sort()).toEqual(['C', 'D'])
+      expect(asked.slice(2)).toEqual(['B', 'A'])
+    }
+  })
+
   it('設定に合う問題がなければ null。1問しかなければ、その問題を出し続ける', () => {
     expect(pickNext(pool, new Map(), { topics: [], excludeRevised: false }, today, [])).toBeNull()
     const one = { topics: ['securities'], excludeRevised: false }

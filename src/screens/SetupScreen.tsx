@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { solvedUnitKeys } from '../domain/pace'
 import { useNavigate } from 'react-router'
 import { FIELD_NAMES, allQuestions, sisterUnits, topics } from '../data'
 import { EXAM_PARTS, examPartsOf, matchesParts, normalizeParts } from '../domain/examPart'
@@ -96,7 +97,7 @@ export function SetupScreen() {
   const allTopicIds = selectableTopics()
 
   const start = async () => {
-    const session = startEndless(pool, data.cards, options, new Date(), Math.random, sisterUnits)
+    const session = startEndless(pool, data.cards, options, new Date(), Math.random, sisterUnits, solvedUnitKeys(data.attempts, sisterUnits))
     if (!session) return
     await repo.saveSettings({ ...data.settings, lastSetup: options })
     await repo.saveSession(session)

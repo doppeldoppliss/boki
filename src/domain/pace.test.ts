@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EXAM_DAY, GOAL_DAY, LAP_DAY, dailyPace, dayMilestone, firstCorrectDays, paceDeadline, progressAfter } from './pace'
+import { EXAM_DAY, GOAL_DAY, LAP_DAY, dailyPace, dayMilestone, firstCorrectDays, firstSolveDay, paceDeadline, progressAfter, solvedUnitKeys } from './pace'
 import { makeAttempt, makeCard, makeQuestion } from './testing'
 
 const pool = Array.from({ length: 10 }, (_, i) => makeQuestion(`Q${i}`))
@@ -37,8 +37,8 @@ describe('dailyPace（一度でも正解した問題で数える）', () => {
     const attempts = [
       makeAttempt('Q0', 'correct', { day: '2027-01-20' }), // 前の日に正解した
       makeAttempt('Q0', 'correct', { day: '2027-01-27' }), // 今日は復習
-      makeAttempt('Q1', 'wrong', { day: '2027-01-27' }),
-      makeAttempt('Q1', 'correct', { day: '2027-01-27' }), // 同じ問題を2回解いても1問
+      makeAttempt('Q1', 'correct', { day: '2027-01-27', answeredAt: '2027-01-27T01:00:00.000Z' }),
+      makeAttempt('Q1', 'correct', { day: '2027-01-27', answeredAt: '2027-01-27T02:00:00.000Z' }), // 同じ問題を2回正解しても1問
       makeAttempt('Q2', 'correct', { day: '2027-01-27' }),
       makeAttempt('Q3', 'wrong', { day: '2027-01-20' }), // 前にまちがえて、今日の復習で正解した
       makeAttempt('Q3', 'correct', { day: '2027-01-27' }),
@@ -46,6 +46,9 @@ describe('dailyPace（一度でも正解した問題で数える）', () => {
     ]
     // 今日の始まりの未正解は 6＋3＝9 問 → 5日で 2問
     expect(dailyPace(pool, attempts, '2027-01-27')).toEqual({ target: 2, done: 3, unsolved: 6, deadline: LAP_DAY })
+    // 今日まちがえたあとに正解した問題は、今日は数えない
+    const retried = [makeAttempt('Q5', 'wrong', { day: '2027-01-27', answeredAt: '2027-01-27T01:00:00.000Z' }), makeAttempt('Q5', 'correct', { day: '2027-01-27', answeredAt: '2027-01-27T02:00:00.000Z' })]
+    expect(dailyPace(pool, [...attempts, ...retried], '2027-01-27')?.done).toBe(3)
   })
 
   it('一度正解した問題をあとでまちがえても、未正解には戻さない', () => {
@@ -70,6 +73,32 @@ describe('dailyPace（一度でも正解した問題で数える）', () => {
 
   it('3月31日を過ぎたら null', () => {
     expect(dailyPace(pool, [], '2027-04-01')).toBeNull()
+  })
+})
+
+describe('firstSolveDay（はじめて正解したと数える日）', () => {
+  const at = (day: string, time: string) => ({ day, answeredAt: `${day}T${time}:00.000Z` })
+  it('まちがえた・わからなかった日のうちの正解は数えず、翌日以降の正解で数える', () => {
+    expect(firstSolveDay([makeAttempt('A', 'wrong', at('2027-01-20', '01:00')), makeAttempt('A', 'correct', at('2027-01-20', '02:00'))])).toBeNull()
+    expect(firstSolveDay([makeAttempt('A', 'unknown', at('2027-01-20', '01:00')), makeAttempt('A', 'correct', at('2027-01-20', '02:00'))])).toBeNull()
+    expect(
+      firstSolveDay([
+        makeAttempt('A', 'wrong', at('2027-01-20', '01:00')),
+        makeAttempt('A', 'correct', at('2027-01-20', '02:00')),
+        makeAttempt('A', 'correct', at('2027-01-21', '01:00')),
+      ]),
+    ).toBe('2027-01-21')
+  })
+  it('その日の最初の正解なら、あとでまちがえても数える。記録の並びが前後していても時刻の順に見る', () => {
+    expect(firstSolveDay([makeAttempt('A', 'wrong', at('2027-01-20', '03:00')), makeAttempt('A', 'correct', at('2027-01-20', '02:00'))])).toBe('2027-01-20')
+  })
+})
+
+describe('solvedUnitKeys', () => {
+  it('一度でも正解した問題を、姉妹問題は組の鍵で返す', () => {
+    const units = new Map([['A1', 'SIS-001'], ['A2', 'SIS-001']])
+    const attempts = [makeAttempt('A2', 'correct', { day: '2027-01-20' }), makeAttempt('B', 'wrong', { day: '2027-01-20' })]
+    expect(solvedUnitKeys(attempts, units)).toEqual(new Set(['SIS-001']))
   })
 })
 

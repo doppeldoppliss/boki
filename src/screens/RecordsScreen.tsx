@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { solvedUnitKeys } from '../domain/pace'
 import { useNavigate } from 'react-router'
 import { CorrectAnswer } from '../components/AnswerView'
 import { GistSyncPanel } from '../components/GistSyncPanel'
@@ -92,7 +93,7 @@ export function RecordsScreen() {
   /** 苦手論点だけを、問数を決めずに解く（前回「範囲を選ぶ」で選んだ範囲は変えない） */
   const practice = async (topicId: string) => {
     const pool = playable(allQuestions, data.settings.includeDraft)
-    const next = startEndless(pool, data.cards, { topics: [topicId], excludeRevised: data.settings.lastSetup?.excludeRevised ?? false }, new Date(), Math.random, sisterUnits)
+    const next = startEndless(pool, data.cards, { topics: [topicId], excludeRevised: data.settings.lastSetup?.excludeRevised ?? false }, new Date(), Math.random, sisterUnits, solvedUnitKeys(data.attempts, sisterUnits))
     if (!next) return
     await repo.saveSession(next)
     navigate('/play')
@@ -102,7 +103,7 @@ export function RecordsScreen() {
   const practicePart = async (part: ExamPart) => {
     const last = data.settings.lastSetup
     const options = { topics: [...new Set(pool.map((q) => q.topic))], excludeRevised: last?.excludeRevised ?? false, parts: [part], ...(last?.order ? { order: last.order } : {}) }
-    const next = startEndless(pool, data.cards, options, new Date(), Math.random, sisterUnits)
+    const next = startEndless(pool, data.cards, options, new Date(), Math.random, sisterUnits, solvedUnitKeys(data.attempts, sisterUnits))
     if (!next) return
     await repo.saveSession(next)
     navigate('/play')

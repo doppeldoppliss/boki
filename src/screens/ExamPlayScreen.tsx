@@ -2,6 +2,7 @@
 // 説明 → 解く（資料と答案、時計、提出） → 結果（点・判定・見直し・苦手論点の練習） の順に進む。
 // /exam/play?kind=mock|drill&id=… で始め、/exam/play?uid=… で途中の続きや過去の結果を開く。
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { solvedUnitKeys } from '../domain/pace'
 import type { ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { CalculatorButton } from '../components/Calculator'
@@ -803,7 +804,7 @@ function Result({ target, attempt }: { target: Target; attempt: ExamAttempt }) {
   const practice = async (topicId: string) => {
     const data = await loadStudyData()
     const pool = playable(allQuestions, data.settings.includeDraft)
-    const next = startEndless(pool, data.cards, { topics: [topicId], excludeRevised: data.settings.lastSetup?.excludeRevised ?? false }, new Date(), Math.random, sisterUnits)
+    const next = startEndless(pool, data.cards, { topics: [topicId], excludeRevised: data.settings.lastSetup?.excludeRevised ?? false }, new Date(), Math.random, sisterUnits, solvedUnitKeys(data.attempts, sisterUnits))
     if (!next) {
       setPracticeError('この論点の一問一答は、いまはありません。')
       return
