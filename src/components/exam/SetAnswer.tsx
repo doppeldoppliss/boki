@@ -11,7 +11,7 @@ import { JournalTable } from '../AnswerView'
 import { AmountInput } from '../AmountInput'
 import { ChoiceInput } from '../ChoiceInput'
 import { DirectionLabel } from '../DirectionLabel'
-import { DIRECTION_HINT_CLASS, focusDirection, onDirectionKey } from '../directionKeys'
+import { DIRECTION_HINT_CLASS, DIRECTION_HINT_TEXT, DIRECTION_KEY_CLASS, focusDirection, onDirectionKey } from '../directionKeys'
 import { EMPTY_JOURNAL, JournalInput } from '../JournalInput'
 
 const MAX_ROWS = 4
@@ -119,13 +119,13 @@ function ValueRow({
       {ask.direction !== undefined && (
         <div className="mt-1 flex flex-row-reverse items-center gap-2">
           <div
-            className={`peer flex overflow-hidden rounded-lg ${mark?.direction === 'wrong' ? 'border-2 border-rose-500' : 'border border-slate-300'}`}
+            className={`peer group flex overflow-hidden rounded-lg ${mark?.direction === 'wrong' ? 'border-2 border-rose-500' : 'border border-slate-300'}`}
             role="group"
             data-direction-buttons=""
             aria-label={`${label}の向き`}
             {...(review ? {} : { 'data-direction': '' })}
           >
-            {DIRECTION_PAIRS[ask.direction].map((d) => (
+            {DIRECTION_PAIRS[ask.direction].map((d, keyIndex) => (
               <button
                 key={d}
                 type="button"
@@ -133,13 +133,14 @@ function ValueRow({
                 disabled={review}
                 onClick={() => onChange({ direction: d })}
                 onKeyDown={(e) => onDirectionKey(e, DIRECTION_PAIRS[ask.direction as Direction], d, (v) => onChange({ direction: v }), onEnter)}
-                className={`h-10 min-w-14 px-3 text-sm ${current.direction === d ? 'bg-brand-700 font-bold text-white' : 'bg-white text-slate-700'}`}
+                className={`relative h-10 min-w-14 px-3 text-sm ${current.direction === d ? 'bg-brand-700 font-bold text-white' : 'bg-white text-slate-700'}`}
               >
+                {!review && <kbd className={DIRECTION_KEY_CLASS}>{keyIndex + 1}</kbd>}
                 <DirectionLabel label={ask.label} direction={d} />
               </button>
             ))}
           </div>
-          <span className={DIRECTION_HINT_CLASS}>← → で選び、Enter で次へ</span>
+          <span className={DIRECTION_HINT_CLASS}>{DIRECTION_HINT_TEXT}</span>
         </div>
       )}
       {wrong && (

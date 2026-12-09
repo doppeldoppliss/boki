@@ -5,7 +5,7 @@ import { directionText } from '../domain/direction'
 import { DIRECTION_PAIRS } from '../domain/types'
 import type { Direction, NumericValue } from '../domain/types'
 import { AmountInput } from './AmountInput'
-import { DIRECTION_HINT_CLASS, focusDirection, onDirectionKey } from './directionKeys'
+import { DIRECTION_HINT_CLASS, DIRECTION_HINT_TEXT, DIRECTION_KEY_CLASS, focusDirection, onDirectionKey } from './directionKeys'
 import { DirectionLabel } from './DirectionLabel'
 
 interface Props {
@@ -89,12 +89,12 @@ export function NumericInput({ asks, value, onChange, marks, onComplete, autoFoc
               {ask.unit && <span className="text-sm text-slate-600">{ask.unit}</span>}
               {ask.direction && (
                 <div
-                  className={`peer ml-auto flex overflow-hidden rounded-lg ${directionWrong ? 'border-2 border-rose-500' : 'border border-slate-300'}`}
+                  className={`peer group ml-auto flex overflow-hidden rounded-lg ${directionWrong ? 'border-2 border-rose-500' : 'border border-slate-300'}`}
                   role="group"
                   data-direction-buttons=""
                   aria-label={directionWrong ? `${ask.label}の向き（まちがい）` : `${ask.label}の向き`}
                 >
-                  {DIRECTION_PAIRS[ask.direction].map((direction) => {
+                  {DIRECTION_PAIRS[ask.direction].map((direction, keyIndex) => {
                     const selected = current.direction === direction
                     return (
                       <button
@@ -108,7 +108,7 @@ export function NumericInput({ asks, value, onChange, marks, onComplete, autoFoc
                             goNext(index, 'direction'),
                           )
                         }
-                        className={`h-12 min-w-14 px-3 text-sm ${
+                        className={`relative h-12 min-w-14 px-3 text-sm ${
                           selected
                             ? directionWrong
                               ? 'bg-rose-600 font-bold text-white'
@@ -118,13 +118,14 @@ export function NumericInput({ asks, value, onChange, marks, onComplete, autoFoc
                               : 'bg-white text-slate-700'
                         }`}
                       >
+                        {marks === undefined && <kbd className={DIRECTION_KEY_CLASS}>{keyIndex + 1}</kbd>}
                         <DirectionLabel label={ask.label} direction={direction} />
                       </button>
                     )
                   })}
                 </div>
               )}
-              {ask.direction && <span className={DIRECTION_HINT_CLASS}>← → で選び、Enter で次へ</span>}
+              {ask.direction && <span className={DIRECTION_HINT_CLASS}>{DIRECTION_HINT_TEXT}</span>}
             </div>
             {/* 採点後、まちがえた欄のすぐ下に正解を出す（下の「正解」の表と見比べなくてよいように） */}
             {mark && (mark.value === 'wrong' || mark.direction === 'wrong') && (

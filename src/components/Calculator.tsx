@@ -445,6 +445,8 @@ export function CalculatorButton({ onOpen, resetKey }: { onOpen?: () => void; re
       // 答えの入力欄に打っているときは、電卓に取らない
       const target = e.target as HTMLElement | null
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return
+      // 向き（借方/貸方、益/損）のボタンにいるときの 1・2 は、向きを選ぶキーにゆずる（directionKeys.ts）
+      if ((e.key === '1' || e.key === '2') && target?.closest('[data-direction-buttons]')) return
       const key = keyFromKeyboard(e)
       if (key === null) return
       // Enter は、計算の途中（演算を押して「＝」の前）だけ「＝」にする。それ以外は画面の操作
