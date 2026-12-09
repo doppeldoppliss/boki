@@ -35,9 +35,23 @@ export function isFormula(text: string): boolean {
 
 /**
  * negative：答えがマイナスだった（value は符号を外した数）。差異や損益の向きを決める手がかりに、マイナスだったことを見せて、欄には符号を外して入れる。
- * incomplete：打ちかけの式（最後が演算子・小数点・開きかっこ、かっこが閉じていない）。打っている途中は知らせない
+ * partial：打ちかけの式（最後が演算子・小数点・開きかっこ、かっこが閉じていない）を、そこまでで計算した暫定の値（「4000+」→ 4000）。
+ * incomplete：打ちかけで、暫定の値も出せない式（「(」「-」だけなど）。打っている途中は知らせない
  */
-export type FormulaResult = { value: number; negative?: true } | { error: string; incomplete?: true }
+export type FormulaResult = { value: number; negative?: true; partial?: true } | { error: string; incomplete?: true }
+
+/** 打ちかけの式から、最後の演算子・小数点・開きかっこを取り、閉じていないかっこを閉じる（「(100+200)*(」→「(100+200)」） */
+function settleFormula(src: string): string {
+  let s = src
+  while (/[+\-*/(.]$/.test(s)) s = s.slice(0, -1)
+  const open = (s.match(/\(/g) ?? []).length - (s.match(/\)/g) ?? []).length
+  return s + ')'.repeat(Math.max(open, 0))
+}
+
+function isUnsettled(src: string): boolean {
+  const open = (src.match(/\(/g) ?? []).length - (src.match(/\)/g) ?? []).length
+  return /[+\-*/(.]$/.test(src) || open > 0
+}
 
 /** 式の記号を半角にそろえ、カンマ・空白・「円」を除く */
 function normalizeFormula(text: string): string {
@@ -57,13 +71,17 @@ function normalizeFormula(text: string): string {
  * 式を計算する（四則とかっこ。掛け算・割り算が先）。答えの欄に入れられるのは0以上の整数だけなので、
  * 割り切れないときは error を返す。式として読めないときも error。
  * マイナスになるときは、符号を外した数に negative を付ける（答えはすべて0以上で、損失・不利差異は向きや△で表すため。2026-12-09 本人の希望）。
- * 「600*」「(100+」のような打ちかけの式は、error に incomplete を付ける（演算子を1つ打っただけで知らせを出さないため。2026-12-09 本人の希望）
+ * 「4000+」「(100+200」のような打ちかけの式は、そこまでで計算した暫定の値に partial を付ける（演算子を打っただけで知らせを出さず、
+ * 値を見ながら打てるように。2026-12-09 本人の希望）。暫定の値も出せないときは error に incomplete を付ける
  */
 export function evaluateFormula(text: string): FormulaResult {
   const src = normalizeFormula(text)
   if (src === '' || !/^[0-9.+\-*/()]+$/.test(src)) return { error: '式が読めません' }
-  const open = (src.match(/\(/g) ?? []).length - (src.match(/\)/g) ?? []).length
-  if (/[+\-*/(.]$/.test(src) || open > 0) return { error: '式が途中です', incomplete: true }
+  if (isUnsettled(src)) {
+    const settled = settleFormula(src)
+    const provisional = settled === '' ? null : evaluateFormula(settled)
+    return provisional !== null && 'value' in provisional ? { ...provisional, partial: true } : { error: '式が途中です', incomplete: true }
+  }
   let pos = 0
   const peek = () => src[pos]
   const fail = (): never => {

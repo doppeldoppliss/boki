@@ -45,10 +45,21 @@ describe('isFormula・evaluateFormula（答えの欄での計算）', () => {
     expect(evaluateFormula('300-300')).toEqual({ value: 0 })
   })
 
-  it('打ちかけの式（最後が演算子・小数点・開きかっこ、かっこが閉じていない）は incomplete を付ける', () => {
-    for (const text of ['600*', '600×', '6,000÷', '500−', '600*0.', '(', '(100+200', '(100+200)*(3', '-']) {
+  it('打ちかけの式は、そこまでで計算した暫定の値に partial を付ける', () => {
+    expect(evaluateFormula('4000+')).toEqual({ value: 4000, partial: true })
+    expect(evaluateFormula('600×')).toEqual({ value: 600, partial: true })
+    expect(evaluateFormula('6,000÷')).toEqual({ value: 6000, partial: true })
+    expect(evaluateFormula('600*0.')).toEqual({ value: 0, partial: true })
+    expect(evaluateFormula('(100+200')).toEqual({ value: 300, partial: true })
+    expect(evaluateFormula('(100+200)*(3')).toEqual({ value: 900, partial: true })
+    expect(evaluateFormula('(100+200)*(')).toEqual({ value: 300, partial: true })
+    expect(evaluateFormula('100-300*')).toEqual({ value: 200, negative: true, partial: true })
+    expect(evaluateFormula('600*0.2')).toEqual({ value: 120 })
+  })
+
+  it('暫定の値も出せない打ちかけの式は incomplete を付ける', () => {
+    for (const text of ['(', '-', '((', '10/3+']) {
       expect(evaluateFormula(text)).toEqual({ error: '式が途中です', incomplete: true })
     }
-    expect(evaluateFormula('600*0.2')).toEqual({ value: 120 })
   })
 })

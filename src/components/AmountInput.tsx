@@ -153,14 +153,13 @@ export function AmountInput({
       {result && showResult && (
         <span role="status" className="fixed inset-x-4 bottom-28 z-30 mx-auto max-w-sm rounded-lg bg-slate-800 px-3 py-2 text-center text-sm text-white shadow-lg tabular-nums">
           {'value' in result ? (
-            result.negative ? (
-              // マイナスだったことを見せて、欄には符号を外した数を入れる（向きを決める手がかりに。docs/plan.md 6章44）
-              <>
-                ＝ −{formatAmount(result.value)}（マイナス。Enter で {formatAmount(result.value)} を入れる）
-              </>
-            ) : (
-              <>＝ {formatAmount(result.value)}（Enter で入れる）</>
-            )
+            // 打ちかけの式は、そこまでの暫定の値を出す（「4000+」→ 4,000）。
+            // マイナスだったことを見せて、欄には符号を外した数を入れる（向きを決める手がかりに。docs/plan.md 6章44）
+            <>
+              ＝ {result.negative ? '−' : ''}
+              {formatAmount(result.value)}（{result.partial ? '式の途中。' : ''}
+              {result.negative ? `マイナス。Enter で ${formatAmount(result.value)} を入れる` : 'Enter で入れる'}）
+            </>
           ) : (
             <>{result.error}</>
           )}
