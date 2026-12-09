@@ -29,8 +29,8 @@ interface Props {
   marks?: JournalMarks
   /** 採点後、まちがえた欄のすぐ下に出す正しい科目・金額と、足りない行 */
   corrections?: JournalCorrections
-  /** 金額の欄で Enter を押し、もう埋める欄がないとき（「解答する」と同じにする） */
-  onComplete?: () => void
+  /** 金額の欄で Enter を押し、もう埋める欄がないとき（「解答する」と同じにする）。解答できなかったときは false を返す */
+  onComplete?: () => boolean | void
   /**
    * 借方と貸方の合計を右上に出す（一問一答）。知らせるためだけで、色や警告は出さない。
    * 合わないまま解答したときに一度だけ確かめるのは PlayScreen（2026-12-08 本人の希望。docs/plan.md 6章42）。
@@ -107,7 +107,7 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
   /**
    * 金額の欄で Enter を押したとき：次にまだ埋めていない欄へ進む（科目なら選ぶ欄を開き、金額なら移る）。
    * 埋める欄が残っていなければ onComplete（解答する）。空の行（2行目以降で何も入れていない行）は飛ばす。
-   * 借方と貸方の合計が合っていないときは、解答の前に一度だけ確かめる（PlayScreen）
+   * 借方と貸方の合計が合っていないときは、解答しない（PlayScreen）
    */
   const goNext = (side: Side, index: number) => {
     const fields: { side: Side; index: number; kind: 'account' | 'amount' }[] = []
@@ -124,8 +124,10 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
       return f.kind === 'account' ? line?.account === null : line?.amount === null
     })
     if (!next) {
-      ;(document.activeElement as HTMLElement | null)?.blur()
-      onComplete?.()
+      // 解答できなかったとき（合計が合わないなど。PlayScreen）は、欄にカーソルを戻す（続けて直せるように）
+      const focused = document.activeElement as HTMLElement | null
+      focused?.blur()
+      if (onComplete?.() === false) focused?.focus({ preventScroll: true })
       return
     }
     if (next.kind === 'account') setPicking({ side: next.side, index: next.index })

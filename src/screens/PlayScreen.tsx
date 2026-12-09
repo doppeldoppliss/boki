@@ -8,7 +8,6 @@ import { keepFocus } from '../components/keyLayers'
 import { NumericInput } from '../components/NumericInput'
 import { Sentences } from '../components/Sentences'
 import { FIELD_NAMES, allQuestions, questionById, sisterUnits, topicById } from '../data'
-import { formatAmount } from '../domain/amount'
 import { applyAnswer, daysBetween, studyDay } from '../domain/leitner'
 import type { CardState } from '../domain/leitner'
 import { dailyPace, dayMilestone, progressAfter } from '../domain/pace'
@@ -516,24 +515,29 @@ function AnswerForm({
     onSubmit(r)
   }
 
-  // 入れ忘れらしい欄があれば、採点の前に一度だけ知らせる（そのままもう一度押せば採点する）
-  const [warning, setWarning] = useState<{ key: string; items: string[]; totals: { debit: number; credit: number } | null; at: number } | null>(null)
-  // 借方・貸方の合計が合わないことは、1問につき一度だけ知らせる（押しまちがい対策。合計はふだんから右上に出している。docs/plan.md 6章42）
-  const [balanceWarned, setBalanceWarned] = useState(false)
-  const responseKey = JSON.stringify(response)
-  const warned = warning !== null && warning.key === responseKey ? warning : null
-  const trySubmit = () => {
-    if (busy) return
-    const items = missingInputs(question, response)
-    const totals = response.type === 'journal' && !balanceWarned ? unbalancedTotals(response) : null
-    if ((items.length > 0 || totals !== null) && warned === null) {
-      setWarning({ key: responseKey, items, totals, at: performance.now() })
-      if (totals !== null) setBalanceWarned(true)
-      return
-    }
-    // 知らせた直後の2回目の押しまちがいでは採点しない
-    if (warned !== null && performance.now() - warned.at < TAP_GUARD_MS) return
+  // 入れていない欄がある・借方と貸方の合計が合わないあいだは、「解答する」を押せない（Enter でも採点しない）。
+  // そういう答えは必ず不正解なので、押しまちがいで採点しないように。知らせの帯は出さず、ボタンの上に理由を小さく1行出す。
+  // 答えが分からないときは「わからない」（docs/plan.md 6章42。2026-12-09 本人の希望で、一度知らせてもう一度押せば採点する形から変えた）
+  const missing = missingInputs(question, response)
+  // 仕訳で、借方か貸方の片方に何も入れていない（「仕訳なし」は択一で問うので、片側だけの正解はない）
+  const emptySide = response.type === 'journal' ? (['debit', 'credit'] as const).find((s) =>
+          response[s].every((line) => (line.account === null || line.account === '') && (line.amount === null || line.amount === 0)),
+        ) : undefined
+  const unbalanced = response.type === 'journal' ? unbalancedTotals(response) : null
+  const blockReason =
+    missing.length > 0
+      ? `まだ入れていない欄があります（${missing.join('、')}）`
+      : emptySide !== undefined
+        ? `${emptySide === 'debit' ? '借方' : '貸方'}がまだ入っていません`
+        : unbalanced !== null
+          ? '借方と貸方の合計が合っていません'
+          : null
+  const canSubmit = question.type !== 'choice' && hasInput(response) && blockReason === null
+  /** 解答する。押せないとき（入れていない欄・合計が合わない）は false */
+  const trySubmit = (): boolean => {
+    if (busy || !canSubmit) return false
     send(response)
+    return true
   }
   // 入力欄の Enter から呼ぶ（いちばん新しい答えで採点する）
   const trySubmitRef = useRef(trySubmit)
@@ -545,8 +549,8 @@ function AnswerForm({
     send(null)
   }
 
-  // PCのキーボード：Enter＝解答する、1〜8＝選択肢を選ぶ
-  const keys = useRef({ trySubmit, pick: (_: string) => {}, canSubmit: false })
+  // PCのキーボード：Enter＝解答する、1〜8＝選択肢を選ぶ、Ctrl＋Enter＝わからない
+  const keys = useRef({ trySubmit, pick: (_: string) => {}, canSubmit: false, unknown: pressUnknown })
   keys.current = {
     trySubmit,
     pick:
@@ -557,10 +561,23 @@ function AnswerForm({
             send({ type: 'choice', choice: c })
           }
         : () => {},
-    canSubmit: question.type !== 'choice' && hasInput(response),
+    canSubmit,
+    unknown: pressUnknown,
   }
   useEffect(() => {
     if (answered) return
+    // Ctrl＋Enter（Mac は ⌘＋Enter）＝「わからない」。1回で正解を見る（2026-12-09 本人の希望。docs/plan.md 6章53）。
+    // 入力欄の Enter（次の欄へ・解答する）より先に受けて止める（Ctrl を押しながらの Enter で採点してしまわないように）。
+    // 問題が出た直後は、前の問題の「次の問題へ」の押しまちがいとして受けない
+    const onUnknownKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return
+      if (e.isComposing || e.keyCode === 229) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.repeat || performance.now() - shownAt < TAP_GUARD_MS) return
+      keys.current.unknown()
+    }
+    window.addEventListener('keydown', onUnknownKey, true)
     const onKey = (e: KeyboardEvent) => {
       if (!shortcutAllowed(e)) return
       if (e.key === 'Enter' && keys.current.canSubmit) {
@@ -576,8 +593,11 @@ function AnswerForm({
       }
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [answered, question.type, choices])
+    return () => {
+      window.removeEventListener('keydown', onUnknownKey, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [answered, question.type, choices, shownAt])
 
   const banner = outcome ? BANNERS[outcome.result] : null
   const flash = outcome ? FLASHES[outcome.result] : null
@@ -633,16 +653,9 @@ function AnswerForm({
       {!outcome && (
         <ActionBar
           note={
-            warned ? (
-              <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
-                {warned.items.length > 0 && <>まだ入れていない欄があります：{warned.items.join('、')}。</>}
-                {warned.totals && (
-                  <>
-                    借方の合計（{formatAmount(warned.totals.debit)}）と貸方の合計（{formatAmount(warned.totals.credit)}）が合っていません。
-                  </>
-                )}
-                このまま採点するときは、もう一度「解答する」を押してください。
-              </p>
+            blockReason !== null && hasInput(response) ? (
+              // 「解答する」を押せない理由。知らせの帯にはせず、小さく1行だけ
+              <p className="mb-1.5 text-center text-xs text-slate-500">{blockReason}</p>
             ) : question.type === 'choice' ? (
               <p className="mb-2 text-center text-xs text-slate-500">選択肢を押すと、すぐ採点します。</p>
             ) : null
@@ -657,12 +670,13 @@ function AnswerForm({
             className="h-12 flex-1 rounded-lg border border-slate-300 bg-white text-sm text-slate-600"
           >
             わからない
+            <KeyHint>Ctrl＋Enter</KeyHint>
           </button>
           {question.type !== 'choice' && (
             <button
               type="button"
               onClick={trySubmit}
-              disabled={busy || !hasInput(response)}
+              disabled={busy || !canSubmit}
               className="h-12 flex-[2] rounded-lg bg-brand-700 font-bold text-white disabled:bg-slate-300"
             >
               解答する
@@ -681,6 +695,8 @@ function AnswerForm({
  * 2回続けて押すと、読む前の解説を飛ばしたり、読んでいない次の問題を「わからない」にしたりしてしまう。
  */
 const TAP_GUARD_MS = 450
+/** 解説の画面で、採点の Enter のすぐあとの Enter を受けない時間（ミリ秒）。2回続けての押しまちがいだけを防ぐ */
+const NEXT_KEY_GUARD_MS = 300
 
 /** 画面下に固定する操作ボタンの帯。note はボタンの上に出す短い知らせ */
 function ActionBar({ children, note = null }: { children: React.ReactNode; note?: React.ReactNode }) {
@@ -731,13 +747,14 @@ function ResultPanel({
   // 解説の上の問題文を、はじめから開いておくか（縦に余裕のある広い画面だけ）
   const [openQuestion] = useState(() => window.matchMedia('(min-width: 1024px) and (min-height: 700px)').matches)
 
-  // PCのキーボード：Enter＝次の問題へ（採点直後の2回押しで解説を飛ばさないよう、少し待ってから受ける）
+  // PCのキーボード：Enter＝次の問題へ。押しっぱなし（キーのくり返し）と、採点の Enter の直後の2回押し（0.3秒以内）だけは受けない。
+  // 以前は0.9秒待っていたが、正解を見てすぐ Enter を押すと受けず、2回押すことになっていた（2026-12-09 本人の希望で1回に）
   const [shownAt] = useState(() => performance.now())
   const next = useRef(onNext)
   next.current = onNext
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Enter' || !shortcutAllowed(e) || performance.now() - shownAt < TAP_GUARD_MS * 2) return
+      if (e.key !== 'Enter' || e.repeat || !shortcutAllowed(e) || performance.now() - shownAt < NEXT_KEY_GUARD_MS) return
       e.preventDefault()
       next.current()
     }

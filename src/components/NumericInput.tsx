@@ -15,8 +15,8 @@ interface Props {
   onChange: (value: NumericInputValue[]) => void
   /** 採点後の表示。渡すと入力できなくなり、まちがえた欄を赤くする（asks と同じ順） */
   marks?: NumericMark[]
-  /** 最後の欄で Enter を押したとき（「解答する」と同じにする） */
-  onComplete?: () => void
+  /** 最後の欄で Enter を押したとき（「解答する」と同じにする）。解答できなかったときは false を返す */
+  onComplete?: () => boolean | void
   /**
    * 問題を出したとき、最初の欄にカーソルを置く（一問一答。docs/plan.md 6章43）。
    * PC（マウスのある端末）だけ。スマホでは数字のキーボードが問題文を隠すので、押すまで出さない
@@ -51,8 +51,10 @@ export function NumericInput({ asks, value, onChange, marks, onComplete, autoFoc
     )
     const label = next === undefined ? undefined : asks[next.index]?.label
     if (next === undefined || label === undefined) {
-      ;(document.activeElement as HTMLElement | null)?.blur()
-      onComplete?.()
+      // 解答できなかったときは、欄にカーソルを戻す（続けて直せるように）
+      const at = document.activeElement as HTMLElement | null
+      at?.blur()
+      if (onComplete?.() === false) at?.focus({ preventScroll: true })
       return
     }
     if (next.kind === 'value') document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)?.focus()
