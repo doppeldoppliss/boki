@@ -62,14 +62,14 @@ export function PlayScreen() {
         // 復習の残りは、出題の範囲の中で数える（「すぐ始める」は範囲の外の問題を出さないため）
         const scope = loadedSession?.setup ? matchSetup(pool, loadedSession.setup) : pool
         // 姉妹問題の組は1問と数える
-        const pace = dailyPace(unitPool(pool, sisterUnits), cards, unitAttempts(attempts, pool, sisterUnits), today)
+        const pace = dailyPace(unitPool(pool, sisterUnits), unitAttempts(attempts, pool, sisterUnits), today)
         const byQuestion = new Map<string, Attempt[]>()
         for (const a of attempts) {
           const key = unitKey(sisterUnits, a.questionId)
           byQuestion.set(key, [...(byQuestion.get(key) ?? []), a])
         }
         history.current = byQuestion
-        setProgress({ dueLeft: summarizeBoxes(unitPool(scope, sisterUnits), cards, today).due, newDone: pace?.newDone ?? 0, newTarget: pace?.newTarget ?? 0 })
+        setProgress({ dueLeft: summarizeBoxes(unitPool(scope, sisterUnits), cards, today).due, done: pace?.done ?? 0, target: pace?.target ?? 0 })
         setSettings(loadedSettings)
         setSession(loadedSession)
       })
@@ -195,7 +195,9 @@ export function PlayScreen() {
       const next = await advance(result, now)
       let milestone: Outcome['milestone'] = null
       if (progress) {
-        const after = progressAfter(progress, prev, card, studyDay(now), question.meta.rev)
+        // はじめて正解したか（姉妹問題は組で1問。組のどれかを前に正解していれば、はじめてではない）
+        const firstSolve = result === 'correct' && !pastAttempts.some((a) => a.result === 'correct')
+        const after = progressAfter(progress, prev, card, studyDay(now), question.meta.rev, firstSolve)
         // まちがえた問題の解き直しでは知らせない（今日の分とは別の練習のため）
         if (session.mode !== 'retry') milestone = dayMilestone(progress, after)
         setProgress(after)
@@ -808,7 +810,7 @@ function ResultPanel({
         <p className="px-1 text-sm text-emerald-700" role="status">
           {outcome.milestone === 'goal'
             ? '今日の目安に届きました。'
-            : `今日の復習が済みました。${endless && progress && progress.newDone < progress.newTarget ? 'ここからは新しい問題が出ます。' : ''}`}
+            : `今日の復習が済みました。${endless && progress && progress.done < progress.target ? 'ここからは新しい問題が出ます。' : ''}`}
         </p>
       )}
       <section className="rounded-xl bg-white shadow-sm">

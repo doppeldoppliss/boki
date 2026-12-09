@@ -3,7 +3,7 @@ import { InstallHint } from '../components/InstallHint'
 import { allQuestions, questionById, sisterUnits, topicById } from '../data'
 import { EXAM_PARTS, normalizeParts, partNames } from '../domain/examPart'
 import { daysBetween, studyDay } from '../domain/leitner'
-import { EXAM_DAY, GOAL_DAY, LAP_DAY, dailyPace } from '../domain/pace'
+import { EXAM_DAY, GOAL_DAY, LAP_DAY, dailyPace, firstCorrectDays } from '../domain/pace'
 import type { SessionState, SetupOptions } from '../domain/records'
 import { REVIEW_LIMIT, initialSetup, matchSetup, nextNewTopic, pickForReview, playable, startEndless } from '../domain/session'
 import {
@@ -78,14 +78,16 @@ export function HomeScreen() {
   const allTopics = setup.topics.length === allTopicIds.length
   const setupParts = normalizeParts(setup.parts)
   const daysLeft = daysBetween(today, GOAL_DAY)
-  const pace = dailyPace(units, data.cards, unitAttempts(data.attempts, pool, sisterUnits), today)
-  const newDone = pace?.newDone ?? 0
-  const newLeft = pace ? Math.max(0, pace.newTarget - pace.newDone) : 0
-  const dayDone = boxes.due === 0 && newLeft === 0
+  const attemptsByUnit = unitAttempts(data.attempts, pool, sisterUnits)
+  // 1日の目安は「一度でも正解した問題」で数える（まちがえた問題は、復習で正解したときに進む。docs/plan.md 6章15）
+  const pace = dailyPace(units, attemptsByUnit, today)
+  const solvedToday = pace?.done ?? 0
+  const solveLeft = pace ? Math.max(0, pace.target - pace.done) : 0
+  const dayDone = boxes.due === 0 && solveLeft === 0
   const streak = studyStreak(new Set(data.attempts.map((a) => a.day)), today)
   const calendar = studyCalendar(data.attempts, today)
-  // 一度でも解いた問題の割合（全問を一巡できているか）
-  const solved = units.length - boxes.unseen
+  // 一度でも正解した問題の割合（全問を一度は自力で解けたか）
+  const solved = firstCorrectDays(units, attemptsByUnit).size
   const solvedRate = units.length === 0 ? null : solved / units.length
   const excludeRevised = data.settings.lastSetup?.excludeRevised ?? false
 
@@ -118,17 +120,17 @@ export function HomeScreen() {
       <section className="rounded-xl bg-white p-4 shadow-sm">
         {/* 今日の目安は、ノルマに見えないよう1行で控えめに出す（過去問道場のように、主役は「解き始める」ボタン） */}
         <p className="mb-2 text-sm text-slate-500 tabular-nums">
-          {pace === null || pace.newTarget === 0 ? (
+          {pace === null || pace.target === 0 ? (
             boxes.due > 0 ? (
               <>今日の復習 {boxes.due}問</>
             ) : (
               '今日の復習はありません'
             )
           ) : dayDone ? (
-            <span className="text-emerald-700">今日の目安は済みました（新しい問題 {newDone}問）</span>
+            <span className="text-emerald-700">今日の目安は済みました（新しく正解 {solvedToday}問）</span>
           ) : (
             <>
-              今日の目安：{boxes.due > 0 && <>復習 {boxes.due}問・</>}新しい問題 {newDone}／{pace.newTarget}問
+              今日の目安：{boxes.due > 0 && <>復習 {boxes.due}問・</>}新しく正解 {solvedToday}／{pace.target}問
             </>
           )}
         </p>
@@ -217,15 +219,15 @@ export function HomeScreen() {
         <p className="mt-1 text-xs text-slate-500">ネット試験は3月4日〜31日。1回目は3月中旬までに受けると、受け直しができます。</p>
         {pace && (
           <p className="mt-2 text-xs text-slate-500">
-            新しい問題の目安は、
+            「新しく正解」は、まだ一度も正解していない問題を正解した数です（新しい問題でも、前にまちがえた問題の復習でも数えます）。目安は、
             {pace.deadline === LAP_DAY
-              ? `${monthDay(EXAM_DAY)}に受けるとして、${monthDay(LAP_DAY)}までに全問（あと${pace.unseen}問）を一度解き終えるペースです。2月からは一問一答を復習だけにして、大問まるごと・模試に時間を回します。`
-              : `${monthDay(pace.deadline)}までに、まだ解いていない問題（あと${pace.unseen}問）を一度解き終えるペースです。`}
+              ? `${monthDay(EXAM_DAY)}に受けるとして、${monthDay(LAP_DAY)}までに全問（あと${pace.unsolved}問）を一度は正解するペースです。2月からは一問一答を復習だけにして、大問まるごと・模試に時間を回します。`
+              : `${monthDay(pace.deadline)}までに、まだ正解していない問題（あと${pace.unsolved}問）を一度は正解するペースです。`}
           </p>
         )}
         <div className="mt-3">
           <div className="flex items-baseline justify-between text-sm">
-            <span className="font-bold">解いたことのある問題</span>
+            <span className="font-bold">一度は正解した問題</span>
             <span className="tabular-nums">
               <b className="text-base">{solved}</b> ／ {units.length}問（{percent(solvedRate)}）
             </span>
