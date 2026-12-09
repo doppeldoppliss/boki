@@ -381,9 +381,12 @@ export function CalculatorButton({ onOpen, resetKey }: { onOpen?: () => void; re
       return { ...b, width, x: clamp(b.x - (width - b.width), EDGE, screenWidth - width - EDGE) }
     })
   }
-  /** 表示している答えが0以上の整数なら、フォーカスのある（なければ最後にさわった）数字の欄に入れる */
+  /**
+   * 表示している答えが整数なら、フォーカスのある（なければ最後にさわった）数字の欄に入れる。
+   * マイナスなら符号を外して入れる（答えはすべて0以上。マイナスだったことは電卓の表示で見える。答えの欄の式と同じ。docs/plan.md 6章44）
+   */
   const fillTarget = useFillTarget(open)
-  const displayed = displayOf(state).replace(/,/g, '')
+  const displayed = displayOf(state).replace(/,/g, '').replace(/^[-−]/, '')
   const fillable = /^\d+$/.test(displayed)
   const fillLast = () => {
     const input = fillTarget

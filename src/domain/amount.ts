@@ -33,8 +33,11 @@ export function isFormula(text: string): boolean {
   return /[+＋*＊×xX/／÷()（）.．\-−－]/.test(text)
 }
 
-/** incomplete：打ちかけの式（最後が演算子・小数点・開きかっこ、かっこが閉じていない）。打っている途中は知らせない */
-export type FormulaResult = { value: number } | { error: string; incomplete?: true }
+/**
+ * negative：答えがマイナスだった（value は符号を外した数）。差異や損益の向きを決める手がかりに、マイナスだったことを見せて、欄には符号を外して入れる。
+ * incomplete：打ちかけの式（最後が演算子・小数点・開きかっこ、かっこが閉じていない）。打っている途中は知らせない
+ */
+export type FormulaResult = { value: number; negative?: true } | { error: string; incomplete?: true }
 
 /** 式の記号を半角にそろえ、カンマ・空白・「円」を除く */
 function normalizeFormula(text: string): string {
@@ -52,7 +55,8 @@ function normalizeFormula(text: string): string {
 
 /**
  * 式を計算する（四則とかっこ。掛け算・割り算が先）。答えの欄に入れられるのは0以上の整数だけなので、
- * 割り切れない・マイナスになるときは error を返す。式として読めないときも error。
+ * 割り切れないときは error を返す。式として読めないときも error。
+ * マイナスになるときは、符号を外した数に negative を付ける（答えはすべて0以上で、損失・不利差異は向きや△で表すため。2026-12-09 本人の希望）。
  * 「600*」「(100+」のような打ちかけの式は、error に incomplete を付ける（演算子を1つ打っただけで知らせを出さないため。2026-12-09 本人の希望）
  */
 export function evaluateFormula(text: string): FormulaResult {
@@ -113,7 +117,7 @@ export function evaluateFormula(text: string): FormulaResult {
   }
   const rounded = Math.round(value)
   if (Math.abs(value - rounded) > 1e-9) return { error: '整数になりません' }
-  if (rounded < 0) return { error: 'マイナスになります' }
-  if (rounded > 999_999_999_999) return { error: '大きすぎます' }
-  return { value: rounded }
+  if (Math.abs(rounded) > 999_999_999_999) return { error: '大きすぎます' }
+  // + 0 は「-0」を 0 にそろえるため
+  return rounded < 0 ? { value: -rounded, negative: true } : { value: rounded + 0 }
 }

@@ -30,14 +30,19 @@ describe('isFormula・evaluateFormula（答えの欄での計算）', () => {
     expect(evaluateFormula('1000*0.1*0.3')).toEqual({ value: 30 })
   })
 
-  it('整数にならない・マイナス・0で割る・読めない式は error', () => {
+  it('整数にならない・0で割る・読めない式は error', () => {
     expect(evaluateFormula('10/3')).toEqual({ error: '整数になりません' })
     expect(evaluateFormula('2.5')).toEqual({ error: '整数になりません' })
-    expect(evaluateFormula('200-500')).toEqual({ error: 'マイナスになります' })
-    expect(evaluateFormula('-300')).toEqual({ error: 'マイナスになります' })
     expect(evaluateFormula('5/0')).toEqual({ error: '0では割れません' })
     expect(evaluateFormula('5)+1')).toEqual({ error: '式が読めません' })
     expect(evaluateFormula('5+*2')).toEqual({ error: '式が読めません' })
+  })
+
+  it('マイナスになる式は、符号を外した数に negative を付ける', () => {
+    expect(evaluateFormula('9000-9320')).toEqual({ value: 320, negative: true })
+    expect(evaluateFormula('-300')).toEqual({ value: 300, negative: true })
+    expect(evaluateFormula('(100-400)*2')).toEqual({ value: 600, negative: true })
+    expect(evaluateFormula('300-300')).toEqual({ value: 0 })
   })
 
   it('打ちかけの式（最後が演算子・小数点・開きかっこ、かっこが閉じていない）は incomplete を付ける', () => {
