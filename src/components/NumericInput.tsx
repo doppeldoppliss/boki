@@ -3,8 +3,9 @@ import { formatAmount } from '../domain/amount'
 import type { NumericInput as NumericInputValue, NumericMark } from '../domain/scoring'
 import { directionText } from '../domain/direction'
 import { DIRECTION_PAIRS } from '../domain/types'
-import type { NumericValue } from '../domain/types'
+import type { Direction, NumericValue } from '../domain/types'
 import { AmountInput } from './AmountInput'
+import { DIRECTION_HINT_CLASS, focusDirection, onDirectionKey } from './directionKeys'
 import { DirectionLabel } from './DirectionLabel'
 
 interface Props {
@@ -34,17 +35,28 @@ export function NumericInput({ asks, value, onChange, marks, onComplete, autoFoc
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  /** Enter で次のまだ入れていない欄へ。残っていなければ onComplete */
-  const goNext = (index: number) => {
-    const order = [...asks.keys()].filter((i) => i !== index)
-    const next = [...order.filter((i) => i > index), ...order.filter((i) => i < index)].find((i) => (value[i]?.value ?? null) === null)
-    const label = next === undefined ? undefined : asks[next]?.label
-    if (label === undefined) {
+  /**
+   * Enter で次のまだ入れていない欄へ（値の欄、向きを問う値はそのあとに向きのボタン。docs/plan.md 6章53）。
+   * 残っていなければ onComplete
+   */
+  const goNext = (index: number, kind: 'value' | 'direction') => {
+    const fields: { index: number; kind: 'value' | 'direction' }[] = []
+    asks.forEach((ask, i) => {
+      fields.push({ index: i, kind: 'value' })
+      if (ask.direction) fields.push({ index: i, kind: 'direction' })
+    })
+    const at = fields.findIndex((f) => f.index === index && f.kind === kind)
+    const next = [...fields.slice(at + 1), ...fields.slice(0, Math.max(at, 0))].find((f) =>
+      f.kind === 'value' ? (value[f.index]?.value ?? null) === null : value[f.index]?.direction === undefined,
+    )
+    const label = next === undefined ? undefined : asks[next.index]?.label
+    if (next === undefined || label === undefined) {
       ;(document.activeElement as HTMLElement | null)?.blur()
       onComplete?.()
       return
     }
-    document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)?.focus()
+    if (next.kind === 'value') document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)?.focus()
+    else focusDirection(document.querySelector(`[role="group"][aria-label="${label}の向き"]`))
   }
 
   const update = (index: number, patch: Partial<NumericInputValue>) => {
@@ -70,13 +82,14 @@ export function NumericInput({ asks, value, onChange, marks, onComplete, autoFoc
                 mark={mark?.value ?? null}
                 placeholder={ask.unit === '円' ? '金額' : '数値'}
                 enterKeyHint={asks.length > 1 ? 'next' : 'done'}
-                onEnter={() => goNext(index)}
+                onEnter={() => goNext(index, 'value')}
               />
               {ask.unit && <span className="text-sm text-slate-600">{ask.unit}</span>}
               {ask.direction && (
                 <div
-                  className={`ml-auto flex overflow-hidden rounded-lg ${directionWrong ? 'border-2 border-rose-500' : 'border border-slate-300'}`}
+                  className={`peer ml-auto flex overflow-hidden rounded-lg ${directionWrong ? 'border-2 border-rose-500' : 'border border-slate-300'}`}
                   role="group"
+                  data-direction-buttons=""
                   aria-label={directionWrong ? `${ask.label}の向き（まちがい）` : `${ask.label}の向き`}
                 >
                   {DIRECTION_PAIRS[ask.direction].map((direction) => {
@@ -88,6 +101,11 @@ export function NumericInput({ asks, value, onChange, marks, onComplete, autoFoc
                         aria-pressed={selected}
                         disabled={marks !== undefined}
                         onClick={() => update(index, { direction })}
+                        onKeyDown={(e) =>
+                          onDirectionKey(e, DIRECTION_PAIRS[ask.direction as Direction], direction, (d) => update(index, { direction: d }), () =>
+                            goNext(index, 'direction'),
+                          )
+                        }
                         className={`h-12 min-w-14 px-3 text-sm ${
                           selected
                             ? directionWrong
@@ -104,6 +122,7 @@ export function NumericInput({ asks, value, onChange, marks, onComplete, autoFoc
                   })}
                 </div>
               )}
+              {ask.direction && <span className={DIRECTION_HINT_CLASS}>← → で選び、Enter で次へ</span>}
             </div>
             {/* 採点後、まちがえた欄のすぐ下に正解を出す（下の「正解」の表と見比べなくてよいように） */}
             {mark && (mark.value === 'wrong' || mark.direction === 'wrong') && (

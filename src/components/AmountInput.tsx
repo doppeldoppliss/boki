@@ -15,6 +15,8 @@ interface Props {
   placeholder?: string
   /** Enter（スマホのキーボードの「次へ」「完了」）を押したとき。次の欄へ進む・採点するのに使う */
   onEnter?: () => void
+  /** Shift＋Enter を押したとき（仕訳で同じ側に行を足す。PCでキーボードだけで解けるように。docs/plan.md 6章53） */
+  onShiftEnter?: () => void
   enterKeyHint?: 'next' | 'done'
 }
 
@@ -32,6 +34,7 @@ export function AmountInput({
   mark = null,
   placeholder = '金額',
   onEnter,
+  onShiftEnter,
   enterKeyHint = 'done',
 }: Props) {
   const wrong = mark === 'wrong'
@@ -114,6 +117,13 @@ export function AmountInput({
           }
           // 変換を確定する Enter は取らない（keyCode 229 は、確定の Enter が変換の終わりより後に届くブラウザ向け）
           if (e.key !== 'Enter' || readOnly || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+          // Shift＋Enter：行を足す（打ちかけの式は答えを入れてから）。行を足せないときは何もしない（解答に進まないように）
+          if (e.shiftKey) {
+            e.preventDefault()
+            if (formula !== null && !commit()) return
+            onShiftEnter?.()
+            return
+          }
           // 式を打っているときの Enter は、答えを入れるだけ（次の欄へは、もう一度 Enter）
           if (formula !== null) {
             e.preventDefault()

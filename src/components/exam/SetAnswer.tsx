@@ -5,12 +5,13 @@ import { journalCorrections, markJournal, markNumeric, scoreQuestion } from '../
 import type { JournalResponse, NumericInput as NumericInputValue, NumericMark, QuestionResponse } from '../../domain/scoring'
 import { directionText } from '../../domain/direction'
 import { DIRECTION_PAIRS } from '../../domain/types'
-import type { ExamSet, NumericValue, SetQuestion } from '../../domain/types'
+import type { Direction, ExamSet, NumericValue, SetQuestion } from '../../domain/types'
 import type { ReactNode } from 'react'
 import { JournalTable } from '../AnswerView'
 import { AmountInput } from '../AmountInput'
 import { ChoiceInput } from '../ChoiceInput'
 import { DirectionLabel } from '../DirectionLabel'
+import { DIRECTION_HINT_CLASS, focusDirection, onDirectionKey } from '../directionKeys'
 import { EMPTY_JOURNAL, JournalInput } from '../JournalInput'
 
 const MAX_ROWS = 4
@@ -26,9 +27,11 @@ interface Props {
 }
 
 /** 答案の中で、次に埋める欄の候補（金額・数値の欄と、科目を選ぶボタン） */
-const FIELD_SELECTOR = 'input[data-amount]:not([readonly]), button[aria-label*="勘定科目："]:not(:disabled)'
+// 向きのボタン（data-direction）も、金額の欄のあとの欄として Enter でたどる（docs/plan.md 6章53）
+const FIELD_SELECTOR = 'input[data-amount]:not([readonly]), button[aria-label*="勘定科目："]:not(:disabled), [data-direction]'
 
 function isEmptyField(el: HTMLElement): boolean {
+  if (el.hasAttribute('data-direction')) return el.querySelector('button[aria-pressed="true"]') === null
   return el instanceof HTMLInputElement ? el.value === '' : (el.getAttribute('aria-label') ?? '').includes('勘定科目：未選択')
 }
 
@@ -41,7 +44,7 @@ function focusNextField(root: HTMLElement | null, from: Element | null): void {
   const fields = [...root.querySelectorAll<HTMLElement>(FIELD_SELECTOR)]
   let at = -1
   fields.forEach((el, i) => {
-    if (from && (el === from || from.contains(el))) at = i
+    if (from && (el === from || from.contains(el) || el.contains(from))) at = i
   })
   const next = fields.slice(at + 1).find(isEmptyField)
   if (!next) {
@@ -51,6 +54,7 @@ function focusNextField(root: HTMLElement | null, from: Element | null): void {
   // 上の時計の帯に隠れないよう、欄のまとまりをまん中あたりまで動かす
   next.closest('[data-unit]')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   if (next instanceof HTMLInputElement) next.focus({ preventScroll: true })
+  else if (next.hasAttribute('data-direction')) focusDirection(next)
   else next.click()
 }
 
@@ -113,11 +117,13 @@ function ValueRow({
         {ask.unit !== undefined && ask.unit !== '円' && <span className="w-6 text-xs text-slate-600">{ask.unit}</span>}
       </div>
       {ask.direction !== undefined && (
-        <div className="mt-1 flex justify-end">
+        <div className="mt-1 flex flex-row-reverse items-center gap-2">
           <div
-            className={`flex overflow-hidden rounded-lg ${mark?.direction === 'wrong' ? 'border-2 border-rose-500' : 'border border-slate-300'}`}
+            className={`peer flex overflow-hidden rounded-lg ${mark?.direction === 'wrong' ? 'border-2 border-rose-500' : 'border border-slate-300'}`}
             role="group"
+            data-direction-buttons=""
             aria-label={`${label}の向き`}
+            {...(review ? {} : { 'data-direction': '' })}
           >
             {DIRECTION_PAIRS[ask.direction].map((d) => (
               <button
@@ -126,12 +132,14 @@ function ValueRow({
                 aria-pressed={current.direction === d}
                 disabled={review}
                 onClick={() => onChange({ direction: d })}
+                onKeyDown={(e) => onDirectionKey(e, DIRECTION_PAIRS[ask.direction as Direction], d, (v) => onChange({ direction: v }), onEnter)}
                 className={`h-10 min-w-14 px-3 text-sm ${current.direction === d ? 'bg-brand-700 font-bold text-white' : 'bg-white text-slate-700'}`}
               >
                 <DirectionLabel label={ask.label} direction={d} />
               </button>
             ))}
           </div>
+          <span className={DIRECTION_HINT_CLASS}>← → で選び、Enter で次へ</span>
         </div>
       )}
       {wrong && (

@@ -44,6 +44,15 @@ body {
   outline: 2px dashed var(--color-slate-400);
 }
 
+/* 向き（借方/貸方）のボタンは枠の内側に点線を出す（まとまりの角丸で外側の線が切れるため）。選んだボタンの上では白 */
+[data-direction-buttons] button:focus-visible {
+  outline: 2px dashed var(--color-slate-500);
+  outline-offset: -5px;
+}
+[data-direction-buttons] button[aria-pressed="true"]:focus-visible {
+  outline-color: white;
+}
+
 
 /*
  * ダークモード（端末の設定に合わせる）。画面の色はすべて Tailwind の色の変数を通しているので、

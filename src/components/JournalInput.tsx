@@ -196,6 +196,7 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
                           mark={mark?.amount ?? null}
                           enterKeyHint="next"
                           onEnter={() => goNext(side, index)}
+                          {...(!marked && value[side].length < maxRows ? { onShiftEnter: () => addLine(side) } : {})}
                         />
                         {/* 採点後も幅を変えないよう、消すボタンの場所は空けたままにする。
                             金額の欄と押しまちがえないよう、間をあけて枠を付ける。Tab では飛ばす（答えの欄だけを順にたどれるように） */}
@@ -236,6 +237,8 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
                 {value[side].length < maxRows && (
                   <button type="button" onMouseDown={keepFocus} onClick={() => addLine(side)} className="h-10 px-1 text-sm font-bold text-brand-700">
                     ＋ 行を追加
+                    {/* PCだけ、金額の欄から足すキーを小さく出す（docs/plan.md 6章53） */}
+                    <kbd className="ml-2 hidden rounded border border-current/40 px-1 font-sans text-[11px] font-normal opacity-80 pointer-fine:inline">Shift＋Enter</kbd>
                   </button>
                 )}
                 {/* 「×」で消した直後だけ、消した側に小さく出す（数秒で消える） */}
