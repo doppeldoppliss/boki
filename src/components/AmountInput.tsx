@@ -51,12 +51,16 @@ export function AmountInput({
   // 打ちかけの式（null＝ふつうの数字）。答えが出るまでは value を変えない
   const [formula, setFormula] = useState<string | null>(null)
   const result = formula === null ? null : evaluateFormula(formula)
+  // 打ちかけの式（「600*」など）は、打っている途中は知らせない。そのまま Enter を押したときだけ「式が途中です」と出す
+  const [triedIncomplete, setTriedIncomplete] = useState(false)
+  const showResult = result !== null && ('value' in result || !result.incomplete || triedIncomplete)
   // 日本語入力（全角）で変換が確定する前の文字。確定前に欄の中身を数字に書きかえると、
   // PCで打った数字が二重に入るので、確定するまでは打ったままを出す（2026-12-08 本人の報告）
   const [composing, setComposing] = useState<string | null>(null)
   const composingRef = useRef(false)
   /** 打った文字を読む（数字・式・小数点など） */
   const accept = (text: string) => {
+    setTriedIncomplete(false)
     if (isFormula(text)) {
       setFormula(text)
       return
@@ -70,7 +74,11 @@ export function AmountInput({
   }
   /** 式の答えを欄に入れる。入れられたら true */
   const commit = (): boolean => {
-    if (result === null || !('value' in result)) return false
+    if (result === null) return false
+    if (!('value' in result)) {
+      setTriedIncomplete(true)
+      return false
+    }
     onChange(result.value)
     setFormula(null)
     return true
@@ -142,7 +150,7 @@ export function AmountInput({
               : 'border border-slate-300 bg-white'
         } ${readOnly ? '' : 'focus:border-brand-600 focus:ring-2 focus:ring-brand-600/30'} ${className}`}
       />
-      {result && (
+      {result && showResult && (
         <span role="status" className="fixed inset-x-4 bottom-28 z-30 mx-auto max-w-sm rounded-lg bg-slate-800 px-3 py-2 text-center text-sm text-white shadow-lg tabular-nums">
           {'value' in result ? <>＝ {formatAmount(result.value)}（Enter で入れる）</> : <>{result.error}</>}
         </span>

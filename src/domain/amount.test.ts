@@ -36,7 +36,14 @@ describe('isFormula・evaluateFormula（答えの欄での計算）', () => {
     expect(evaluateFormula('200-500')).toEqual({ error: 'マイナスになります' })
     expect(evaluateFormula('-300')).toEqual({ error: 'マイナスになります' })
     expect(evaluateFormula('5/0')).toEqual({ error: '0では割れません' })
-    expect(evaluateFormula('5+')).toEqual({ error: '式が読めません' })
-    expect(evaluateFormula('(5+1')).toEqual({ error: '式が読めません' })
+    expect(evaluateFormula('5)+1')).toEqual({ error: '式が読めません' })
+    expect(evaluateFormula('5+*2')).toEqual({ error: '式が読めません' })
+  })
+
+  it('打ちかけの式（最後が演算子・小数点・開きかっこ、かっこが閉じていない）は incomplete を付ける', () => {
+    for (const text of ['600*', '600×', '6,000÷', '500−', '600*0.', '(', '(100+200', '(100+200)*(3', '-']) {
+      expect(evaluateFormula(text)).toEqual({ error: '式が途中です', incomplete: true })
+    }
+    expect(evaluateFormula('600*0.2')).toEqual({ value: 120 })
   })
 })

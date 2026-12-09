@@ -33,14 +33,12 @@ export function isFormula(text: string): boolean {
   return /[+＋*＊×xX/／÷()（）.．\-−－]/.test(text)
 }
 
-export type FormulaResult = { value: number } | { error: string }
+/** incomplete：打ちかけの式（最後が演算子・小数点・開きかっこ、かっこが閉じていない）。打っている途中は知らせない */
+export type FormulaResult = { value: number } | { error: string; incomplete?: true }
 
-/**
- * 式を計算する（四則とかっこ。掛け算・割り算が先）。答えの欄に入れられるのは0以上の整数だけなので、
- * 割り切れない・マイナスになるときは error を返す。式として読めないときも error。
- */
-export function evaluateFormula(text: string): FormulaResult {
-  const src = text
+/** 式の記号を半角にそろえ、カンマ・空白・「円」を除く */
+function normalizeFormula(text: string): string {
+  return text
     .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
     .replace(/[，,\s円]/g, '')
     .replace(/[＋]/g, '+')
@@ -50,7 +48,18 @@ export function evaluateFormula(text: string): FormulaResult {
     .replace(/（/g, '(')
     .replace(/）/g, ')')
     .replace(/．/g, '.')
+}
+
+/**
+ * 式を計算する（四則とかっこ。掛け算・割り算が先）。答えの欄に入れられるのは0以上の整数だけなので、
+ * 割り切れない・マイナスになるときは error を返す。式として読めないときも error。
+ * 「600*」「(100+」のような打ちかけの式は、error に incomplete を付ける（演算子を1つ打っただけで知らせを出さないため。2026-12-09 本人の希望）
+ */
+export function evaluateFormula(text: string): FormulaResult {
+  const src = normalizeFormula(text)
   if (src === '' || !/^[0-9.+\-*/()]+$/.test(src)) return { error: '式が読めません' }
+  const open = (src.match(/\(/g) ?? []).length - (src.match(/\)/g) ?? []).length
+  if (/[+\-*/(.]$/.test(src) || open > 0) return { error: '式が途中です', incomplete: true }
   let pos = 0
   const peek = () => src[pos]
   const fail = (): never => {
