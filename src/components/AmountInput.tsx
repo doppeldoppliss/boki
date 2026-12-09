@@ -44,6 +44,9 @@ export function AmountInput({
   const ok = mark === 'ok'
   // スマホで電卓を開いているあいだは、欄を押してもキーボードを出さない（電卓で打って「欄に入れる」。docs/plan.md 6章45）
   const keypad = useCalculatorKeypad()
+  // 式の答えを入れたあとに次の欄へ進むとき、入れた答えを知っている新しい onEnter を呼ぶため
+  const onEnterRef = useRef(onEnter)
+  onEnterRef.current = onEnter
   // 小数点・マイナスを打ったときの知らせ（数秒で消える）
   const [notice, setNotice] = useState(false)
   useEffect(() => {
@@ -152,10 +155,11 @@ export function AmountInput({
             e.preventDefault()
             return
           }
-          // 式を打っているときの Enter は、答えを入れるだけ（次の欄へは、もう一度 Enter）
+          // 式を打っているときの Enter は、答えを入れて、そのまま次の欄へ進む（以前は答えを入れるだけで、次へはもう一度 Enter だった。
+          // 2026-12-09 本人の希望で1回に）。入れた答えが画面に入ってから進む（最後の欄なら、その答えで採点するように）
           if (formula !== null) {
             e.preventDefault()
-            commit()
+            if (commit() && onEnter) window.setTimeout(() => onEnterRef.current?.(), 0)
             return
           }
           if (!onEnter) return

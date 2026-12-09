@@ -533,9 +533,15 @@ function AnswerForm({
           ? '借方と貸方の合計が合っていません'
           : null
   const canSubmit = question.type !== 'choice' && hasInput(response) && blockReason === null
+  // 理由の1行は、解答しようとした（Enter・「解答する」を押した）ときから出す。入れている途中は出さない（2026-12-09 本人の希望）
+  const [triedBlocked, setTriedBlocked] = useState(false)
   /** 解答する。押せないとき（入れていない欄・合計が合わない）は false */
   const trySubmit = (): boolean => {
-    if (busy || !canSubmit) return false
+    if (busy || question.type === 'choice' || !hasInput(response)) return false
+    if (blockReason !== null) {
+      setTriedBlocked(true)
+      return false
+    }
     send(response)
     return true
   }
@@ -561,7 +567,8 @@ function AnswerForm({
             send({ type: 'choice', choice: c })
           }
         : () => {},
-    canSubmit,
+    // 押せないとき（理由あり）も Enter で trySubmit を呼び、理由の1行を出す
+    canSubmit: question.type !== 'choice' && hasInput(response),
     unknown: pressUnknown,
   }
   useEffect(() => {
@@ -653,7 +660,7 @@ function AnswerForm({
       {!outcome && (
         <ActionBar
           note={
-            blockReason !== null && hasInput(response) ? (
+            triedBlocked && blockReason !== null && hasInput(response) ? (
               // 「解答する」を押せない理由。知らせの帯にはせず、小さく1行だけ
               <p className="mb-1.5 text-center text-xs text-slate-500">{blockReason}</p>
             ) : question.type === 'choice' ? (
@@ -676,8 +683,10 @@ function AnswerForm({
             <button
               type="button"
               onClick={trySubmit}
-              disabled={busy || !canSubmit}
-              className="h-12 flex-[2] rounded-lg bg-brand-700 font-bold text-white disabled:bg-slate-300"
+              // 理由があって押せないときは、灰色にして押すと理由を出す（disabled にすると押しても何も起きず、理由が分からない）
+              disabled={busy || !hasInput(response)}
+              aria-disabled={!canSubmit || undefined}
+              className={`h-12 flex-[2] rounded-lg font-bold text-white disabled:bg-slate-300 ${canSubmit ? 'bg-brand-700' : 'bg-slate-300'}`}
             >
               解答する
               <KeyHint>Enter</KeyHint>
