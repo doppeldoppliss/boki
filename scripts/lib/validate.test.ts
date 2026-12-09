@@ -577,6 +577,17 @@ describe('共通の資料を使うグループ（groupId / context）', () => {
   it('1問しかないグループは警告', () => {
     expect(warnings(inGroup([journal(group)])).some((m) => m.includes('1問しかない'))).toBe(true)
   })
+
+  it('ほかの問いや順番に触れる言い方は警告（同じ資料の問いはばらばらに出る）', () => {
+    const issues = inGroup([journal(group), choice({ ...group, note: '残りの金額は次の問いで求める。' })])
+    expect(warnings(issues).some((m) => m.includes('補足に「次の問い」'))).toBe(true)
+    const solo = validateData({
+      accounts,
+      topics,
+      files: [{ path: PATHS['fixed-assets'] as string, data: [journal({ note: '先ほどの取引と同じ。' })] }],
+    })
+    expect(warnings(solo).some((m) => m.includes('先ほど'))).toBe(false)
+  })
 })
 
 describe('numbersInText', () => {

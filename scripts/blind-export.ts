@@ -7,6 +7,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
+import { spreadGroups } from '../src/domain/session'
 import type { ExamSet, Question } from '../src/domain/types'
 import { toBlindQuestion, toBlindSet } from './lib/blind'
 import { loadData } from './lib/load'
@@ -19,6 +20,7 @@ const INSTRUCTIONS = [
   '【守ること】',
   '- data/questions/ 以下のファイル（正解が書いてある）は絶対に読まない・検索しない。docs/ や他の問題関連ファイルも見ない。読んでよいのはこのファイルだけ。',
   '- 金額は必ず検算する（計算にコマンドを使ってよい）。',
+  '- 同じ context（資料）の問いが複数あっても、アプリでは1問ずつばらばらに、順番も決まらずに出る。1問ごとに、その問いの context と問題文だけで解く。同じ資料のほかの問いの問題文に書いてある条件やヒントを使わない（使わないと決められない問いは、doubt に「この問いだけでは〜が分からない」と書く）。',
   '- 問題文があいまい、条件が足りない、ふさわしい勘定科目が選択肢にない、答えが2通り考えられる、などと感じたら、いちばん妥当と考える答えを書いたうえで、doubt にその内容を具体的に書く。気になる点がなければ doubt は書かない（空文字や「特になし」も書かない）。',
   '',
   '【答えの書き方】',
@@ -119,7 +121,8 @@ mkdirSync(path.dirname(out), { recursive: true })
 writeFileSync(
   out,
   `${JSON.stringify(
-    { instructions: INSTRUCTIONS, answersFile: args.answers, questions: selected.map(toBlindQuestion) },
+    // 同じ資料の問いは離して並べる（アプリと同じく1問ずつ読ませる。docs/plan.md 6章51）
+    { instructions: INSTRUCTIONS, answersFile: args.answers, questions: spreadGroups(selected).map(toBlindQuestion) },
     null,
     2,
   )}\n`,

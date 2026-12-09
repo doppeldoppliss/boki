@@ -107,6 +107,15 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== ''
 }
 
+/** 同じ資料の問いの中で、ほかの問いや出る順番に触れる言い方（同じ資料の問いはばらばらに出る。docs/plan.md 6章51） */
+const ORDER_WORDS = /前の問い?|次の問い?|別の問い?|ほかの問い|他の問い|前問|先ほど|さきほど|上で求め|[（(][1-9１-９][)）]で求め|問[1-9１-９]で求め/
+
+function orderWord(text: unknown): string | undefined {
+  return typeof text === 'string' ? ORDER_WORDS.exec(text)?.[0] : undefined
+}
+
+const FIELD_NAMES = { question: '問題文', explanation: '解説', note: '補足' } as const
+
 function isDateString(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
   const date = new Date(`${value}T00:00:00Z`)
@@ -337,6 +346,12 @@ export function validateData(input: ValidateInput): Issue[] {
             if (group.topic !== String(q.topic)) {
               error(`グループ ${q.groupId} が複数の論点にまたがっている`)
             }
+          }
+        }
+        for (const field of ['question', 'explanation', 'note'] as const) {
+          const word = orderWord(q[field])
+          if (word !== undefined) {
+            warn(`${FIELD_NAMES[field]}に「${word}」がある（同じ資料の問いはばらばらに出るので、ほかの問いや順番に触れない。6章51）`)
           }
         }
       }
