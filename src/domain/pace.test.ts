@@ -6,7 +6,8 @@ const pool = Array.from({ length: 10 }, (_, i) => makeQuestion(`Q${i}`))
 
 describe('paceDeadline', () => {
   it('一巡の期限は1月31日（2月を大問まるごと・模試にあてる）', () => {
-    expect(EXAM_DAY).toBe('2027-03-14')
+    // 1回目は3月8日〜13日に予約する。予約までは幅の最後の日を仮に置く
+    expect(EXAM_DAY).toBe('2027-03-13')
     expect(LAP_DAY).toBe('2027-01-31')
   })
 
@@ -14,7 +15,8 @@ describe('paceDeadline', () => {
     expect(paceDeadline('2026-12-07')).toBe(LAP_DAY)
     expect(paceDeadline('2027-01-31')).toBe(LAP_DAY)
     expect(paceDeadline('2027-02-01')).toBe(EXAM_DAY)
-    expect(paceDeadline('2027-03-15')).toBe(GOAL_DAY)
+    expect(paceDeadline('2027-03-13')).toBe(EXAM_DAY)
+    expect(paceDeadline('2027-03-14')).toBe(GOAL_DAY)
     expect(paceDeadline('2027-03-31')).toBe(GOAL_DAY)
     expect(paceDeadline('2027-04-01')).toBeNull()
   })

@@ -3,7 +3,7 @@ import { InstallHint } from '../components/InstallHint'
 import { allQuestions, questionById, sisterUnits, topicById } from '../data'
 import { EXAM_PARTS, normalizeParts, partNames } from '../domain/examPart'
 import { daysBetween, studyDay } from '../domain/leitner'
-import { EXAM_DAY, GOAL_DAY, LAP_DAY, dailyPace, firstCorrectDays, solvedUnitKeys } from '../domain/pace'
+import { EXAM_DAY, EXAM_DAY_TENTATIVE, GOAL_DAY, LAP_DAY, dailyPace, firstCorrectDays, solvedUnitKeys } from '../domain/pace'
 import type { SessionState, SetupOptions } from '../domain/records'
 import { REVIEW_LIMIT, initialSetup, matchSetup, nextNewTopic, pickForReview, playable, startEndless } from '../domain/session'
 import {
@@ -77,6 +77,8 @@ export function HomeScreen() {
   const allTopicIds = [...new Set(pool.map((q) => q.topic))]
   const allTopics = setup.topics.length === allTopicIds.length
   const setupParts = normalizeParts(setup.parts)
+  // 大きく出すのは1回目の受験までの日数。3月31日（合格の期限）までは小さく添える（docs/plan.md 6章55）
+  const examLeft = daysBetween(today, EXAM_DAY)
   const daysLeft = daysBetween(today, GOAL_DAY)
   const attemptsByUnit = unitAttempts(data.attempts, pool, sisterUnits)
   // 1日の目安は「一度でも正解した問題」で数える（まちがえた問題は、復習で正解したときに進む。docs/plan.md 6章15）
@@ -204,18 +206,37 @@ export function HomeScreen() {
 
       <section className="rounded-xl bg-white p-4 shadow-sm">
         <h2 className="text-sm text-slate-500">目標：2027年3月中に合格</h2>
-        <p className="mt-1">
-          {daysLeft === 0 ? (
-            <b>今日が3月の最終日です</b>
-          ) : daysLeft > 0 ? (
-            <>
-              あと <b className="text-2xl">{daysLeft}</b> 日
-            </>
-          ) : (
-            '目標の期限を過ぎました'
-          )}
-          <span className="ml-2 text-sm text-slate-500">（3月31日まで）</span>
-        </p>
+        {examLeft >= 0 ? (
+          <>
+            <p className="mt-1">
+              {examLeft === 0 ? (
+                <b>今日が1回目の受験日です</b>
+              ) : (
+                <>
+                  1回目の受験まで あと <b className="text-2xl">{examLeft}</b> 日
+                </>
+              )}
+            </p>
+            <p className="text-sm text-slate-500">
+              受験日：{monthDay(EXAM_DAY)}
+              {EXAM_DAY_TENTATIVE ? '（予約前の仮の日）' : ''}
+            </p>
+            <p className="text-sm text-slate-500">3月31日（合格の期限）まで あと{daysLeft}日</p>
+          </>
+        ) : (
+          <p className="mt-1">
+            {daysLeft === 0 ? (
+              <b>今日が3月の最終日です</b>
+            ) : daysLeft > 0 ? (
+              <>
+                あと <b className="text-2xl">{daysLeft}</b> 日
+              </>
+            ) : (
+              '目標の期限を過ぎました'
+            )}
+            <span className="ml-2 text-sm text-slate-500">（3月31日まで）</span>
+          </p>
+        )}
         <p className="mt-1 text-xs text-slate-500">ネット試験は3月4日〜31日。1回目は3月中旬までに受けると、受け直しができます。</p>
         {pace && (
           <p className="mt-2 text-xs text-slate-500">

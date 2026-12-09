@@ -9,8 +9,13 @@ import type { Question } from './types'
 
 /** 目標の期限：2027年3月中の合格（ネット試験は3月4日〜31日。4月からは出題区分表が変わる） */
 export const GOAL_DAY = '2027-03-31'
-/** 仮の受験日。落ちても3月中に受け直せる日 */
-export const EXAM_DAY = '2027-03-14'
+/**
+ * 1回目の受験日。3月8日〜13日に予約する（docs/plan.md 1章）。予約するまでは、その幅の最後の日を仮に置く。
+ * 予約したら、その日に書きかえて EXAM_DAY_TENTATIVE を false にする
+ */
+export const EXAM_DAY = '2027-03-13'
+/** EXAM_DAY がまだ仮の日（予約前）か */
+export const EXAM_DAY_TENTATIVE = true
 /**
  * 全問を一度解き終える期限。2月は一問一答の復習を軽くして、大問まるごと・模試（2/7・2/21・3/1ごろ）に時間を回す
  * （docs/plan.md 6章 #15。2026-12-07 に2月14日から前倒し）
