@@ -15,8 +15,11 @@ interface Props {
   placeholder?: string
   /** Enter（スマホのキーボードの「次へ」「完了」）を押したとき。次の欄へ進む・採点するのに使う */
   onEnter?: () => void
-  /** Shift＋↓ か Ctrl＋↓ を押したとき（仕訳で同じ側に行を足す。PCでキーボードだけで解けるように。docs/plan.md 6章53） */
-  onAddLine?: () => void
+  /**
+   * Shift＋↓ か Ctrl＋↓ を押したとき（仕訳で同じ側に行を足す。PCでキーボードだけで解けるように。docs/plan.md 6章53）。
+   * 式を打っていたときは、その答えを amount に渡す（onChange とは別に呼ぶと、行を足すほうが答えを上書きして消すため）
+   */
+  onAddLine?: (amount?: number) => void
   enterKeyHint?: 'next' | 'done'
 }
 
@@ -129,8 +132,17 @@ export function AmountInput({
           // 画面が動かないよう、ブラウザの動き（文字の選択・スクロール）は止める（2026-12-09 本人の希望。docs/plan.md 6章53）
           if (e.key === 'ArrowDown' && (e.shiftKey || e.ctrlKey) && !e.altKey && !e.metaKey && onAddLine) {
             e.preventDefault()
-            if (formula !== null && !commit()) return
-            onAddLine()
+            if (formula === null) {
+              onAddLine()
+              return
+            }
+            // 答えが出ない式（「(」だけなど）は、Enter と同じく「式が途中です」を出して止まる
+            if (result === null || !('value' in result)) {
+              commit()
+              return
+            }
+            setFormula(null)
+            onAddLine(result.value)
             return
           }
           if (e.key !== 'Enter') return

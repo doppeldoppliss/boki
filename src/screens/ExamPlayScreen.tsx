@@ -222,6 +222,8 @@ function Intro({
           <button
             type="button"
             onClick={onResume}
+            // Enter ですぐ始められるように（PCでキーボードだけで解く。docs/plan.md 6章53）
+            autoFocus
             className="w-full rounded-lg bg-brand-700 py-3 font-bold text-white"
           >
             続きから解く（{formatClock(unfinished.elapsedMs)} 経過）
@@ -235,6 +237,7 @@ function Intro({
             setBusy(true)
             onStart()
           }}
+          autoFocus={!unfinished}
           className={`w-full rounded-lg py-3 font-bold ${unfinished ? 'border border-brand-700 text-brand-700' : 'bg-brand-700 text-white'}`}
         >
           {unfinished ? 'はじめから解く' : 'はじめる'}
@@ -338,6 +341,19 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
+
+  // PCでは、はじめに（大問を切り替えたときも）最初の答えの欄にカーソルを置く。置かないと、Tab で「中断」「提出」を通らないと
+  // 答えの欄に届かない（2026-12-09 実際に触った点検で見つけた）。スマホではキーボードが出るので置かない
+  useEffect(() => {
+    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return
+    const t = window.setTimeout(() => {
+      document
+        .querySelector<HTMLElement>('[data-unit]')
+        ?.querySelector<HTMLElement>('input:not([readonly]), button:not([disabled])')
+        ?.focus({ preventScroll: true })
+    }, 0)
+    return () => window.clearTimeout(t)
+  }, [partIndex])
 
   const timer = useRef<TimerState>({ elapsedMs: initial.elapsedMs, runningSince: null, pauses: initial.pauses })
   const responsesRef = useRef(responses)

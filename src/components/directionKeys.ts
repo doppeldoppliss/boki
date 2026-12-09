@@ -34,6 +34,9 @@ export function onDirectionKey(
   }
   if (e.key === 'Enter') {
     e.preventDefault()
+    // まだどちらも選んでいないときの Enter は何もしない（左の向きが知らないうちに選ばれて採点されないように。
+    // 2026-12-09 実際に触った点検で見つけた）。選ぶのは 1・2 か ← →
+    if (!e.currentTarget.parentElement?.querySelector('[aria-pressed="true"]')) return
     select(own)
     // 選んだ向きが画面に入ってから進む（最後の欄なら「解答する」が、選んだ向きで採点するように）
     if (confirm) window.setTimeout(confirm, 0)

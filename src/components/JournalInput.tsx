@@ -79,9 +79,23 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
     })
   }
   /** 行を足したら、その行の科目を選ぶ欄をすぐ開く（もう1回押さなくてよいように。docs/plan.md 6章46） */
-  const addLine = (side: Side) => {
-    onChange({ ...value, [side]: [...value[side], { account: null, amount: null }] })
+  // fill：行を足すのと同時に入れる金額（金額の欄で打った式の答え。別々に入れると、あとの onChange が先の答えを消してしまう）
+  const addLine = (side: Side, fill?: { index: number; amount: number }) => {
+    const lines = value[side].map((line, i) => (fill && i === fill.index ? { ...line, amount: fill.amount } : line))
+    onChange({ ...value, [side]: [...lines, { account: null, amount: null }] })
     setPicking({ side, index: value[side].length })
+  }
+  /**
+   * 選ぶ欄を閉じたあと、キーボードで続けられるようにカーソルを戻す（2026-12-09 実際に触った点検で、カーソルが消えていた）。
+   * 金額がもう入っている行で科目を選び直したとき・何も選ばずに閉じたとき。PC（マウスのある端末）だけ。
+   * スマホでは金額の欄に移すと数字のキーボードが出てしまうので、何もしない
+   */
+  const restoreFocus = (side: Side, index: number, to: 'amount' | 'account') => {
+    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return
+    window.setTimeout(() => {
+      if (to === 'amount') focusAmount(side, index)
+      else root.current?.querySelector<HTMLButtonElement>(`button[aria-label^="${SIDE_NAMES[side]}${index + 1}行目の勘定科目"]`)?.focus()
+    }, 0)
   }
   /**
    * 「×」（二段式。domain/journalEdit.ts）：科目と金額の両方が入っている行は金額だけを消し、それ以外は行ごと消す。
@@ -198,7 +212,9 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
                           mark={mark?.amount ?? null}
                           enterKeyHint="next"
                           onEnter={() => goNext(side, index)}
-                          {...(!marked && value[side].length < maxRows ? { onAddLine: () => addLine(side) } : {})}
+                          {...(!marked && value[side].length < maxRows
+                            ? { onAddLine: (amount?: number) => addLine(side, amount === undefined ? undefined : { index, amount }) }
+                            : {})}
                         />
                         {/* 採点後も幅を変えないよう、消すボタンの場所は空けたままにする。
                             金額の欄と押しまちがえないよう、間をあけて枠を付ける。Tab では飛ばす（答えの欄だけを順にたどれるように） */}
@@ -268,8 +284,13 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
               setPicking(null)
               // 押した操作の中で入力欄に移すと、スマホでも数字のキーボードが出る
               if (account !== null && (value[side][index]?.amount ?? null) === null) focusAmount(side, index)
+              else restoreFocus(side, index, account !== null ? 'amount' : 'account')
             }}
-            onClose={() => setPicking(null)}
+            onClose={() => {
+              const { side, index } = picking
+              setPicking(null)
+              restoreFocus(side, index, 'account')
+            }}
           />
         )}
       </div>
