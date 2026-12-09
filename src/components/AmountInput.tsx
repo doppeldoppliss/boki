@@ -15,8 +15,8 @@ interface Props {
   placeholder?: string
   /** Enter（スマホのキーボードの「次へ」「完了」）を押したとき。次の欄へ進む・採点するのに使う */
   onEnter?: () => void
-  /** Shift＋Enter を押したとき（仕訳で同じ側に行を足す。PCでキーボードだけで解けるように。docs/plan.md 6章53） */
-  onShiftEnter?: () => void
+  /** Shift＋↓ か Ctrl＋↓ を押したとき（仕訳で同じ側に行を足す。PCでキーボードだけで解けるように。docs/plan.md 6章53） */
+  onAddLine?: () => void
   enterKeyHint?: 'next' | 'done'
 }
 
@@ -34,7 +34,7 @@ export function AmountInput({
   mark = null,
   placeholder = '金額',
   onEnter,
-  onShiftEnter,
+  onAddLine,
   enterKeyHint = 'done',
 }: Props) {
   const wrong = mark === 'wrong'
@@ -124,12 +124,20 @@ export function AmountInput({
             return
           }
           // 変換を確定する Enter は取らない（keyCode 229 は、確定の Enter が変換の終わりより後に届くブラウザ向け）
-          if (e.key !== 'Enter' || readOnly || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
-          // Shift＋Enter：行を足す（打ちかけの式は答えを入れてから）。行を足せないときは何もしない（解答に進まないように）
-          if (e.shiftKey) {
+          if (readOnly || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+          // Shift＋↓ または Ctrl＋↓：行を足す（打ちかけの式は答えを入れてから）。Enter とは別のキーにして、解答・「わからない」と取りちがえないように。
+          // 画面が動かないよう、ブラウザの動き（文字の選択・スクロール）は止める（2026-12-09 本人の希望。docs/plan.md 6章53）
+          if (e.key === 'ArrowDown' && (e.shiftKey || e.ctrlKey) && !e.altKey && !e.metaKey && onAddLine) {
             e.preventDefault()
             if (formula !== null && !commit()) return
-            onShiftEnter?.()
+            onAddLine()
+            return
+          }
+          if (e.key !== 'Enter') return
+          // Shift・Ctrl・Alt を押しながらの Enter は何もしない（押しまちがいで次の欄へ進んだり解答したりしないように。
+          // 一問一答の Ctrl＋Enter＝「わからない」は、画面のほうで先に受ける）
+          if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) {
+            e.preventDefault()
             return
           }
           // 式を打っているときの Enter は、答えを入れるだけ（次の欄へは、もう一度 Enter）
