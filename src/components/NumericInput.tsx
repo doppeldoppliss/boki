@@ -87,45 +87,51 @@ export function NumericInput({ asks, value, onChange, marks, onComplete, autoFoc
                 onEnter={() => goNext(index, 'value')}
               />
               {ask.unit && <span className="text-sm text-slate-600">{ask.unit}</span>}
+              {/*
+                案内（1・2 で選んで次へ）は、ボタンの下に重ねて出し、並びを動かさない。横に足すと、クリックで押したとき
+                （押し下げた瞬間にフォーカスが入って案内が出る）ボタンがずれて、離した所がボタンの外になり、1回では選べなかった
+              */}
               {ask.direction && (
-                <div
-                  className={`peer group ml-auto flex overflow-hidden rounded-lg ${directionWrong ? 'border-2 border-rose-500' : 'border border-slate-300'}`}
-                  role="group"
-                  data-direction-buttons=""
-                  aria-label={directionWrong ? `${ask.label}の向き（まちがい）` : `${ask.label}の向き`}
-                >
-                  {DIRECTION_PAIRS[ask.direction].map((direction, keyIndex) => {
-                    const selected = current.direction === direction
-                    return (
-                      <button
-                        key={direction}
-                        type="button"
-                        aria-pressed={selected}
-                        disabled={marks !== undefined}
-                        onClick={() => update(index, { direction })}
-                        onKeyDown={(e) =>
-                          onDirectionKey(e, DIRECTION_PAIRS[ask.direction as Direction], direction, (d) => update(index, { direction: d }), () =>
-                            goNext(index, 'direction'),
-                          )
-                        }
-                        className={`relative h-12 min-w-14 px-3 text-sm ${
-                          selected
-                            ? directionWrong
-                              ? 'bg-rose-600 font-bold text-white'
-                              : 'bg-brand-700 font-bold text-white'
-                            : directionWrong
-                              ? 'bg-rose-50 text-rose-800'
-                              : 'bg-white text-slate-700'
-                        }`}
-                      >
-                        {marks === undefined && <kbd className={DIRECTION_KEY_CLASS}>{keyIndex + 1}</kbd>}
-                        <DirectionLabel label={ask.label} direction={direction} />
-                      </button>
-                    )
-                  })}
+                <div className="relative ml-auto">
+                  <div
+                    className={`peer group flex overflow-hidden rounded-lg ${directionWrong ? 'border-2 border-rose-500' : 'border border-slate-300'}`}
+                    role="group"
+                    data-direction-buttons=""
+                    aria-label={directionWrong ? `${ask.label}の向き（まちがい）` : `${ask.label}の向き`}
+                  >
+                    {DIRECTION_PAIRS[ask.direction].map((direction, keyIndex) => {
+                      const selected = current.direction === direction
+                      return (
+                        <button
+                          key={direction}
+                          type="button"
+                          aria-pressed={selected}
+                          disabled={marks !== undefined}
+                          onClick={() => update(index, { direction })}
+                          onKeyDown={(e) =>
+                            onDirectionKey(e, DIRECTION_PAIRS[ask.direction as Direction], direction, (d) => update(index, { direction: d }), () =>
+                              goNext(index, 'direction'),
+                            )
+                          }
+                          className={`relative h-12 min-w-14 px-3 text-sm ${
+                            selected
+                              ? directionWrong
+                                ? 'bg-rose-600 font-bold text-white'
+                                : 'bg-brand-700 font-bold text-white'
+                              : directionWrong
+                                ? 'bg-rose-50 text-rose-800'
+                                : 'bg-white text-slate-700'
+                          }`}
+                        >
+                          {marks === undefined && <kbd className={DIRECTION_KEY_CLASS}>{keyIndex + 1}</kbd>}
+                          <DirectionLabel label={ask.label} direction={direction} />
+                        </button>
+                      )
+                    })}
+                  </div>
+                <span className={`absolute top-full right-0 mt-0.5 whitespace-nowrap ${DIRECTION_HINT_CLASS}`}>{DIRECTION_HINT_TEXT}</span>
                 </div>
               )}
-              {ask.direction && <span className={DIRECTION_HINT_CLASS}>{DIRECTION_HINT_TEXT}</span>}
             </div>
             {/* 採点後、まちがえた欄のすぐ下に正解を出す（下の「正解」の表と見比べなくてよいように） */}
             {mark && (mark.value === 'wrong' || mark.direction === 'wrong') && (
