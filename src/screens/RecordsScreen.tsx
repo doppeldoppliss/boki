@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { solvedUnitKeys } from '../domain/pace'
 import { useNavigate } from 'react-router'
-import { CorrectAnswer } from '../components/AnswerView'
+import { AccountKinds, CorrectAnswer } from '../components/AnswerView'
 import { GistSyncPanel } from '../components/GistSyncPanel'
 import { MasteryBar, MasteryLegend } from '../components/MasteryBar'
 import { AccuracySection, PartAccuracySection, ReviewBoxSection } from '../components/StudyStats'
@@ -190,6 +190,7 @@ export function RecordsScreen() {
                         <div>
                           <h3 className="mb-1 text-xs font-bold text-slate-500">解説</h3>
                           <Sentences text={q.explanation} className="text-sm" />
+                          <AccountKinds question={q} />
                         </div>
                       </div>
                     </details>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { CorrectAnswer, JournalTable, RevisionBadge } from '../components/AnswerView'
+import { AccountKinds, CorrectAnswer, JournalTable, RevisionBadge } from '../components/AnswerView'
 import { CalculatorButton } from '../components/Calculator'
 import { ChoiceInput } from '../components/ChoiceInput'
 import { EMPTY_JOURNAL, JournalInput } from '../components/JournalInput'
@@ -832,6 +832,7 @@ function ResultPanel({
           <div>
             <h3 className="mb-1 text-xs font-bold text-slate-500">解説</h3>
             <Sentences text={question.explanation} />
+            <AccountKinds question={question} />
           </div>
           {question.note && (
             <div className="rounded-lg bg-brand-50 p-3">

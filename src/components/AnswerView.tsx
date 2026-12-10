@@ -1,3 +1,5 @@
+import { accounts } from '../data'
+import { journalAccountKinds } from '../domain/accountKind'
 import { directionText } from '../domain/direction'
 import { formatAmount } from '../domain/amount'
 import { aggregateSide } from '../domain/scoring'
@@ -66,6 +68,29 @@ function NumericList({ question }: { question: Extract<Question, { type: 'numeri
         </li>
       ))}
     </ul>
+  )
+}
+
+const categoryByName = new Map(accounts.map((a) => [a.name, a.category]))
+
+/**
+ * 正解の仕訳に使われた科目の分類（資産・負債など）を小さく添える。採点後の解説の中だけで出す（解く前に出すと借方・貸方のヒントになる）。
+ * 1つの分類で言い切れない科目（工業の原価の勘定、本支店、現金過不足、為替差損益など）には付けない（docs/plan.md 6章56）
+ */
+export function AccountKinds({ question }: { question: Question }) {
+  if (question.type !== 'journal') return null
+  const names = [...question.answer.debit, ...question.answer.credit].map((l) => l.account)
+  const kinds = journalAccountKinds(names, (name) => categoryByName.get(name))
+  if (kinds.length === 0) return null
+  return (
+    <p className="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-500">
+      <span className="font-bold">科目の分類</span>
+      {kinds.map((k) => (
+        <span key={k.account}>
+          {k.account}：{k.kind}
+        </span>
+      ))}
+    </p>
   )
 }
 
