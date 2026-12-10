@@ -275,6 +275,8 @@
   { "name": "保証債務", "category": "other" },
   { "name": "本店", "category": "other" },
   { "name": "支店", "category": "other" },
+  { "name": "A支店", "category": "other" },
+  { "name": "B支店", "category": "other" },
   { "name": "本社", "category": "other" },
   { "name": "工場", "category": "other" },
   { "name": "未決算", "category": "other", "aliases": ["火災未決算", "保険未決算"] }

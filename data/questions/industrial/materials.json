@@ -275,24 +275,26 @@
   },
   {
     "id": "I-MAT-013",
-    "type": "choice",
+    "type": "journal",
     "field": "industrial",
     "topic": "materials",
     "examSection": [4],
     "revision2027": null,
     "status": "verified",
     "difficulty": 1,
-    "question": "先日注文した材料50kg（1kgあたり40円）が届いたので受け入れた。代金は月末に支払う。本日の仕訳として正しいものはどれか。",
-    "choices": [
-      "仕訳なし",
-      "（借）材料 2,000／（貸）買掛金 2,000",
-      "（借）仕掛品 2,000／（貸）買掛金 2,000",
-      "（借）材料 2,000／（貸）仕掛品 2,000"
-    ],
-    "answer": { "choice": "（借）材料 2,000／（貸）買掛金 2,000" },
+    "question": "先日注文した材料50kg（1kgあたり40円）が届いたので受け入れた。代金は月末に支払う。本日の仕訳を答えなさい。",
+    "choices": ["材料", "買掛金", "仕掛品", "製造間接費", "未払金", "現金"],
+    "answer": {
+      "debit": [
+        { "account": "材料", "amount": 2000 }
+      ],
+      "credit": [
+        { "account": "買掛金", "amount": 2000 }
+      ]
+    },
     "explanation": "材料が届いて受け入れたので、材料勘定の借方に50kg×40円＝2,000円を記入します。代金は後で支払うので、買掛金の貸方に2,000円を記入します。仕掛品は、材料を製造に使ったときに記入する科目なので、まだ使いません。",
     "note": "注文しただけのときは仕訳なし。材料の引取運賃などの付随費用（材料副費）があれば、材料の金額にふくめる。",
-    "meta": { "createdAt": "2026-12-07", "updatedAt": "2026-12-07", "rev": 1, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-07" }
+    "meta": { "createdAt": "2026-12-07", "updatedAt": "2026-12-10", "rev": 2, "author": "claude", "verifiedBy": "claude-blind", "verifiedAt": "2026-12-10" }
   },
   {
     "id": "I-MAT-014",
