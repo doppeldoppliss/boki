@@ -27,6 +27,7 @@ const INSTRUCTIONS = [
   '答えは answersFile のパスに、次の形の JSON 配列で書く。id と rev は問題のものをそのまま写す。',
   '- journal（仕訳）：{ "id": "…", "rev": 1, "answer": { "debit": [{ "account": "科目", "amount": 1000 }], "credit": [{ "account": "科目", "amount": 1000 }] } }',
   '  科目は accountChoices の中から選ぶ。金額はカンマなしの整数。同じ側に同じ科目を2回書かない。',
+  '  accountChoices に「仕訳なし」があり、仕訳が不要と判断したときは、{ "debit": [{ "account": "仕訳なし" }], "credit": [] } と書く（金額は書かない）。',
   '- numeric（数値）：{ "id": "…", "rev": 1, "answer": { "values": [{ "label": "asks の label をそのまま", "value": 1000, "direction": "借方" }] } }',
   '  asks のすべてに答える。value は整数。direction は directionOptions がある値だけ、そのどちらかを書く。',
   '- choice（択一）：{ "id": "…", "rev": 1, "answer": { "choice": "choices の文字列をそのまま" } }',

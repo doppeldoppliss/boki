@@ -56,6 +56,7 @@ export interface JournalLine {
   amount: number
 }
 
+/** 仕訳の正解。借方・貸方とも空なら「仕訳なし」（docs/plan.md 6章58。choices に「仕訳なし」を入れた一問一答だけ） */
 export interface JournalAnswer {
   debit: JournalLine[]
   credit: JournalLine[]

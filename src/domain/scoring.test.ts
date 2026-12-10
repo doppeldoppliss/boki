@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { duplicatedAccounts, hasDuplicatedAccount, isSwapped, journalCorrections, journalTotals, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreChoice, scoreJournal, scoreNumeric, scoreQuestion, unbalancedTotals, withoutBlankLines } from './scoring'
+import { NO_ENTRY, duplicatedAccounts, isIncompleteLine, isNoEntryAnswer, isNoEntryResponse, usesNoEntry, hasDuplicatedAccount, isSwapped, journalCorrections, journalTotals, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreChoice, scoreJournal, scoreNumeric, scoreQuestion, unbalancedTotals, withoutBlankLines } from './scoring'
 import type { JournalMarks, JournalResponse } from './scoring'
 import type { JournalAnswer, NumericAnswer, Question } from './types'
 
@@ -547,5 +547,68 @@ describe('missingInputs', () => {
     expect(
       missingInputs(numeric, { type: 'numeric', values: [{ value: 500, direction: '損' }, { value: 3000 }] }),
     ).toEqual([])
+  })
+})
+
+describe('「仕訳なし」（docs/plan.md 6章58）', () => {
+  const none: JournalAnswer = { debit: [], credit: [] }
+  const fee: JournalAnswer = { debit: [{ account: '支払手数料', amount: 200 }], credit: [{ account: '当座預金', amount: 200 }] }
+  const noEntry: JournalResponse = { debit: [{ account: NO_ENTRY, amount: null }], credit: [{ account: null, amount: null }] }
+  const blank: JournalResponse = { debit: [{ account: null, amount: null }], credit: [{ account: null, amount: null }] }
+
+  it('正解が「仕訳なし」なら、借方の「仕訳なし」1行だけで正解', () => {
+    expect(isNoEntryAnswer(none)).toBe(true)
+    expect(isNoEntryResponse(noEntry)).toBe(true)
+    expect(scoreJournal(none, noEntry)).toBe(true)
+  })
+
+  it('正解が「仕訳なし」でも、何も入れない答え・仕訳を入れた答え・貸方に入れた答えは不正解', () => {
+    expect(scoreJournal(none, blank)).toBe(false)
+    expect(scoreJournal(none, { debit: fee.debit, credit: fee.credit })).toBe(false)
+    expect(scoreJournal(none, { debit: [{ account: null, amount: null }], credit: [{ account: NO_ENTRY, amount: null }] })).toBe(false)
+    expect(scoreJournal(none, { debit: [{ account: NO_ENTRY, amount: null }], credit: [{ account: '当座預金', amount: 200 }] })).toBe(false)
+  })
+
+  it('正解が仕訳なら、「仕訳なし」を選んだ答えは不正解', () => {
+    expect(scoreJournal(fee, noEntry)).toBe(false)
+  })
+
+  it('「仕訳なし」の行は、金額を入れなくても書きかけにしない', () => {
+    expect(isIncompleteLine({ account: NO_ENTRY, amount: null })).toBe(false)
+    const question = { id: 'X', type: 'journal', answer: none } as unknown as Question
+    expect(missingInputs(question, { type: 'journal', ...noEntry })).toEqual([])
+  })
+
+  it('「仕訳なし」で正解したときは、まちがいの欄がない', () => {
+    const marks = markJournal(none, noEntry)
+    expect(marks.debit.lines[0]).toEqual({ account: 'ok', amount: null })
+    expect(marks.debit.missing + marks.credit.missing).toBe(0)
+    expect(journalCorrections(none, noEntry).noEntry).toBeUndefined()
+  })
+
+  it('正解が「仕訳なし」なのに仕訳を入れたら、入れた行は要らない行で、正しくは「仕訳なし」と知らせる', () => {
+    const response: JournalResponse = { debit: fee.debit, credit: fee.credit }
+    const marks = markJournal(none, response)
+    expect(marks.debit.lines[0]?.account).toBe('wrong')
+    expect(marks.credit.lines[0]?.account).toBe('wrong')
+    const fix = journalCorrections(none, response)
+    expect(fix.noEntry).toBe(true)
+    expect(fix.debit.lines[0]).toEqual({ extra: true })
+  })
+
+  it('正解が仕訳なのに「仕訳なし」を選んだら、その行は要らない行で、正解の行は足りない行に出る', () => {
+    const marks = markJournal(fee, noEntry)
+    expect(marks.debit.lines[0]).toEqual({ account: 'wrong', amount: null })
+    expect(marks.debit.missing).toBe(1)
+    expect(marks.credit.missing).toBe(1)
+    const fix = journalCorrections(fee, noEntry)
+    expect(fix.debit.lines[0]).toEqual({ extra: true })
+    expect(fix.debit.missingLines).toEqual([{ account: '支払手数料', amount: 200 }])
+    expect(fix.noEntry).toBeUndefined()
+  })
+
+  it('「仕訳なし」を選んでいるかを見分ける', () => {
+    expect(usesNoEntry(noEntry)).toBe(true)
+    expect(usesNoEntry(blank)).toBe(false)
   })
 })

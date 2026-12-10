@@ -21,6 +21,7 @@ const accounts = [
   { name: '材料副費', category: 'cost' },
   { name: '仕掛品', category: 'cost' },
   { name: '製造間接費', category: 'cost' },
+  { name: '仕訳なし', category: 'other' },
 ]
 
 const topics = [
@@ -840,5 +841,50 @@ describe('大問セットの前回コミットとの比較', () => {
     expect(validateSetsAgainstBaseline([{ path, data: explained }], [{ path, data: before }])).toEqual([])
     const changed = bsSet({ status: 'verified', title: '別の題' })
     expect(validateSetsAgainstBaseline([{ path, data: changed }], [{ path, data: before }])).toHaveLength(1)
+  })
+})
+
+describe('「仕訳なし」（docs/plan.md 6章58）', () => {
+  const INSTRUCTION = '仕訳が不要なときは、借方の勘定科目で「仕訳なし」を選び、金額は入れないこと。'
+  const choicesWithNone = ['仕訳なし', '備品', '備品減価償却累計額', '未収入金', '売掛金', '固定資産売却損', '固定資産売却益', '現金']
+  const noEntry = (overrides: Json = {}): Json =>
+    journal({
+      question: `備品600,000円の購入を決め、注文書を送った。代金は月末に支払う。${INSTRUCTION}`,
+      choices: choicesWithNone,
+      answer: { debit: [], credit: [] },
+      explanation: '注文しただけでは、まだ備品は届いていません。代金の支払いもまだです。したがって仕訳なしです。',
+      ...overrides,
+    })
+
+  it('正解が「仕訳なし」（借方・貸方とも空）で、choices に「仕訳なし」と問題文に使い方があれば正しい', () => {
+    expect(errors(check(noEntry()))).toEqual([])
+  })
+
+  it('choices に「仕訳なし」がないのに正解が空ならエラー', () => {
+    expectError(noEntry({ choices: choicesWithNone.map((c) => (c === '仕訳なし' ? '減価償却費' : c)), question: '備品600,000円の購入を決めた。' }), '正解の借方・貸方が空')
+  })
+
+  it('choices に「仕訳なし」があるのに、問題文に使い方がなければエラー', () => {
+    expectError(noEntry({ question: '備品600,000円の購入を決め、注文書を送った。' }), '問題文に「仕訳が不要なときは')
+  })
+
+  it('問題文に使い方があるのに、choices に「仕訳なし」がなければエラー', () => {
+    expectError(journal({ question: `${String(journal().question)}${INSTRUCTION}` }), 'choices に「仕訳なし」がない')
+  })
+
+  it('正解の行に「仕訳なし」を書いたらエラー', () => {
+    expectError(noEntry({ answer: { debit: [{ account: '仕訳なし', amount: 1000 }], credit: [{ account: '現金', amount: 1000 }] } }), '正解の行に「仕訳なし」は書かない')
+  })
+
+  it('正解が「仕訳なし」なのに、解説に「仕訳なし」が出てこなければ警告', () => {
+    expectWarning(noEntry({ explanation: '注文しただけです。備品は届いていません。代金も払っていません。' }), '解説に「仕訳なし」が出てこない')
+  })
+
+  it('ひっかけ（正解は仕訳）にも「仕訳なし」を入れられる', () => {
+    expect(errors(check(journal({ question: `${String(journal().question)}${INSTRUCTION}`, choices: choicesWithNone })))).toEqual([])
+  })
+
+  it('択一で正解が「仕訳なし」なら、仕訳問題で作るよう警告', () => {
+    expectWarning(choice({ choices: ['仕訳なし', '（借）備品 600／（貸）未払金 600'], answer: { choice: '仕訳なし' } }), '仕訳問題で作る')
   })
 })

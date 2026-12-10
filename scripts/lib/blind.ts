@@ -1,7 +1,7 @@
 // ブラインド解き直し（docs/plan.md 3章の3）の中身。ファイルは触らない純粋関数。
 // 1) 問題から正解・解説を抜いた「解答者に渡す形」を作る
 // 2) 解答者の答えを、アプリと同じ採点ロジックで正解と照合する
-import { scoreQuestion } from '../../src/domain/scoring'
+import { NO_ENTRY, scoreQuestion } from '../../src/domain/scoring'
 import type { QuestionResponse } from '../../src/domain/scoring'
 import { DIRECTION_PAIRS } from '../../src/domain/types'
 import type {
@@ -130,7 +130,7 @@ export function toResponse(q: QuestionCore, answer: unknown): QuestionResponse |
   if (!isRecord(answer)) return 'answer がない'
 
   if (q.type === 'journal') {
-    const sides: Record<'debit' | 'credit', { account: string; amount: number }[]> = {
+    const sides: Record<'debit' | 'credit', { account: string; amount: number | null }[]> = {
       debit: [],
       credit: [],
     }
@@ -138,6 +138,11 @@ export function toResponse(q: QuestionCore, answer: unknown): QuestionResponse |
       const lines = answer[side]
       if (!Array.isArray(lines)) return `answer.${side} が配列でない`
       for (const line of lines as unknown[]) {
+        // 「仕訳なし」は金額を書かない（docs/plan.md 6章58）
+        if (isRecord(line) && line.account === NO_ENTRY && line.amount === undefined) {
+          sides[side].push({ account: NO_ENTRY, amount: null })
+          continue
+        }
         if (!isRecord(line) || typeof line.account !== 'string' || typeof line.amount !== 'number') {
           return `answer.${side} に account（文字列）と amount（数値）がそろっていない行がある`
         }

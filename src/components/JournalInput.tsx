@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { formatAmount } from '../domain/amount'
 import { isBlankLine, pressCross, undoCross } from '../domain/journalEdit'
 import type { CrossUndo } from '../domain/journalEdit'
-import { journalTotals } from '../domain/scoring'
+import { NO_ENTRY, journalTotals } from '../domain/scoring'
 import type { JournalCorrections, JournalLineInput, JournalMarks, JournalResponse, LineCorrection } from '../domain/scoring'
 import { AccountSheet } from './AccountSheet'
 import { AmountInput } from './AmountInput'
@@ -128,7 +128,9 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
     for (const s of ['debit', 'credit'] as const) {
       value[s].forEach((line, i) => {
         if (i > 0 && isBlank(line)) return
-        fields.push({ side: s, index: i, kind: 'account' }, { side: s, index: i, kind: 'amount' })
+        fields.push({ side: s, index: i, kind: 'account' })
+        // 「仕訳なし」の行は金額を入れない
+        if (line.account !== NO_ENTRY) fields.push({ side: s, index: i, kind: 'amount' })
       })
     }
     const at = fields.findIndex((f) => f.side === side && f.index === index && f.kind === 'amount')
@@ -203,19 +205,24 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
                         </span>
                       </button>
                       <div className="flex items-center gap-2">
-                        <AmountInput
-                          value={line.amount}
-                          onChange={(amount) => updateLine(side, index, { amount })}
-                          label={`${SIDE_NAMES[side]}${index + 1}行目の金額`}
-                          className="w-0 flex-1 px-2 @2xl:w-28 @2xl:flex-none @2xl:px-3"
-                          readOnly={marked}
-                          mark={mark?.amount ?? null}
-                          enterKeyHint="next"
-                          onEnter={() => goNext(side, index)}
-                          {...(!marked && value[side].length < maxRows
-                            ? { onAddLine: (amount?: number) => addLine(side, amount === undefined ? undefined : { index, amount }) }
-                            : {})}
-                        />
+                        {line.account === NO_ENTRY ? (
+                          // 「仕訳なし」は科目だけで答える（金額の欄の代わりに、入れなくてよいことを出す。docs/plan.md 6章58）
+                          <span className="flex h-12 w-0 flex-1 items-center px-2 text-xs text-slate-500 @2xl:w-28 @2xl:flex-none">金額は入れない</span>
+                        ) : (
+                          <AmountInput
+                            value={line.amount}
+                            onChange={(amount) => updateLine(side, index, { amount })}
+                            label={`${SIDE_NAMES[side]}${index + 1}行目の金額`}
+                            className="w-0 flex-1 px-2 @2xl:w-28 @2xl:flex-none @2xl:px-3"
+                            readOnly={marked}
+                            mark={mark?.amount ?? null}
+                            enterKeyHint="next"
+                            onEnter={() => goNext(side, index)}
+                            {...(!marked && value[side].length < maxRows
+                              ? { onAddLine: (amount?: number) => addLine(side, amount === undefined ? undefined : { index, amount }) }
+                              : {})}
+                          />
+                        )}
                         {/* 採点後も幅を変えないよう、消すボタンの場所は空けたままにする。
                             金額の欄と押しまちがえないよう、間をあけて枠を付ける。Tab では飛ばす（答えの欄だけを順にたどれるように） */}
                         <button
@@ -271,6 +278,12 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
         ))}
 
 
+        {corrections?.noEntry && (
+          <p className="col-span-2 rounded-lg border-2 border-dashed border-rose-500 bg-rose-50 px-2 py-2 text-center text-sm font-bold text-emerald-800">
+            正：仕訳なし（この取引は仕訳がいらない）
+          </p>
+        )}
+
         {/* 選ぶ欄は借方・貸方の下に、重ねずに開く（問題文を見ながら選べる） */}
         {picking && (
           <AccountSheet
@@ -280,6 +293,13 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
             selected={pickingLine?.account ?? null}
             onSelect={(account) => {
               const { side, index } = picking
+              if (account === NO_ENTRY) {
+                // 金額は入れないので、カーソルは欄に戻さない（PCでは、そのまま Enter で解答できる）
+                updateLine(side, index, { account, amount: null })
+                setPicking(null)
+                ;(document.activeElement as HTMLElement | null)?.blur()
+                return
+              }
               updateLine(side, index, { account })
               setPicking(null)
               // 押した操作の中で入力欄に移すと、スマホでも数字のキーボードが出る

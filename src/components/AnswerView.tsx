@@ -2,7 +2,7 @@ import { accounts } from '../data'
 import { journalAccountKinds } from '../domain/accountKind'
 import { directionText } from '../domain/direction'
 import { formatAmount } from '../domain/amount'
-import { aggregateSide } from '../domain/scoring'
+import { NO_ENTRY, aggregateSide } from '../domain/scoring'
 import type { JournalLineInput } from '../domain/scoring'
 import type { Question, Revision2027 } from '../domain/types'
 
@@ -24,12 +24,16 @@ function lines(side: readonly JournalLineInput[]): { account: string; amount: nu
 export function JournalTable({ debit, credit }: { debit: readonly JournalLineInput[]; credit: readonly JournalLineInput[] }) {
   const d = lines(debit)
   const c = lines(credit)
+  // 「仕訳なし」：正解（借方・貸方とも空）と、借方に「仕訳なし」を選んだ答え（金額がないので上の集計には入らない）
+  if (d.length === 0 && c.length === 0 && (debit.length + credit.length === 0 || debit.some((l) => l.account === NO_ENTRY))) {
+    d.push({ account: NO_ENTRY, amount: 0 })
+  }
   const rows = Math.max(d.length, c.length, 1)
   const cell = (line: { account: string; amount: number } | undefined) =>
     line ? (
       <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-1.5">
         <span className="leading-snug">{line.account}</span>
-        <span className="whitespace-nowrap tabular-nums">{formatAmount(line.amount)}</span>
+        <span className="whitespace-nowrap tabular-nums">{line.account === NO_ENTRY ? '' : formatAmount(line.amount)}</span>
       </div>
     ) : (
       d.length === 0 && c.length === 0 && <span className="text-slate-500">（入力なし）</span>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChoiceQuestion, ExamSet, JournalQuestion, NumericQuestion } from '../../src/domain/types'
-import { compareBlindAnswer, compareBlindCore, describeAnswer, markVerified, toBlindQuestion, toBlindSet } from './blind'
+import { compareBlindAnswer, compareBlindCore, describeAnswer, markVerified, toBlindQuestion, toBlindSet, toResponse } from './blind'
 
 const base = {
   field: 'commercial',
@@ -223,5 +223,12 @@ describe('大問セット', () => {
     expect(v.status).toBe('verified')
     expect(v.meta.rev).toBe(3)
     expect(v.meta.verifiedAt).toBe('2026-12-08')
+  })
+})
+
+describe('toResponse：「仕訳なし」（docs/plan.md 6章58）', () => {
+  it('金額のない「仕訳なし」の行を読める', () => {
+    const q = { id: 'X', type: 'journal', choices: [], answer: { debit: [], credit: [] } } as unknown as Parameters<typeof toResponse>[0]
+    expect(toResponse(q, { debit: [{ account: '仕訳なし' }], credit: [] })).toEqual({ type: 'journal', debit: [{ account: '仕訳なし', amount: null }], credit: [] })
   })
 })

@@ -39,6 +39,46 @@ export type QuestionResponse =
   | ({ type: 'numeric' } & NumericResponse)
   | ({ type: 'choice' } & ChoiceResponse)
 
+/**
+ * 「仕訳なし」。勘定科目の1つとして選び、借方に科目だけを入れて（金額は入れない）答える（2026-12-10 本人の判断。docs/plan.md 6章58）。
+ * 選択肢に入れるのは、正解が「仕訳なし」の問題と、一部の「仕訳なし」がひっかけの問題だけ。正解が「仕訳なし」のときは、
+ * 問題データの正解を借方・貸方とも空にする
+ */
+export const NO_ENTRY = '仕訳なし'
+
+/** 選択肢に「仕訳なし」がある問題の問題文に、必ず書く使い方（validate が確かめる） */
+export const NO_ENTRY_INSTRUCTION = '仕訳が不要なときは、借方の勘定科目で「仕訳なし」を選び、金額は入れないこと。'
+
+/** 正解が「仕訳なし」か（借方・貸方とも空） */
+export function isNoEntryAnswer(answer: JournalAnswer): boolean {
+  return answer.debit.length === 0 && answer.credit.length === 0
+}
+
+function hasAccount(line: JournalLineInput): boolean {
+  return line.account !== null && line.account !== ''
+}
+
+function hasAmount(line: JournalLineInput): boolean {
+  return line.amount !== null && line.amount !== 0
+}
+
+/** 「仕訳なし」を、金額を入れずに選んだ行か */
+function isNoEntryLine(line: JournalLineInput): boolean {
+  return line.account === NO_ENTRY && !hasAmount(line)
+}
+
+/** 「仕訳なし」の答え：入れたのが、借方の「仕訳なし」（金額なし）1行だけ */
+export function isNoEntryResponse(response: JournalResponse): boolean {
+  const debit = response.debit.filter((line) => hasAccount(line) || hasAmount(line))
+  const credit = response.credit.filter((line) => hasAccount(line) || hasAmount(line))
+  return credit.length === 0 && debit.length === 1 && isNoEntryLine(debit[0] as JournalLineInput)
+}
+
+/** 「仕訳なし」を選んでいるか（どの行でも） */
+export function usesNoEntry(response: JournalResponse): boolean {
+  return [...response.debit, ...response.credit].some((line) => line.account === NO_ENTRY)
+}
+
 export interface ScoreResult {
   correct: boolean
   /** 数値問題のとき、values それぞれの正誤 */
@@ -98,9 +138,9 @@ export function matchesWhenMerged(correct: JournalAnswer, response: JournalRespo
 
 /** 科目と金額の片方だけを入れた行（書きかけ）か。金額0は入れていない扱い */
 export function isIncompleteLine(line: JournalLineInput): boolean {
-  const hasAccount = line.account !== null && line.account !== ''
-  const hasAmount = line.amount !== null && line.amount !== 0
-  return hasAccount !== hasAmount
+  // 「仕訳なし」は金額を入れないので、科目だけで書き終わり
+  if (isNoEntryLine(line)) return false
+  return hasAccount(line) !== hasAmount(line)
 }
 
 /** 書きかけの行があるか */
@@ -139,6 +179,9 @@ export function unbalancedTotals(response: JournalResponse): { debit: number; cr
  * 科目と金額の片方だけを入れた行が残っていても不正解（提出前に「入れていない欄があります」と知らせたうえで、そのまま採点したとき）
  */
 export function scoreJournal(correct: JournalAnswer, response: JournalResponse): boolean {
+  // 正解が「仕訳なし」なら、借方の「仕訳なし」1行だけで正解。正解が仕訳なら、「仕訳なし」を選んだ答えは不正解
+  if (isNoEntryAnswer(correct)) return isNoEntryResponse(response)
+  if (usesNoEntry(response)) return false
   return !hasDuplicatedAccount(response) && !hasIncompleteLine(response) && matchesWhenMerged(correct, response)
 }
 
@@ -197,6 +240,8 @@ export interface JournalSideCorrection {
 export interface JournalCorrections {
   debit: JournalSideCorrection
   credit: JournalSideCorrection
+  /** 正解は「仕訳なし」なのに、仕訳を入れた（入れた行はどれも要らない） */
+  noEntry?: true
 }
 
 function markSide(correctLines: readonly JournalLineInput[], lines: readonly JournalLineInput[]): JournalSideMark {
@@ -230,6 +275,10 @@ function examineSide(
         marks[i] = { account: 'wrong', amount: 'wrong' }
         unmatched.push(i)
       }
+    } else if (account === NO_ENTRY) {
+      // 正解は仕訳なのに「仕訳なし」を選んだ行：要らない行（正解の行は「足りない」に出る）
+      marks[i] = { account: 'wrong', amount: null }
+      fixes[i] = { extra: true }
     } else if (account !== null) {
       // 科目だけ入れた行：正解の科目で、ほかの行にも入っていなければ「金額が抜けている」
       if (missing.has(account)) {
@@ -295,6 +344,13 @@ function examineSide(
  * scoreJournal が正解のときは 'wrong' が1つもなく missing も 0、不正解のときは必ずどちらかがある。
  */
 export function markJournal(correct: JournalAnswer, response: JournalResponse): JournalMarks {
+  if (isNoEntryAnswer(correct) && isNoEntryResponse(response)) {
+    const ok = (lines: readonly JournalLineInput[]): JournalSideMark => ({
+      lines: lines.map((line) => (isNoEntryLine(line) ? { account: 'ok', amount: null } : { account: null, amount: null })),
+      missing: 0,
+    })
+    return { debit: ok(response.debit), credit: ok(response.credit) }
+  }
   return {
     debit: markSide(correct.debit, response.debit),
     credit: markSide(correct.credit, response.credit),
@@ -306,10 +362,15 @@ export function markJournal(correct: JournalAnswer, response: JournalResponse): 
  * 赤くした欄のすぐ下に正解を出し、別の表と見比べなくても直し方が分かるようにする
  */
 export function journalCorrections(correct: JournalAnswer, response: JournalResponse): JournalCorrections {
-  return {
+  const corrections: JournalCorrections = {
     debit: examineSide(correct.debit, response.debit).correction,
     credit: examineSide(correct.credit, response.credit).correction,
   }
+  if (isNoEntryAnswer(correct)) {
+    if (isNoEntryResponse(response)) return { debit: { lines: response.debit.map(() => null), missingLines: [] }, credit: { lines: response.credit.map(() => null), missingLines: [] } }
+    corrections.noEntry = true
+  }
+  return corrections
 }
 
 /** 数値の入力1つの正誤（数字の欄と、向きのボタン）。向きを問わない値の direction は null */
@@ -351,11 +412,9 @@ export function missingInputs(question: QuestionCore, response: QuestionResponse
   if (question.type === 'journal' && response.type === 'journal') {
     for (const side of ['debit', 'credit'] as const) {
       response[side].forEach((line, i) => {
-        const hasAccount = line.account !== null && line.account !== ''
-        const hasAmount = line.amount !== null && line.amount !== 0
+        if (!isIncompleteLine(line)) return
         const where = `${SIDE_LABELS[side]}${i + 1}行目`
-        if (hasAccount && !hasAmount) missing.push(`${where}の金額`)
-        if (!hasAccount && hasAmount) missing.push(`${where}の科目`)
+        missing.push(hasAccount(line) ? `${where}の金額` : `${where}の科目`)
       })
     }
   } else if (question.type === 'numeric' && response.type === 'numeric') {

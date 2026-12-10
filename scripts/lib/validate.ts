@@ -11,6 +11,7 @@ import {
 import type { Fraction } from './formula'
 import { PART_ORDER, isMockSetId, partName, partOfSetId, partPoints } from '../../src/domain/examScore'
 import type { SetPart } from '../../src/domain/types'
+import { NO_ENTRY, NO_ENTRY_INSTRUCTION } from '../../src/domain/scoring'
 
 export type IssueLevel = 'error' | 'warning'
 
@@ -369,6 +370,7 @@ export function validateData(input: ValidateInput): Issue[] {
         topicById,
         contextText: typeof q.context === 'string' ? q.context : '',
         sentences: [3, 5],
+        allowNoEntry: true,
       })
     })
   }
@@ -415,6 +417,8 @@ interface ContentEnv {
   contextText: string
   /** 解説の文の数の範囲 */
   sentences: [number, number]
+  /** 「仕訳なし」を勘定科目の選択肢に入れてよいか（一問一答だけ。大問まるごと・模試は本試験どおり入れない。docs/plan.md 6章58） */
+  allowNoEntry: boolean
 }
 
 /** 問題の中身（形式・選択肢・正解・解説・2027年改定ラベル）のチェック。一問一答の問題と、大問セットの中の問いで共通 */
@@ -481,8 +485,15 @@ function checkQuestionContent(q: Record<string, unknown>, env: ContentEnv): void
         credit: new Set(),
       }
       let linesOk = true
+      // 正解が「仕訳なし」：借方・貸方とも空（docs/plan.md 6章58）
+      const noEntry = Array.isArray(answer.debit) && answer.debit.length === 0 && Array.isArray(answer.credit) && answer.credit.length === 0
+      if (noEntry) {
+        if (!choices.includes(NO_ENTRY)) error(`正解の借方・貸方が空（「仕訳なし」が正解なら、choices に「${NO_ENTRY}」を入れる）`)
+        if (explanation !== '' && !explanation.includes(NO_ENTRY)) warn(`正解が「${NO_ENTRY}」なのに、解説に「${NO_ENTRY}」が出てこない`)
+      }
 
       for (const side of ['debit', 'credit'] as const) {
+        if (noEntry) break
         const sideName = side === 'debit' ? '借方' : '貸方'
         const lines = answer[side]
         if (!Array.isArray(lines) || lines.length === 0) {
@@ -519,6 +530,7 @@ function checkQuestionContent(q: Record<string, unknown>, env: ContentEnv): void
           }
           accountsBySide[side].add(account)
           answerAccounts.add(account)
+          if (account === NO_ENTRY) error(`正解の行に「${NO_ENTRY}」は書かない（「仕訳なし」が正解なら、借方・貸方とも空にする）`)
         }
       }
 
@@ -545,6 +557,12 @@ function checkQuestionContent(q: Record<string, unknown>, env: ContentEnv): void
         if (label !== null && labelRank(label) > labelRank(labelFromAccounts?.label)) {
           labelFromAccounts = { label, account }
         }
+      }
+      if (choices.includes(NO_ENTRY)) {
+        if (!env.allowNoEntry) error(`大問まるごと・模試の仕訳の choices に「${NO_ENTRY}」は入れない`)
+        else if (!question.includes(NO_ENTRY_INSTRUCTION)) error(`choices に「${NO_ENTRY}」があるときは、問題文に「${NO_ENTRY_INSTRUCTION}」と書く`)
+      } else if (question.includes(NO_ENTRY_INSTRUCTION)) {
+        error(`問題文に「仕訳なし」の使い方があるのに、choices に「${NO_ENTRY}」がない`)
       }
       if (new Set(choices).size !== choices.length) error('choices に同じ科目が2回ある')
       const expectedCount = JOURNAL_CHOICE_COUNT[String(q.field)]
@@ -635,6 +653,7 @@ function checkQuestionContent(q: Record<string, unknown>, env: ContentEnv): void
       if (!choices.includes(answer.choice)) {
         error('answer.choice が choices のどれとも一致しない')
       }
+      if (answer.choice === NO_ENTRY) warn(`正解が「${NO_ENTRY}」の問題は、仕訳問題で作る（docs/plan.md 6章58）`)
     }
   }
 
@@ -947,6 +966,7 @@ function validateSets(input: ValidateInput, issues: Issue[], env: SetEnv): void 
           topicById: env.topicById,
           contextText,
           sentences: [1, 5],
+          allowNoEntry: false,
         })
       })
     }

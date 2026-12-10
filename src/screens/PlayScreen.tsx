@@ -13,7 +13,7 @@ import type { CardState } from '../domain/leitner'
 import { dailyPace, dayMilestone, firstSolveDay, progressAfter, solvedUnitKeys } from '../domain/pace'
 import type { DayProgress } from '../domain/pace'
 import type { Attempt, AttemptResult, SessionState, StudySettings } from '../domain/records'
-import { aggregateSide, hasDuplicatedAccount, isSwapped, journalCorrections, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreQuestion, unbalancedTotals, withoutBlankLines } from '../domain/scoring'
+import { aggregateSide, hasDuplicatedAccount, isNoEntryResponse, isSwapped, journalCorrections, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreQuestion, unbalancedTotals, usesNoEntry, withoutBlankLines } from '../domain/scoring'
 import type { JournalResponse, NumericInput as NumericInputValue, QuestionResponse, ScoreResult } from '../domain/scoring'
 import { dueQuestions, lapNumber, matchSetup, missedIds, pickForReview, pickNext, playable, shuffle, startRetry } from '../domain/session'
 import { unitAttempts, unitKey, unitPool } from '../domain/sisters'
@@ -404,7 +404,7 @@ function QuestionCard({ question, sectionRef }: { question: Question; sectionRef
 
 /** 入力が1つでもあるか（何も入れずに「解答する」を押すのを防ぐ） */
 function hasInput(response: QuestionResponse): boolean {
-  if (response.type === 'journal') return aggregateSide(response.debit).size + aggregateSide(response.credit).size > 0
+  if (response.type === 'journal') return usesNoEntry(response) || aggregateSide(response.debit).size + aggregateSide(response.credit).size > 0
   if (response.type === 'numeric') return response.values.some((v) => v.value !== null)
   return response.choice !== null
 }
@@ -526,13 +526,16 @@ function AnswerForm({
   // そういう答えは必ず不正解なので、押しまちがいで採点しないように。知らせの帯は出さず、ボタンの上に理由を小さく1行出す。
   // 答えが分からないときは「わからない」（docs/plan.md 6章42。2026-12-09 本人の希望で、一度知らせてもう一度押せば採点する形から変えた）
   const missing = missingInputs(question, response)
-  // 仕訳で、借方か貸方の片方に何も入れていない（「仕訳なし」は択一で問うので、片側だけの正解はない）
-  const emptySide = response.type === 'journal' ? (['debit', 'credit'] as const).find((s) =>
+  // 仕訳で、借方か貸方の片方に何も入れていない（「仕訳なし」は借方の科目だけで答えるので除く。片側だけの正解はない）
+  const emptySide = response.type === 'journal' && !usesNoEntry(response) ? (['debit', 'credit'] as const).find((s) =>
           response[s].every((line) => (line.account === null || line.account === '') && (line.amount === null || line.amount === 0)),
         ) : undefined
   const unbalanced = response.type === 'journal' ? unbalancedTotals(response) : null
-  const blockReason =
-    missing.length > 0
+  // 「仕訳なし」は、借方に1行だけ入れて答える（ほかの行といっしょに入れた答えは、必ず不正解になる。docs/plan.md 6章58）
+  const misusedNoEntry = response.type === 'journal' && usesNoEntry(response) && !isNoEntryResponse(response)
+  const blockReason = misusedNoEntry
+    ? '「仕訳なし」は、借方の科目に1つだけ入れて、ほかの行は空けて解答します'
+    : missing.length > 0
       ? `まだ入れていない欄があります（${missing.join('、')}）`
       : emptySide !== undefined
         ? `${emptySide === 'debit' ? '借方' : '貸方'}がまだ入っていません`
