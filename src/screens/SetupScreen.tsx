@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react'
-import { solvedUnitKeys } from '../domain/pace'
 import { useNavigate } from 'react-router'
 import { FIELD_NAMES, allQuestions, sisterUnits, topics } from '../data'
 import { EXAM_PARTS, examPartsOf, matchesParts, normalizeParts } from '../domain/examPart'
 import type { ExamPart } from '../domain/examPart'
 import type { SetupOptions } from '../domain/records'
-import { initialSetup, matchSetup, playable, startEndless } from '../domain/session'
+import { beginEndless, initialSetup, matchSetup, playable } from '../domain/session'
 import { masteryByTopic } from '../domain/stats'
 import type { Field, Question } from '../domain/types'
 import { MasteryBar, MasteryLegend } from '../components/MasteryBar'
@@ -97,7 +96,7 @@ export function SetupScreen() {
   const allTopicIds = selectableTopics()
 
   const start = async () => {
-    const session = startEndless(pool, data.cards, options, new Date(), Math.random, sisterUnits, solvedUnitKeys(data.attempts, sisterUnits))
+    const session = beginEndless({ pool, cards: data.cards, attempts: data.attempts, units: sisterUnits }, options, new Date())
     if (!session) return
     await repo.saveSettings({ ...data.settings, lastSetup: options })
     await repo.saveSession(session)

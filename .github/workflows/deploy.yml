@@ -21,6 +21,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # validate は「verified の問題を rev を上げずに変えていないか」を、push 前のコミットと比べて確かめる。
+      # そのコミットを取ってくる（はじめての push・手動の実行では取れないので、失敗しても先へ進む）
+      - if: github.event_name == 'push'
+        run: git fetch --no-tags --depth=1 origin "$BEFORE" || true
+        env:
+          BEFORE: ${{ github.event.before }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -28,11 +34,13 @@ jobs:
       - id: pages
         uses: actions/configure-pages@v6
       - run: npm ci
-      - run: npm test
+      # 学習日の区切り（午前4時）は時間帯で動きが変わるので、日本時間と UTC の両方で確かめる
+      - run: npm run test:tz
       # build は validate と型チェックも通す。BASE_PATH は「/リポジトリ名」（vite.config.ts が受け取る）
       - run: npm run build
         env:
           BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          VALIDATE_BASE: ${{ github.event.before }}
       # GitHub Pages は知らないURLに 404.html を返す。アプリ本体を置いておくと、
       # /play などを直接開いたり再読み込みしたりしてもアプリが表示される。
       - run: cp dist/index.html dist/404.html

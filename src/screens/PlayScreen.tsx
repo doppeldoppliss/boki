@@ -11,12 +11,12 @@ import { Sentences } from '../components/Sentences'
 import { FIELD_NAMES, allQuestions, questionById, sisterUnits, topicById } from '../data'
 import { applyAnswer, daysBetween, studyDay } from '../domain/leitner'
 import type { CardState } from '../domain/leitner'
-import { dailyPace, dayMilestone, firstSolveDay, progressAfter, solvedUnitKeys } from '../domain/pace'
+import { dailyPace, dayMilestone, firstSolveDay, progressAfter } from '../domain/pace'
 import type { DayProgress } from '../domain/pace'
 import type { Attempt, AttemptResult, SessionState, StudySettings } from '../domain/records'
-import { aggregateSide, hasDuplicatedAccount, isNoEntryResponse, isSwapped, journalCorrections, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreQuestion, unbalancedTotals, usesNoEntry, withoutBlankLines } from '../domain/scoring'
+import { attemptOutcome, hasDuplicatedAccount, hasInput, isSwapped, journalCorrections, markJournal, markNumeric, matchesWhenMerged, submitBlockReason, withoutBlankLines } from '../domain/scoring'
 import type { JournalResponse, NumericInput as NumericInputValue, QuestionResponse, ScoreResult } from '../domain/scoring'
-import { dueQuestions, lapNumber, matchSetup, missedIds, pickForReview, pickNext, playable, shuffle, startRetry } from '../domain/session'
+import { chooseNext, dueQuestions, lapNumber, matchSetup, missedIds, pickForReview, playable, shuffle, startRetry } from '../domain/session'
 import { unitAttempts, unitKey, unitPool } from '../domain/sisters'
 import { pastRecordText, summarizeBoxes } from '../domain/stats'
 import type { Question } from '../domain/types'
@@ -144,8 +144,8 @@ export function PlayScreen() {
     if (session.setup) {
       const cards = await loadCards()
       const pool = playable(allQuestions, settings.includeDraft)
-      const solved = solvedUnitKeys([...history.current.values()].flat(), sisterUnits)
-      const nextQuestion = pickNext(pool, cards, session.setup, studyDay(now), questionIds, Math.random, sisterUnits, solved)
+      const attempts = [...history.current.values()].flat()
+      const nextQuestion = chooseNext({ pool, cards, attempts, units: sisterUnits }, session.setup, studyDay(now), questionIds)
       if (nextQuestion) questionIds = [...questionIds, nextQuestion.id]
     }
     const next: SessionState = { ...session, questionIds, index: session.index + 1, results: [...session.results, result] }
@@ -173,8 +173,7 @@ export function PlayScreen() {
   // gaveUp：途中まで入れてから「わからない」を押した。結果は「わからない」のまま、入れたところまでを正解と見比べて出す（2026-12-09 本人の希望）
   const submit = async (response: QuestionResponse | null, gaveUp = false) => {
     const now = new Date()
-    const score = response && !gaveUp ? scoreQuestion(question, response) : { correct: false }
-    const result: AttemptResult = response === null || gaveUp ? 'unknown' : score.correct ? 'correct' : 'wrong'
+    const { result, score } = attemptOutcome(question, response, gaveUp)
     try {
       // 姉妹問題は組で共有した復習箱から進める（記録は解いた問題のIDで残す）
       const prev = (await loadCards()).get(question.id)
@@ -403,13 +402,6 @@ function QuestionCard({ question, sectionRef }: { question: Question; sectionRef
   )
 }
 
-/** 入力が1つでもあるか（何も入れずに「解答する」を押すのを防ぐ） */
-function hasInput(response: QuestionResponse): boolean {
-  if (response.type === 'journal') return usesNoEntry(response) || aggregateSide(response.debit).size + aggregateSide(response.credit).size > 0
-  if (response.type === 'numeric') return response.values.some((v) => v.value !== null)
-  return response.choice !== null
-}
-
 const MODE_NAMES: Record<SessionState['mode'], string> = { review: '今日の復習', custom: '出題', retry: 'まちがえた問題の解き直し' }
 
 const BANNERS: Record<AttemptResult, { text: string; style: string }> = {
@@ -480,6 +472,13 @@ function AnswerForm({
   // まちがえたときは、どの欄がちがうかを見せるため入力欄の形のまま（docs/plan.md 6章49）
   const compact = outcome?.result === 'correct' && question.type !== 'choice'
 
+  // 択一は、選んだらすぐ解答にする（「解答する」を押す手間をはぶく）。タップでも数字キーでも同じ。問題が出た直後は押しまちがいとして受けない
+  const pickChoice = (c: string) => {
+    if (question.type !== 'choice' || busy || performance.now() - shownAt < TAP_GUARD_MS) return
+    setChoice(c)
+    send({ type: 'choice', choice: c })
+  }
+
   let response: QuestionResponse
   let input: React.ReactNode
   if (question.type === 'journal') {
@@ -508,13 +507,7 @@ function AnswerForm({
     input = <NumericInput asks={question.answer.values} value={numeric} onChange={setNumeric} onComplete={() => trySubmitRef.current()} autoFocus={!outcome} {...(marks ? { marks } : {})} />
   } else {
     response = { type: 'choice', choice }
-    // 択一は、選んだらすぐ解答にする（「解答する」を押す手間をはぶく）
-    const pick = (c: string) => {
-      if (busy || performance.now() - shownAt < TAP_GUARD_MS) return
-      setChoice(c)
-      send({ type: 'choice', choice: c })
-    }
-    input = <ChoiceInput choices={choices} value={choice} onChange={pick} keyHints={!scored} {...(scored ? { correct: question.answer.choice } : {})} />
+    input = <ChoiceInput choices={choices} value={choice} onChange={pickChoice} keyHints={!scored} {...(scored ? { correct: question.answer.choice } : {})} />
   }
 
   const send = (r: QuestionResponse | null, gaveUp = false) => {
@@ -526,23 +519,8 @@ function AnswerForm({
   // 入れていない欄がある・借方と貸方の合計が合わないあいだは、「解答する」を押せない（Enter でも採点しない）。
   // そういう答えは必ず不正解なので、押しまちがいで採点しないように。知らせの帯は出さず、ボタンの上に理由を小さく1行出す。
   // 答えが分からないときは「わからない」（docs/plan.md 6章42。2026-12-09 本人の希望で、一度知らせてもう一度押せば採点する形から変えた）
-  const missing = missingInputs(question, response)
-  // 仕訳で、借方か貸方の片方に何も入れていない（「仕訳なし」は借方の科目だけで答えるので除く。片側だけの正解はない）
-  const emptySide = response.type === 'journal' && !usesNoEntry(response) ? (['debit', 'credit'] as const).find((s) =>
-          response[s].every((line) => (line.account === null || line.account === '') && (line.amount === null || line.amount === 0)),
-        ) : undefined
-  const unbalanced = response.type === 'journal' ? unbalancedTotals(response) : null
-  // 「仕訳なし」は、借方に1行だけ入れて答える（ほかの行といっしょに入れた答えは、必ず不正解になる。docs/plan.md 6章58）
-  const misusedNoEntry = response.type === 'journal' && usesNoEntry(response) && !isNoEntryResponse(response)
-  const blockReason = misusedNoEntry
-    ? '「仕訳なし」は、借方の科目に1つだけ入れて、ほかの行は空けて解答します'
-    : missing.length > 0
-      ? `まだ入れていない欄があります（${missing.join('、')}）`
-      : emptySide !== undefined
-        ? `${emptySide === 'debit' ? '借方' : '貸方'}がまだ入っていません`
-        : unbalanced !== null
-          ? '借方と貸方の合計が合っていません'
-          : null
+  // 理由の決め方は domain/scoring.ts の submitBlockReason（「仕訳なし」の誤用 → 入れていない欄 → 片側が空 → 合計が合わない）
+  const blockReason = submitBlockReason(question, response)
   const canSubmit = question.type !== 'choice' && hasInput(response) && blockReason === null
   // 理由の1行は、解答しようとした（Enter・「解答する」を押した）ときから出す。入れている途中は出さない（2026-12-09 本人の希望）
   const [triedBlocked, setTriedBlocked] = useState(false)
@@ -574,14 +552,7 @@ function AnswerForm({
   const keys = useRef({ trySubmit, pick: (_: string) => {}, canSubmit: false, unknown: pressUnknown })
   keys.current = {
     trySubmit,
-    pick:
-      question.type === 'choice'
-        ? (c: string) => {
-            if (busy || performance.now() - shownAt < TAP_GUARD_MS) return
-            setChoice(c)
-            send({ type: 'choice', choice: c })
-          }
-        : () => {},
+    pick: pickChoice,
     // 押せないとき（理由あり）も Enter で trySubmit を呼び、理由の1行を出す
     canSubmit: question.type !== 'choice' && hasInput(response),
     unknown: pressUnknown,

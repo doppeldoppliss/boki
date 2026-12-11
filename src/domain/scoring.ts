@@ -447,3 +447,54 @@ export function scoreQuestion(question: QuestionCore, response: QuestionResponse
     `問題 ${question.id} は ${question.type} 形式ですが、回答は ${response.type} 形式です`,
   )
 }
+
+/** 入力が1つでもあるか（何も入れずに「解答する」を押すのを防ぐ） */
+export function hasInput(response: QuestionResponse): boolean {
+  if (response.type === 'journal') return usesNoEntry(response) || aggregateSide(response.debit).size + aggregateSide(response.credit).size > 0
+  if (response.type === 'numeric') return response.values.some((v) => v.value !== null)
+  return response.choice !== null
+}
+
+/**
+ * 「解答する」を押せない理由（画面にそのまま出す1行。押せるなら null）。
+ * 入れていない欄がある・借方と貸方の合計が合わない答えは必ず不正解なので、押しまちがいで採点しない（docs/plan.md 6章42）。
+ * 何も入れていない答えはここでは扱わない（hasInput が false のときは、ボタンそのものが押せない）。
+ * 理由は、先に直すものから順に1つだけ返す：
+ * 1. 「仕訳なし」をほかの行といっしょに入れた（借方に1行だけで答える。6章58）
+ * 2. 科目だけ・金額だけの行、空の欄、選んでいない向き
+ * 3. 仕訳の借方か貸方に何も入れていない（片側だけの正解はない）
+ * 4. 借方と貸方の合計が合わない
+ */
+export function submitBlockReason(question: QuestionCore, response: QuestionResponse): string | null {
+  const noEntry = response.type === 'journal' && usesNoEntry(response)
+  if (response.type === 'journal' && noEntry && !isNoEntryResponse(response)) {
+    return '「仕訳なし」は、借方の科目に1つだけ入れて、ほかの行は空けて解答します'
+  }
+  const missing = missingInputs(question, response)
+  if (missing.length > 0) return `まだ入れていない欄があります（${missing.join('、')}）`
+  if (response.type !== 'journal') return null
+  // 「仕訳なし」は借方の科目だけで答えるので、貸方が空でもよい
+  const emptySide = noEntry
+    ? undefined
+    : (['debit', 'credit'] as const).find((side) =>
+        response[side].every((line) => (line.account === null || line.account === '') && (line.amount === null || line.amount === 0)),
+      )
+  if (emptySide !== undefined) return `${SIDE_LABELS[emptySide]}がまだ入っていません`
+  return unbalancedTotals(response) !== null ? '借方と貸方の合計が合っていません' : null
+}
+
+/**
+ * 記録に残す結果を決める。
+ * - response が null：何も入れずに「わからない」
+ * - gaveUp：途中まで入れてから「わからない」。入れた答えは正解と見比べて見せるが、結果は「わからない」のまま（たまたま合っていても正解にしない）
+ * 「わからない」は、復習箱では不正解と同じに扱う（correct は false）
+ */
+export function attemptOutcome(
+  question: QuestionCore,
+  response: QuestionResponse | null,
+  gaveUp = false,
+): { result: 'correct' | 'wrong' | 'unknown'; score: ScoreResult } {
+  if (response === null || gaveUp) return { result: 'unknown', score: { correct: false } }
+  const score = scoreQuestion(question, response)
+  return { result: score.correct ? 'correct' : 'wrong', score }
+}

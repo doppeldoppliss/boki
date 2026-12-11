@@ -3,9 +3,9 @@ import { InstallHint } from '../components/InstallHint'
 import { allQuestions, questionById, sisterUnits, topicById } from '../data'
 import { EXAM_PARTS, normalizeParts, partNames } from '../domain/examPart'
 import { daysBetween, studyDay } from '../domain/leitner'
-import { EXAM_DAY, EXAM_DAY_TENTATIVE, GOAL_DAY, LAP_DAY, dailyPace, firstCorrectDays, solvedUnitKeys } from '../domain/pace'
+import { EXAM_DAY, EXAM_DAY_TENTATIVE, GOAL_DAY, LAP_DAY, dailyPace, firstCorrectDays } from '../domain/pace'
 import type { SessionState, SetupOptions } from '../domain/records'
-import { REVIEW_LIMIT, initialSetup, matchSetup, nextNewTopic, pickForReview, playable, startEndless } from '../domain/session'
+import { REVIEW_LIMIT, beginEndless, initialSetup, matchSetup, nextNewTopic, pickForReview, playable } from '../domain/session'
 import {
   RECENT_LIMIT,
   accuracyByTopic,
@@ -95,7 +95,7 @@ export function HomeScreen() {
 
   /** 問数を決めない出題を始める（「前回選んだ範囲」は変えない） */
   const startWith = async (options: SetupOptions) => {
-    const next = startEndless(pool, data.cards, options, new Date(), Math.random, sisterUnits, solvedUnitKeys(data.attempts, sisterUnits))
+    const next = beginEndless({ pool, cards: data.cards, attempts: data.attempts, units: sisterUnits }, options, new Date())
     if (!next) return
     await repo.saveSession(next)
     navigate('/play')

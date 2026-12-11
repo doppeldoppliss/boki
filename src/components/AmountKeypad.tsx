@@ -8,7 +8,7 @@
 // - 欄から欄へ移るとき（前の欄の blur → 次の欄の focus）にキーを一瞬閉じない（閉じると下の余白が外れて画面が跳び、
 //   欄がキーの裏に隠れていた）。下の余白は、キーを一度出したら画面を移るまで外さない
 // - 余白を付けてから欄の位置を測って動かす（同じ処理の中で、この順に）
-import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useReducer, useRef, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocation } from 'react-router'
 import { type KeypadKey, typeKeypadKey } from '../domain/amount'
@@ -32,22 +32,6 @@ export interface KeypadClient {
 
 /** アプリのキーを使うか（止めるときは false にする。スマホは端末の数字のキーボードに戻る） */
 export const APP_KEYPAD_ENABLED = true
-
-/**
- * 指で操作する端末か（スマホ・タブレット）。アプリのキーは、幅が狭く、かつ指で操作する端末だけで使う。
- * PCで窓を細くしたときは、これまでどおりキーボードで打つ（幅だけで決めていたら、キーボードで打てなくなっていた。2026-12-11。docs/plan.md 6章60）
- */
-export function useTouchScreen(): boolean {
-  const query = '(pointer: coarse)'
-  const [touch, setTouch] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches)
-  useEffect(() => {
-    const mql = window.matchMedia(query)
-    const onChange = () => setTouch(mql.matches)
-    mql.addEventListener('change', onChange)
-    return () => mql.removeEventListener('change', onChange)
-  }, [])
-  return touch
-}
 
 /** キーで打てる欄（スマホで、電卓を開いていないとき） */
 const clients = new Map<HTMLInputElement, KeypadClient>()

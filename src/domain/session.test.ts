@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { CardState } from './leitner'
+import { buildSisterUnits } from './sisters'
+import type { PickSource } from './session'
 import {
+  beginEndless,
+  chooseNext,
   dueQuestions,
   initialSetup,
   lapNumber,
@@ -16,7 +20,7 @@ import {
   startEndless,
   startRetry,
 } from './session'
-import { makeCard, makeQuestion, seededRandom } from './testing'
+import { makeAttempt, makeCard, makeQuestion, seededRandom } from './testing'
 
 const today = '2026-12-10'
 const cardsOf = (...cards: CardState[]) => new Map(cards.map((c) => [c.questionId, c]))
@@ -461,5 +465,45 @@ describe('missedIds・startRetry（まちがえた問題だけ解き直す）', 
 
   it('まちがえた問題がなければ null', () => {
     expect(startRetry({ questionIds: ['A', 'B'], results: ['correct', 'correct'] }, now)).toBeNull()
+  })
+})
+
+describe('beginEndless / chooseNext（画面からの入口）', () => {
+  const pool = [makeQuestion('A'), makeQuestion('B'), makeQuestion('C'), makeQuestion('D')]
+  const options = { topics: [...new Set(pool.map((q) => q.topic))], excludeRevised: false }
+  const noUnits = buildSisterUnits([])
+  const firstTwo = (source: PickSource, seed: number): string[] => {
+    const random = seededRandom(seed)
+    const asked: string[] = []
+    for (let i = 0; i < 2; i++) {
+      const next = chooseNext(source, options, today, asked, random)
+      if (next) asked.push(next.id)
+    }
+    return asked.sort()
+  }
+
+  it('これまでの解答から「一度でも正解した問題」を数えて、まだ正解していない問題を先に出す', () => {
+    const attempts = [makeAttempt('A', 'correct'), makeAttempt('B', 'correct')]
+    for (const seed of [1, 2, 3, 4, 5]) {
+      expect(firstTwo({ pool, cards: new Map(), attempts, units: noUnits }, seed)).toEqual(['C', 'D'])
+    }
+  })
+
+  it('姉妹の組は1問として数える（片方を正解していれば、もう片方も正解済みとしてあとに回す）', () => {
+    const units = buildSisterUnits([{ id: 'SIS-001', questions: ['A', 'B'] }])
+    const attempts = [makeAttempt('A', 'correct')]
+    for (const seed of [1, 2, 3, 4, 5]) {
+      expect(firstTwo({ pool, cards: new Map(), attempts, units }, seed)).toEqual(['C', 'D'])
+    }
+  })
+
+  it('beginEndless も同じ決まりで最初の1問を選び、範囲を覚えた出題の状態を返す', () => {
+    const attempts = [makeAttempt('A', 'correct'), makeAttempt('B', 'correct'), makeAttempt('C', 'correct')]
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const session = beginEndless({ pool, cards: new Map(), attempts, units: noUnits }, options, new Date('2026-12-10T03:00:00.000Z'), seededRandom(seed))
+      expect(session?.questionIds).toEqual(['D'])
+      expect(session?.setup).toEqual(options)
+    }
+    expect(beginEndless({ pool, cards: new Map(), attempts, units: noUnits }, { topics: [], excludeRevised: false }, new Date())).toBeNull()
   })
 })

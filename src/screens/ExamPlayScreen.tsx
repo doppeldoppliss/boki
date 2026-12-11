@@ -2,10 +2,10 @@
 // 説明 → 解く（資料と答案、時計、提出） → 結果（点・判定・見直し・苦手論点の練習） の順に進む。
 // /exam/play?kind=mock|drill&id=… で始め、/exam/play?uid=… で途中の続きや過去の結果を開く。
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { solvedUnitKeys } from '../domain/pace'
 import type { ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { CalculatorButton } from '../components/Calculator'
+import { OPEN_INPUT_SELECTOR, usesKeyboard } from '../components/device'
 import { SetAnswer, SetExplanation } from '../components/exam/SetAnswer'
 import { SetMaterials } from '../components/exam/SetMaterials'
 import { allQuestions, mockById, setById, sisterUnits, topicById } from '../data'
@@ -17,7 +17,7 @@ import { MOCK_MINUTES, elapsedOf, formatClock, formatMinutes, pauseTimer, remain
 import type { TimerState } from '../domain/examTimer'
 import type { ExamAttempt } from '../domain/records'
 import type { QuestionResponse } from '../domain/scoring'
-import { playable, startEndless } from '../domain/session'
+import { beginEndless, playable } from '../domain/session'
 import type { ExamSet } from '../domain/types'
 import { loadStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
@@ -64,7 +64,7 @@ function focusUnit(unit: string): void {
   const el = document.querySelector<HTMLElement>(`[data-unit="${CSS.escape(unit)}"]`)
   if (!el) return
   el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  el.querySelector<HTMLElement>('input:not([readonly]), button:not([disabled])')?.focus({ preventScroll: true })
+  el.querySelector<HTMLElement>(`${OPEN_INPUT_SELECTOR}, button:not([disabled])`)?.focus({ preventScroll: true })
 }
 
 type View =
@@ -347,11 +347,11 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
   // PCでは、はじめに（大問を切り替えたときも）最初の答えの欄にカーソルを置く。置かないと、Tab で「中断」「提出」を通らないと
   // 答えの欄に届かない（2026-12-09 実際に触った点検で見つけた）。スマホではキーボードが出るので置かない
   useEffect(() => {
-    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return
+    if (!usesKeyboard()) return
     const t = window.setTimeout(() => {
       document
         .querySelector<HTMLElement>('[data-unit]')
-        ?.querySelector<HTMLElement>('input:not([readonly]), button:not([disabled])')
+        ?.querySelector<HTMLElement>(`${OPEN_INPUT_SELECTOR}, button:not([disabled])`)
         ?.focus({ preventScroll: true })
     }, 0)
     return () => window.clearTimeout(t)
@@ -825,7 +825,7 @@ function Result({ target, attempt }: { target: Target; attempt: ExamAttempt }) {
   const practice = async (topicId: string) => {
     const data = await loadStudyData()
     const pool = playable(allQuestions, data.settings.includeDraft)
-    const next = startEndless(pool, data.cards, { topics: [topicId], excludeRevised: data.settings.lastSetup?.excludeRevised ?? false }, new Date(), Math.random, sisterUnits, solvedUnitKeys(data.attempts, sisterUnits))
+    const next = beginEndless({ pool, cards: data.cards, attempts: data.attempts, units: sisterUnits }, { topics: [topicId], excludeRevised: data.settings.lastSetup?.excludeRevised ?? false }, new Date())
     if (!next) {
       setPracticeError('この論点の一問一答は、いまはありません。')
       return

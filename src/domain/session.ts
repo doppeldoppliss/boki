@@ -2,7 +2,8 @@
 import { matchesParts, normalizeParts } from './examPart'
 import { isDue, studyDay } from './leitner'
 import type { CardState } from './leitner'
-import type { SessionState, SetupOptions } from './records'
+import { solvedUnitKeys } from './pace'
+import type { Attempt, SessionState, SetupOptions } from './records'
 import { unitKey } from './sisters'
 import type { SisterUnits } from './sisters'
 import type { Question } from './types'
@@ -140,7 +141,39 @@ export function initialSetup(pool: readonly Question[], last?: SetupOptions): Se
 }
 
 /**
+ * 出題を選ぶのに要るもの一式。画面は startEndless / pickNext を直接呼ばず、これを beginEndless / chooseNext に渡す。
+ * 姉妹の組と「一度でも正解した問題」は startEndless / pickNext では省略できる引数なので、書き忘れても型が通り、
+ * 「姉妹は組で1問」（docs/plan.md 6章41）と「未正解を先に出す」（6章15②）がだまって外れる。ここでは必ず渡す形にする。
+ */
+export interface PickSource {
+  pool: readonly Question[]
+  /** 復習箱（姉妹の組で共有したもの。domain/sisters.ts の shareSisterCards） */
+  cards: ReadonlyMap<string, CardState>
+  /** これまでの解答（一度でも正解した問題を数えるのに使う） */
+  attempts: readonly Attempt[]
+  /** 姉妹問題の組（data の sisterUnits） */
+  units: SisterUnits
+}
+
+/** 画面から、問数を決めない出題を新しく始める（startEndless に、姉妹の組と正解済みの問題を必ず付けて渡す） */
+export function beginEndless(source: PickSource, options: SetupOptions, now: Date, random: () => number = Math.random): SessionState | null {
+  return startEndless(source.pool, source.cards, options, now, random, source.units, solvedUnitKeys(source.attempts, source.units))
+}
+
+/** 画面から、次の1問を選ぶ（pickNext に、姉妹の組と正解済みの問題を必ず付けて渡す） */
+export function chooseNext(
+  source: PickSource,
+  options: SetupOptions,
+  today: string,
+  asked: readonly string[],
+  random: () => number = Math.random,
+): Question | null {
+  return pickNext(source.pool, source.cards, options, today, asked, random, source.units, solvedUnitKeys(source.attempts, source.units))
+}
+
+/**
  * 問数を決めない出題を新しく始める。最初の1問だけ選び、あとは1問解くたびに pickNext で選び足す。
+ * 画面からは beginEndless を使う。
  * 設定に合う問題が1問もなければ null。
  */
 export function startEndless(

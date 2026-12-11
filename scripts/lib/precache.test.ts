@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { precacheEntries, precacheProblems } from './precache'
+import { missingFromPrecache, precacheEntries, precacheProblems } from './precache'
 
 const list = (entries: string) => `define(["./workbox-x"],function(e){e.precacheAndRoute([${entries}],{})})`
 const OK =
@@ -35,5 +35,18 @@ describe('precacheProblems', () => {
       'スタイル（assets/*.css）が一覧にない',
     ])
     expect(precacheProblems('self.skipWaiting()')[0]).toBe('保存するファイルの一覧が見つからない')
+  })
+})
+
+describe('missingFromPrecache', () => {
+  const split = `${OK},{url:"assets/q-commercial-111.js",revision:null},{url:"assets/vendor-222.js",revision:null}`
+  it('ビルドでできた JS・CSS がすべて一覧にあれば、空', () => {
+    expect(missingFromPrecache(list(split), ['index-abc.js', 'index-def.css', 'q-commercial-111.js', 'vendor-222.js'])).toEqual([])
+  })
+  it('一覧から落ちた JS・CSS を挙げる（大きさの上限を超えた問題データなど）。JS・CSS でないファイルは見ない', () => {
+    expect(missingFromPrecache(list(split), ['index-abc.js', 'index-def.css', 'q-industrial-333.js', 'sets-mock-444.js', 'index-abc.js.map'])).toEqual([
+      'assets/q-industrial-333.js',
+      'assets/sets-mock-444.js',
+    ])
   })
 })

@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { type FormulaResult, evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, parseAmount } from '../domain/amount'
 import type { Mark } from '../domain/scoring'
-import { APP_KEYPAD_ENABLED, refreshKeypad, registerKeypadInput, unregisterKeypadInput, useTouchScreen } from './AmountKeypad'
-import { useCalculatorKeypad, useWideScreen } from './Calculator'
+import { APP_KEYPAD_ENABLED, refreshKeypad, registerKeypadInput, unregisterKeypadInput } from './AmountKeypad'
+import { useCalculatorKeypad } from './Calculator'
+import { useTouchScreen, useWideScreen } from './device'
 import { SETTLE_EVENT, type SettleDetail } from './settleFormula'
 
 interface Props {

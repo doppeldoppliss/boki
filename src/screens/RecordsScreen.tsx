@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react'
-import { solvedUnitKeys } from '../domain/pace'
 import { useNavigate } from 'react-router'
 import { AccountKinds, CorrectAnswer } from '../components/AnswerView'
 import { GistSyncPanel } from '../components/GistSyncPanel'
@@ -11,7 +10,7 @@ import type { ExamPart } from '../domain/examPart'
 import { studyDay } from '../domain/leitner'
 import { buildExport, mergeRecords, parseExport } from '../domain/records'
 import type { SessionState } from '../domain/records'
-import { playable, startEndless } from '../domain/session'
+import { beginEndless, playable } from '../domain/session'
 import {
   MISTAKE_DAYS,
   TOPIC_RECENT_LIMIT,
@@ -93,7 +92,7 @@ export function RecordsScreen() {
   /** 苦手論点だけを、問数を決めずに解く（前回「範囲を選ぶ」で選んだ範囲は変えない） */
   const practice = async (topicId: string) => {
     const pool = playable(allQuestions, data.settings.includeDraft)
-    const next = startEndless(pool, data.cards, { topics: [topicId], excludeRevised: data.settings.lastSetup?.excludeRevised ?? false }, new Date(), Math.random, sisterUnits, solvedUnitKeys(data.attempts, sisterUnits))
+    const next = beginEndless({ pool, cards: data.cards, attempts: data.attempts, units: sisterUnits }, { topics: [topicId], excludeRevised: data.settings.lastSetup?.excludeRevised ?? false }, new Date())
     if (!next) return
     await repo.saveSession(next)
     navigate('/play')
@@ -103,7 +102,7 @@ export function RecordsScreen() {
   const practicePart = async (part: ExamPart) => {
     const last = data.settings.lastSetup
     const options = { topics: [...new Set(pool.map((q) => q.topic))], excludeRevised: last?.excludeRevised ?? false, parts: [part], ...(last?.order ? { order: last.order } : {}) }
-    const next = startEndless(pool, data.cards, options, new Date(), Math.random, sisterUnits, solvedUnitKeys(data.attempts, sisterUnits))
+    const next = beginEndless({ pool, cards: data.cards, attempts: data.attempts, units: sisterUnits }, options, new Date())
     if (!next) return
     await repo.saveSession(next)
     navigate('/play')

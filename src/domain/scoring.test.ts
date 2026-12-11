@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { NO_ENTRY, duplicatedAccounts, isIncompleteLine, isNoEntryAnswer, isNoEntryResponse, usesNoEntry, hasDuplicatedAccount, isSwapped, journalCorrections, journalTotals, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreChoice, scoreJournal, scoreNumeric, scoreQuestion, unbalancedTotals, withoutBlankLines } from './scoring'
+import { NO_ENTRY, attemptOutcome, duplicatedAccounts, hasInput, submitBlockReason, isIncompleteLine, isNoEntryAnswer, isNoEntryResponse, usesNoEntry, hasDuplicatedAccount, isSwapped, journalCorrections, journalTotals, markJournal, markNumeric, matchesWhenMerged, missingInputs, scoreChoice, scoreJournal, scoreNumeric, scoreQuestion, unbalancedTotals, withoutBlankLines } from './scoring'
 import type { JournalMarks, JournalResponse } from './scoring'
 import type { JournalAnswer, NumericAnswer, Question } from './types'
 
@@ -610,5 +610,89 @@ describe('「仕訳なし」（docs/plan.md 6章58）', () => {
   it('「仕訳なし」を選んでいるかを見分ける', () => {
     expect(usesNoEntry(noEntry)).toBe(true)
     expect(usesNoEntry(blank)).toBe(false)
+  })
+})
+
+describe('解答できるかの判断（docs/plan.md 6章42・58）', () => {
+  const base = {
+    field: 'commercial',
+    topic: 'fixed-assets',
+    revision2027: null,
+    status: 'verified',
+    difficulty: 1,
+    question: 'q',
+    explanation: 'e',
+    note: 'n',
+    meta: { createdAt: '2026-12-02', updatedAt: '2026-12-02', rev: 1, author: 'claude' },
+  } as const
+  const fee: JournalAnswer = { debit: [{ account: '支払手数料', amount: 200 }], credit: [{ account: '当座預金', amount: 200 }] }
+  const journal: Question = { ...base, examSection: [1], id: 'C-FIXED-904', type: 'journal', choices: [], answer: fee }
+  const numeric: Question = {
+    ...base,
+    examSection: [1],
+    id: 'C-FIXED-905',
+    type: 'numeric',
+    choices: [],
+    answer: { values: [{ label: '売却損益', value: 500, unit: '円', direction: '益' }] },
+  }
+  const choice: Question = { ...base, examSection: [1], id: 'C-FIXED-906', type: 'choice', choices: ['ア', 'イ'], answer: { choice: 'ア' } }
+  const empty = { account: null, amount: null }
+  const j = (debit: JournalResponse['debit'], credit: JournalResponse['credit']): JournalResponse & { type: 'journal' } => ({ type: 'journal', debit, credit })
+
+  it('hasInput：何も入れていなければ false。科目と金額がそろった行か、「仕訳なし」があれば true', () => {
+    expect(hasInput(j([empty], [empty]))).toBe(false)
+    // 科目だけ・金額だけの行は、まだ「入れた」と数えない
+    expect(hasInput(j([{ account: '支払手数料', amount: null }], [{ account: null, amount: 200 }]))).toBe(false)
+    expect(hasInput(j([{ account: '支払手数料', amount: 200 }], [empty]))).toBe(true)
+    expect(hasInput(j([{ account: NO_ENTRY, amount: null }], [empty]))).toBe(true)
+    expect(hasInput({ type: 'numeric', values: [{ value: null }] })).toBe(false)
+    expect(hasInput({ type: 'numeric', values: [{ value: 0 }] })).toBe(true)
+    expect(hasInput({ type: 'choice', choice: null })).toBe(false)
+    expect(hasInput({ type: 'choice', choice: 'イ' })).toBe(true)
+  })
+
+  it('そろった答えは押せる（まちがった答えでも、形がそろっていれば止めない）', () => {
+    expect(submitBlockReason(journal, j([{ account: '支払手数料', amount: 200 }], [{ account: '当座預金', amount: 200 }]))).toBeNull()
+    expect(submitBlockReason(journal, j([{ account: '当座預金', amount: 300 }, empty], [{ account: '支払手数料', amount: 300 }]))).toBeNull()
+    expect(submitBlockReason(numeric, { type: 'numeric', values: [{ value: 400, direction: '損' }] })).toBeNull()
+    expect(submitBlockReason(choice, { type: 'choice', choice: 'イ' })).toBeNull()
+  })
+
+  it('科目だけ・金額だけの行があれば、その欄を挙げる', () => {
+    expect(submitBlockReason(journal, j([{ account: '支払手数料', amount: 200 }], [{ account: '当座預金', amount: null }]))).toBe(
+      'まだ入れていない欄があります（貸方1行目の金額）',
+    )
+    expect(submitBlockReason(numeric, { type: 'numeric', values: [{ value: 500 }] })).toBe('まだ入れていない欄があります（売却損益の向き（益・損））')
+  })
+
+  it('借方か貸方の片方が空なら、その側を知らせる', () => {
+    expect(submitBlockReason(journal, j([{ account: '支払手数料', amount: 200 }], [empty]))).toBe('貸方がまだ入っていません')
+    expect(submitBlockReason(journal, j([empty, empty], [{ account: '当座預金', amount: 200 }]))).toBe('借方がまだ入っていません')
+  })
+
+  it('借方と貸方の合計が合わなければ知らせる', () => {
+    expect(submitBlockReason(journal, j([{ account: '支払手数料', amount: 200 }], [{ account: '当座預金', amount: 20 }]))).toBe(
+      '借方と貸方の合計が合っていません',
+    )
+  })
+
+  it('「仕訳なし」は借方の1行だけなら押せる（貸方が空でもよい）。ほかの行といっしょなら、まずそれを知らせる', () => {
+    expect(submitBlockReason(journal, j([{ account: NO_ENTRY, amount: null }], [empty]))).toBeNull()
+    const reason = '「仕訳なし」は、借方の科目に1つだけ入れて、ほかの行は空けて解答します'
+    expect(submitBlockReason(journal, j([{ account: NO_ENTRY, amount: null }], [{ account: '当座預金', amount: 200 }]))).toBe(reason)
+    // 貸方で選んだとき、書きかけの行があるときも、先に「仕訳なし」の入れ方を知らせる
+    expect(submitBlockReason(journal, j([empty], [{ account: NO_ENTRY, amount: null }]))).toBe(reason)
+    expect(submitBlockReason(journal, j([{ account: NO_ENTRY, amount: null }, { account: '支払手数料', amount: null }], [empty]))).toBe(reason)
+  })
+
+  it('attemptOutcome：採点した答えは正解か不正解。「わからない」は、途中まで入れた答えが合っていても「わからない」のまま', () => {
+    const right = j([{ account: '支払手数料', amount: 200 }], [{ account: '当座預金', amount: 200 }])
+    const wrong = j([{ account: '当座預金', amount: 200 }], [{ account: '支払手数料', amount: 200 }])
+    expect(attemptOutcome(journal, right)).toEqual({ result: 'correct', score: { correct: true } })
+    expect(attemptOutcome(journal, wrong)).toEqual({ result: 'wrong', score: { correct: false } })
+    expect(attemptOutcome(journal, null)).toEqual({ result: 'unknown', score: { correct: false } })
+    expect(attemptOutcome(journal, right, true)).toEqual({ result: 'unknown', score: { correct: false } })
+    // 数値は、欄ごとの正誤も返す
+    expect(attemptOutcome(numeric, { type: 'numeric', values: [{ value: 500, direction: '益' }] })).toEqual({ result: 'correct', score: { correct: true, parts: [true] } })
   })
 })

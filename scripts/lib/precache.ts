@@ -39,3 +39,17 @@ export function precacheProblems(swSource: string): string[] {
   if (!has(/^assets\/.+\.css$/)) problems.push('スタイル（assets/*.css）が一覧にない')
   return problems
 }
+
+/**
+ * ビルドでできた JS・CSS（dist/assets の中のファイル名）のうち、保存するファイルの一覧にないものを返す。
+ * JS を「コード・問題データ・大問セット」などに分けているので（vite.config.ts）、1つでも一覧から落ちると、
+ * 通信のない場所で問題が読めずに開けなくなる（大きさの上限を超えたファイルは、だまって一覧から外される）
+ */
+export function missingFromPrecache(swSource: string, assetFiles: readonly string[]): string[] {
+  const saved = new Set(precacheEntries(swSource).map((e) => e.url))
+  return assetFiles
+    .filter((name) => /\.(js|css)$/.test(name))
+    .map((name) => `assets/${name}`)
+    .filter((url) => !saved.has(url))
+    .sort()
+}

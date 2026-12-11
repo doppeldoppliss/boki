@@ -20,6 +20,9 @@
 - **2027年改定ラベル（`removed2027` / `changed2027`）を該当問題に必ず付ける。** 判断基準は方針書「2027年改定ラベルの判断基準」。紙の手形・小切手 → `removed2027`、リース・支払家賃/支払地代 → `changed2027`。
 - 学習記録の保存処理は `src/storage/` に1か所にまとめる（後でクラウド同期に差し替えるため）。画面から Dexie を直接触らない。
 - 採点・復習箱のロジックは `src/domain/` に画面から独立した純粋関数で書き、必ず Vitest のテストを付ける。
+- 画面から出題を選ぶときは `session.ts` の `beginEndless` / `chooseNext` を使う（`startEndless` / `pickNext` を直接呼ぶと、姉妹の組・正解済みの問題の渡し忘れに気づけない。テストが確かめる）。
+- 「PCかスマホか」「答えを入れられる欄か」の見分けは `src/components/device.ts` の1か所に書く（画面ごとに `matchMedia` や `input:not([readonly])` を直接書かない）。
+- 提案や修正の前に、方針書6章の先頭の索引で関わる番号を見つけて、その行を読む。
 
 ## 問題データ
 
@@ -64,10 +67,11 @@
 ## コマンド
 
 - `npm run dev`：開発サーバー
-- `npm run validate`：問題データの機械チェック（エラーがあれば終了コード1）
-- `npm run build`：validate＋型チェック＋本番ビルド（PWA含む）＋サービスワーカーの確認（`scripts/check-sw.ts`。端末に保存するファイルの一覧がおかしいと、通信のない場所で開けなくなるので、エラーにする）
+- `npm run validate`：問題データの機械チェック（エラーがあれば終了コード1）。「verified の問題を rev を上げずに変えていないか」は前回コミットと比べる（公開のときは、環境変数 `VALIDATE_BASE` に入った push 前のコミットと比べる）
+- `npm run build`：validate＋型チェック＋本番ビルド（PWA含む）＋サービスワーカーの確認（`scripts/check-sw.ts`。JS はコード・問題データ・大問セットなどに分けて出す。端末に保存するファイルの一覧がおかしい・分けたファイルが一覧から落ちていると、通信のない場所で開けなくなるので、エラーにする）
 - `npm run typecheck`：型チェックのみ
 - `npm test`：Vitest
+- `npm run test:tz`：テストを UTC と日本時間の両方で走らせる（コミットの前はこちら。公開の自動チェックもこれを使う）
 - `npm run blind-export` / `npm run blind-compare`：ブラインド解き直し
 
 ## 構成
@@ -77,12 +81,12 @@
 - `src/data/`：問題データの読み込み口
 - `src/storage/`：学習記録の保存。画面は `repo`（`StudyRepo` インターフェース）だけを使う。実装は `dexieRepo.ts`。画面の設定は `uiPrefs.ts`、保存が消えにくくする処理は `protection.ts`。`gistSync.ts` は iPhone と PC の記録をそろえる仮の同期（本公開で外す。方針書6章50）
 - `src/hooks/`：記録をまとめて読み込むフック
-- `src/screens/`、`src/components/`：画面
+- `src/screens/`、`src/components/`：画面（端末と欄の見分けは `components/device.ts`）
 - `scripts/`：validate・blind-export・blind-compare（中身のロジックは `scripts/lib/` の純粋関数＋テスト）
 - `.github/workflows/deploy.yml`：main への push で GitHub Pages へ自動公開（テスト → build → 公開）
 
 ## 公開（GitHub Pages）
 
 - URLはサブフォルダ（`/<リポジトリ名>/`）になる。置き場所は `vite.config.ts` の `base`（環境変数 `BASE_PATH`、なければ `/`）で決まり、ルーターとPWAの設定もそれに従う。画面のリンクやファイルの参照に、`/` から始まる絶対パスを直接書かない（ルーターの `Link` / `navigate` を使う）。
-- コミットと main への push は、テスト（TZ=UTC と Asia/Tokyo）・validate・build が通れば、聞かずに進めてよい（本人の判断）。push はそのまま本人が毎日使う版の入れかえになるので、出題の順・復習箱・記録の形に関わる変更は、本人と決めてから push する。
+- コミットと main への push は、テスト（`npm run test:tz`。UTC と Asia/Tokyo）・validate・build が通れば、聞かずに進めてよい（本人の判断）。push はそのまま本人が毎日使う版の入れかえになるので、出題の順・復習箱・記録の形に関わる変更は、本人と決めてから push する。
 - リポジトリは公開設定。メールアドレス・本名などの個人情報、秘密の値をコミットに入れない（作者のメールは GitHub の noreply アドレスを使う）。

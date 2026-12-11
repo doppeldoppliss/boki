@@ -10,6 +10,7 @@ import type { ReactNode } from 'react'
 import { JournalTable } from '../AnswerView'
 import { AmountInput } from '../AmountInput'
 import { ChoiceInput } from '../ChoiceInput'
+import { OPEN_AMOUNT_SELECTOR } from '../device'
 import { DirectionLabel } from '../DirectionLabel'
 import { DIRECTION_HINT_CLASS, DIRECTION_HINT_TEXT, DIRECTION_KEY_CLASS, focusDirection, onDirectionKey } from '../directionKeys'
 import { EMPTY_JOURNAL, JournalInput } from '../JournalInput'
@@ -28,7 +29,7 @@ interface Props {
 
 /** 答案の中で、次に埋める欄の候補（金額・数値の欄と、科目を選ぶボタン） */
 // 向きのボタン（data-direction）も、金額の欄のあとの欄として Enter でたどる（docs/plan.md 6章53）
-const FIELD_SELECTOR = 'input[data-amount]:not([readonly]), input[data-amount][data-keypad], button[aria-label*="勘定科目："]:not(:disabled), [data-direction]'
+const FIELD_SELECTOR = `${OPEN_AMOUNT_SELECTOR}, button[aria-label*="勘定科目："]:not(:disabled), [data-direction]`
 
 function isEmptyField(el: HTMLElement): boolean {
   if (el.hasAttribute('data-direction')) return el.querySelector('button[aria-pressed="true"]') === null

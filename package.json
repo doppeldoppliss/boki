@@ -10,6 +10,7 @@
     "build": "npm run validate && npm run typecheck && vite build && tsx scripts/check-sw.ts",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:tz": "tsx scripts/test-tz.ts",
     "blind-export": "tsx scripts/blind-export.ts",
     "blind-compare": "tsx scripts/blind-compare.ts",
     "generate-pwa-assets": "pwa-assets-generator"

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { type CalcKey, type CalcOp, displayOf, initialCalc, pressKey, takesEnter } from '../domain/calculator'
 import { loadUiPref, saveUiPref } from '../storage/uiPrefs'
 import { setBottomSpace } from './bottomSpace'
+import { OPEN_AMOUNT_SELECTOR, isOpenInput, useWideScreen } from './device'
 import { anyLayerOpen, keepFocus } from './keyLayers'
 
 const OP_LABEL: Record<CalcOp, string> = {
@@ -99,19 +100,6 @@ const SIZE_STEP = 60
 /** 画面の端から離す余白 */
 const EDGE = 8
 
-/** 幅768px以上（PC・タブレット）かどうか。電卓を、動かせる・大きさを変えられる窓にする */
-export function useWideScreen(): boolean {
-  const query = '(min-width: 768px)'
-  const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches)
-  useEffect(() => {
-    const mql = window.matchMedia(query)
-    const onChange = () => setWide(mql.matches)
-    mql.addEventListener('change', onChange)
-    return () => mql.removeEventListener('change', onChange)
-  }, [])
-  return wide
-}
-
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), Math.max(min, max))
 }
@@ -147,11 +135,6 @@ function pickerOpen(): boolean {
   return document.querySelector('[data-account-picker]') !== null
 }
 
-/** 答えを入れられる欄か（スマホでアプリのキーで打つ欄は readonly だが、答えを入れる欄。docs/plan.md 6章59） */
-function isOpenInput(el: HTMLInputElement): boolean {
-  return !el.readOnly || el.dataset.keypad !== undefined
-}
-
 /** 答えの数字の欄か（金額などを入れる欄。採点後の読み取り専用の欄はのぞく） */
 function isAmountInput(el: EventTarget | null): el is HTMLInputElement {
   return el instanceof HTMLInputElement && el.dataset.amount !== undefined && isOpenInput(el)
@@ -182,7 +165,7 @@ export function useCalculatorKeypad(): boolean {
 
 /** from より後ろ（画面の並び順）で、まだ何も入っていない答えの欄 */
 function nextEmptyAmountInput(from: HTMLInputElement): HTMLInputElement | null {
-  const all = [...document.querySelectorAll<HTMLInputElement>('input[data-amount]')].filter(isOpenInput)
+  const all = [...document.querySelectorAll<HTMLInputElement>(OPEN_AMOUNT_SELECTOR)]
   const index = all.indexOf(from)
   return all.slice(index + 1).find((el) => el.value === '') ?? null
 }

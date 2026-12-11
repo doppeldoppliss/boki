@@ -44,6 +44,25 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rolldownOptions: {
+      output: {
+        // JS を、変わる頻度のちがうまとまりに分ける。1本にまとめていると、コードを1行直しただけでも、
+        // 端末は問題データごと全部（gzip で約0.6MB）を落とし直す。分けておけば、変わったまとまりだけで済む
+        // （コードだけの直しなら約0.07MB）。どのまとまりも最初に読み、サービスワーカーが端末に保存するのは今までどおり
+        // （通信のない場所でも全問解ける。npm run build の最後に scripts/check-sw.ts が確かめる）
+        codeSplitting: {
+          groups: [
+            { name: 'q-commercial', test: /[\\/]data[\\/]questions[\\/]commercial[\\/]/ },
+            { name: 'q-industrial', test: /[\\/]data[\\/]questions[\\/]industrial[\\/]/ },
+            { name: 'sets-drill', test: /[\\/]data[\\/]sets[\\/]drill[\\/]/ },
+            { name: 'sets-mock', test: /[\\/]data[\\/](sets[\\/]mock|mocks)[\\/]/ },
+            { name: 'vendor', test: /[\\/]node_modules[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   test: {
     include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],
   },

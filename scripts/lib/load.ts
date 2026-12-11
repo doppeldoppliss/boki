@@ -77,46 +77,106 @@ export function loadData(root: string = process.cwd()): LoadedData {
   return { accounts, topics, files, sets, mocks, sisters, parseIssues }
 }
 
+const GIT_BUFFER = 256 * 1024 * 1024
+
 /**
- * 前回コミット（HEAD）時点の問題ファイルを読む。
+ * 比べる相手のコミットを決める。
+ * ふだんは HEAD（＝まだコミットしていない変更を、前回コミットと比べる）。
+ * 公開のときは HEAD と作業フォルダが同じで何も見つからないので、環境変数 VALIDATE_BASE に push 前のコミットを渡す。
+ * 渡されたコミットが読めないとき（はじめての push、履歴が浅い）は HEAD に戻す。git が使えなければ null。
+ */
+export function resolveBaselineRef(requested: string | undefined, root: string = process.cwd()): string | null {
+  const exists = (ref: string): boolean => {
+    try {
+      execFileSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd: root, stdio: 'ignore' })
+      return true
+    } catch {
+      return false
+    }
+  }
+  // 「-」で始まるものは git のオプションと取りちがえるので使わない。0だけの値は「前のコミットなし」の印
+  if (requested && /^[0-9A-Za-z][0-9A-Za-z._/~^-]*$/.test(requested) && !/^0+$/.test(requested) && exists(requested)) {
+    return requested
+  }
+  return exists('HEAD') ? 'HEAD' : null
+}
+
+/**
+ * `git cat-file --batch` の出力を、頼んだ順の中身の並びにする（なかったものは undefined）。
+ * 1つ分は「<名前> <種類> <バイト数>\n<中身>\n」、ないものは「<名前> missing\n」。
+ */
+export function parseCatFileBatch(output: Buffer, count: number): (string | undefined)[] {
+  const result: (string | undefined)[] = []
+  let pos = 0
+  for (let i = 0; i < count; i++) {
+    const lineEnd = output.indexOf(0x0a, pos)
+    if (lineEnd < 0) {
+      result.push(undefined)
+      continue
+    }
+    const header = output.toString('utf8', pos, lineEnd)
+    pos = lineEnd + 1
+    const size = /^\S+ \S+ (\d+)$/.exec(header)
+    if (!size) {
+      // missing など。中身は付かない
+      result.push(undefined)
+      continue
+    }
+    const length = Number(size[1])
+    result.push(output.toString('utf8', pos, pos + length))
+    pos += length + 1
+  }
+  return result
+}
+
+/** あるコミットのファイルを、git を1回呼ぶだけでまとめて読む（ファイルごとに呼ぶと、validate の時間の半分以上がここになる） */
+function readBlobs(root: string, ref: string, paths: readonly string[]): (string | undefined)[] {
+  if (paths.length === 0) return []
+  const output = execFileSync('git', ['cat-file', '--batch'], {
+    cwd: root,
+    input: paths.map((p) => `${ref}:${p}\n`).join(''),
+    stdio: ['pipe', 'pipe', 'ignore'],
+    maxBuffer: GIT_BUFFER,
+  })
+  return parseCatFileBatch(output, paths.length)
+}
+
+/**
+ * 比べる相手のコミット（ふだんは HEAD）時点の問題ファイルを読む。
  * git が使えない・まだコミットがないときは null（比較をあきらめる）。
  */
-export function loadBaseline(root: string = process.cwd(), dir = 'data/questions'): QuestionFile[] | null {
-  const git = (args: string[]): string =>
-    execFileSync('git', args, {
+export function loadBaseline(root: string = process.cwd(), dir = 'data/questions', ref = 'HEAD'): QuestionFile[] | null {
+  try {
+    const paths = execFileSync('git', ['ls-tree', '-r', '--name-only', ref, '--', dir], {
       cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
-      maxBuffer: 64 * 1024 * 1024,
+      maxBuffer: GIT_BUFFER,
     })
-  try {
-    const paths = git(['ls-tree', '-r', '--name-only', 'HEAD', '--', dir])
       .split('\n')
       .filter((p) => p.endsWith('.json'))
+    const texts = readBlobs(root, ref, paths)
     const files: QuestionFile[] = []
-    for (const p of paths) {
+    paths.forEach((p, i) => {
+      const text = texts[i]
+      if (text === undefined) return
       try {
-        files.push({ path: p, data: JSON.parse(git(['show', `HEAD:${p}`]).replace(/^﻿/, '')) })
+        files.push({ path: p, data: JSON.parse(text.replace(/^\uFEFF/, '')) })
       } catch {
-        // 前回コミットのファイルが壊れていたら、そのファイルは比べない
+        // そのコミットのファイルが壊れていたら、そのファイルは比べない
       }
-    }
+    })
     return files
   } catch {
     return null
   }
 }
 
-/** 前回コミット（HEAD）時点の1つのファイルを JSON として読む。git が使えない・ファイルがないときは undefined */
-export function loadBaselineJson(relative: string, root: string = process.cwd()): unknown {
+/** 比べる相手のコミット（ふだんは HEAD）時点の1つのファイルを JSON として読む。git が使えない・ファイルがないときは undefined */
+export function loadBaselineJson(relative: string, root: string = process.cwd(), ref = 'HEAD'): unknown {
   try {
-    const text = execFileSync('git', ['show', `HEAD:${relative}`], {
-      cwd: root,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      maxBuffer: 64 * 1024 * 1024,
-    })
-    return JSON.parse(text.replace(/^﻿/, ''))
+    const [text] = readBlobs(root, ref, [relative])
+    return text === undefined ? undefined : JSON.parse(text.replace(/^\uFEFF/, ''))
   } catch {
     return undefined
   }

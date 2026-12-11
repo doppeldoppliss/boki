@@ -6,6 +6,7 @@ import { NO_ENTRY, journalTotals } from '../domain/scoring'
 import type { JournalCorrections, JournalLineInput, JournalMarks, JournalResponse, LineCorrection } from '../domain/scoring'
 import { AccountSheet } from './AccountSheet'
 import { AmountInput } from './AmountInput'
+import { usesKeyboard } from './device'
 import { keepFocus } from './keyLayers'
 
 type Side = 'debit' | 'credit'
@@ -91,7 +92,7 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
    * スマホでは金額の欄に移すと数字のキーボードが出てしまうので、何もしない
    */
   const restoreFocus = (side: Side, index: number, to: 'amount' | 'account') => {
-    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return
+    if (!usesKeyboard()) return
     window.setTimeout(() => {
       if (to === 'amount') focusAmount(side, index)
       else root.current?.querySelector<HTMLButtonElement>(`button[aria-label^="${SIDE_NAMES[side]}${index + 1}行目の勘定科目"]`)?.focus()

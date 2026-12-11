@@ -5,6 +5,7 @@ import { directionText } from '../domain/direction'
 import { DIRECTION_PAIRS } from '../domain/types'
 import type { Direction, NumericValue } from '../domain/types'
 import { AmountInput } from './AmountInput'
+import { usesKeyboard } from './device'
 import { DIRECTION_HINT_CLASS, DIRECTION_HINT_TEXT, DIRECTION_KEY_CLASS, focusDirection, onDirectionKey } from './directionKeys'
 import { DirectionLabel } from './DirectionLabel'
 
@@ -29,7 +30,7 @@ export function NumericInput({ asks, value, onChange, marks, onComplete, autoFoc
   const first = asks[0]?.label
   useEffect(() => {
     if (!autoFocus || marks !== undefined || first === undefined) return
-    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return
+    if (!usesKeyboard()) return
     document.querySelector<HTMLInputElement>(`input[aria-label="${first}"]`)?.focus({ preventScroll: true })
     // 問題を出したときだけ
     // eslint-disable-next-line react-hooks/exhaustive-deps
