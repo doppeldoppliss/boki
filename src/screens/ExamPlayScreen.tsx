@@ -659,8 +659,13 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
       {tab === 'answer' && !materialsOpen && (
         <button
           type="button"
-          onClick={() => setMaterialsOpen(true)}
-          className="fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-20 h-12 rounded-full bg-brand-700 px-5 font-bold text-white shadow-lg lg:hidden"
+          onClick={() => {
+            // スマホの金額のキーを出していたら閉じる（資料の上に重ならないように。docs/plan.md 6章59）
+            if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+            setMaterialsOpen(true)
+          }}
+          // 金額のキーが出ているあいだは出さない（打っている欄の上に重なるため。資料は上の「資料」タブでも見られる。data-keypad-open は AmountKeypad が付ける）
+          className="fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-20 h-12 [:root[data-keypad-open]_&]:hidden rounded-full bg-brand-700 px-5 font-bold text-white shadow-lg lg:hidden"
         >
           資料を見る
         </button>

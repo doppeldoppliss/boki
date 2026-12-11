@@ -28,7 +28,7 @@ interface Props {
 
 /** 答案の中で、次に埋める欄の候補（金額・数値の欄と、科目を選ぶボタン） */
 // 向きのボタン（data-direction）も、金額の欄のあとの欄として Enter でたどる（docs/plan.md 6章53）
-const FIELD_SELECTOR = 'input[data-amount]:not([readonly]), button[aria-label*="勘定科目："]:not(:disabled), [data-direction]'
+const FIELD_SELECTOR = 'input[data-amount]:not([readonly]), input[data-amount][data-keypad], button[aria-label*="勘定科目："]:not(:disabled), [data-direction]'
 
 function isEmptyField(el: HTMLElement): boolean {
   if (el.hasAttribute('data-direction')) return el.querySelector('button[aria-pressed="true"]') === null

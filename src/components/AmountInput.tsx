@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { type FormulaResult, evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, parseAmount } from '../domain/amount'
 import type { Mark } from '../domain/scoring'
-import { APP_KEYPAD_ENABLED, releaseKeypadClient, setKeypadClient } from './AmountKeypad'
+import { APP_KEYPAD_ENABLED, refreshKeypad, registerKeypadInput, unregisterKeypadInput } from './AmountKeypad'
 import { useCalculatorKeypad, useWideScreen } from './Calculator'
 
 interface Props {
@@ -50,7 +50,6 @@ export function AmountInput({
   const wide = useWideScreen()
   const appKeys = APP_KEYPAD_ENABLED && !wide && !keypad && !readOnly
   const inputRef = useRef<HTMLInputElement>(null)
-  const [focused, setFocused] = useState(false)
   // 式の答えを入れたあとに次の欄へ進むとき、入れた答えを知っている新しい onEnter を呼ぶため
   const onEnterRef = useRef(onEnter)
   onEnterRef.current = onEnter
@@ -117,29 +116,44 @@ export function AmountInput({
     : result && showResult
       ? statusOf(result, appKeys ? `「${enterLabel}」` : 'Enter ')
       : null
-  // アプリのキーに、この欄を渡す（描くたびに新しい中身で。離れたら外す）
+  // アプリのキーで打てる欄として登録する（描くたびに新しい中身で）。どの欄に打つかは、キーのほうがフォーカスで決める
   useLayoutEffect(() => {
     const input = inputRef.current
-    if (!appKeys || !focused || !input) {
-      releaseKeypadClient(input)
-      return
-    }
-    setKeypadClient({ input, label, text, status, enterLabel, type: accept, enter: pressEnter })
+    if (!appKeys || !input) return
+    registerKeypadInput(input, { label, text, status, enterLabel, type: accept, enter: pressEnter })
   })
-  useEffect(() => () => releaseKeypadClient(inputRef.current), [])
+  // 外すのは、キーで打たなくなったとき（電卓を開いた・採点した）と、欄が消えたとき。消えたあとは ref が空なので、つけたときの欄を覚えておく
+  useLayoutEffect(() => {
+    const input = inputRef.current
+    if (!appKeys || !input) return
+    return () => unregisterKeypadInput(input)
+  }, [appKeys])
   return (
     <>
       <input
         ref={inputRef}
         type="text"
         inputMode={keypad || appKeys ? 'none' : 'numeric'}
+        // スマホでアプリのキーを使うときは、端末に「打てる欄」と思わせない（iPhone がキーボードの分だけ画面を動かし、
+        // 下に固定したキーの見た目と押せる所がずれるのを防ぐ。2026-12-11。docs/plan.md 6章59）。フォーカスはこれまでどおり受ける
+        readOnly={readOnly || appKeys}
+        // 「アプリのキーで打つ欄」の印。readonly でも、答えを入れる欄として数える（電卓の入れ先、大問の次の欄など）
+        data-keypad={appKeys ? '' : undefined}
+        // readonly の欄を押してもフォーカスが入らない端末があっても、キーが出るように（念のため）
+        onClick={
+          appKeys
+            ? (e) => {
+                e.currentTarget.focus({ preventScroll: true })
+                refreshKeypad()
+              }
+            : undefined
+        }
         data-amount=""
         autoComplete="off"
         enterKeyHint={enterKeyHint}
         aria-label={wrong ? `${label}（まちがい）` : label}
         aria-invalid={wrong || undefined}
         placeholder={readOnly ? '未入力' : placeholder}
-        readOnly={readOnly}
         tabIndex={readOnly ? -1 : undefined}
         value={text}
         onCompositionStart={(e) => {
@@ -159,9 +173,7 @@ export function AmountInput({
           }
           accept(text)
         }}
-        onFocus={() => setFocused(true)}
         onBlur={() => {
-          setFocused(false)
           // 計算できない式のまま離れたら、式を消して前の値にもどす
           if (formula !== null && !commit()) setFormula(null)
         }}
@@ -209,7 +221,7 @@ export function AmountInput({
         } ${readOnly ? '' : 'focus:border-brand-600 focus:ring-2 focus:ring-brand-600/30'} ${className}`}
       />
       {/* スマホでアプリのキーを出しているときは、答え・知らせはキーの上の行に出す */}
-      {status && !(appKeys && focused) && (
+      {status && !appKeys && (
         <span
           role={status.alert ? 'alert' : 'status'}
           className="fixed inset-x-4 bottom-28 z-30 mx-auto max-w-sm rounded-lg bg-slate-800 px-3 py-2 text-center text-sm text-white shadow-lg tabular-nums"

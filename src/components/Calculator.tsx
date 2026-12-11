@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { createPortal } from 'react-dom'
 import { type CalcKey, type CalcOp, displayOf, initialCalc, pressKey, takesEnter } from '../domain/calculator'
 import { loadUiPref, saveUiPref } from '../storage/uiPrefs'
+import { setBottomSpace } from './bottomSpace'
 import { anyLayerOpen, keepFocus } from './keyLayers'
 
 const OP_LABEL: Record<CalcOp, string> = {
@@ -146,9 +147,14 @@ function pickerOpen(): boolean {
   return document.querySelector('[data-account-picker]') !== null
 }
 
+/** 答えを入れられる欄か（スマホでアプリのキーで打つ欄は readonly だが、答えを入れる欄。docs/plan.md 6章59） */
+function isOpenInput(el: HTMLInputElement): boolean {
+  return !el.readOnly || el.dataset.keypad !== undefined
+}
+
 /** 答えの数字の欄か（金額などを入れる欄。採点後の読み取り専用の欄はのぞく） */
 function isAmountInput(el: EventTarget | null): el is HTMLInputElement {
-  return el instanceof HTMLInputElement && el.dataset.amount !== undefined && !el.readOnly
+  return el instanceof HTMLInputElement && el.dataset.amount !== undefined && isOpenInput(el)
 }
 
 /**
@@ -176,7 +182,7 @@ export function useCalculatorKeypad(): boolean {
 
 /** from より後ろ（画面の並び順）で、まだ何も入っていない答えの欄 */
 function nextEmptyAmountInput(from: HTMLInputElement): HTMLInputElement | null {
-  const all = [...document.querySelectorAll<HTMLInputElement>('input[data-amount]')].filter((el) => !el.readOnly)
+  const all = [...document.querySelectorAll<HTMLInputElement>('input[data-amount]')].filter(isOpenInput)
   const index = all.indexOf(from)
   return all.slice(index + 1).find((el) => el.value === '') ?? null
 }
@@ -197,7 +203,7 @@ function useFillTarget(open: boolean): HTMLInputElement | null {
   const [target, setTarget] = useState<HTMLInputElement | null>(null)
   useEffect(() => {
     if (!open) return
-    const update = () => setTarget(lastAmountInput?.isConnected && !lastAmountInput.readOnly ? lastAmountInput : null)
+    const update = () => setTarget(lastAmountInput?.isConnected && isOpenInput(lastAmountInput) ? lastAmountInput : null)
     update()
     targetListeners.add(update)
     // 次の問題に移って欄がなくなった・採点で読み取り専用になったときにも合わせる
@@ -390,7 +396,7 @@ export function CalculatorButton({ onOpen, resetKey }: { onOpen?: () => void; re
   const fillable = /^\d+$/.test(displayed)
   const fillLast = () => {
     const input = fillTarget
-    if (!fillable || !input || !input.isConnected || input.readOnly) return
+    if (!fillable || !input || !input.isConnected || !isOpenInput(input)) return
     fillInput(input, displayed)
     // 入れた欄を一瞬光らせる。PCでは、その欄にフォーカスを置いたままにする（続けて Enter で次の欄へ進める）。
     // スマホでは、フォーカスを移すとキーボードが出て電卓が隠れるので移さない
@@ -424,11 +430,8 @@ export function CalculatorButton({ onOpen, resetKey }: { onOpen?: () => void; re
   // 開いているあいだはページの下に余白を足し、電卓に隠れた答えの欄までスクロールできるようにする（スマホだけ）
   useEffect(() => {
     if (!open || wide) return
-    const before = document.body.style.paddingBottom
-    document.body.style.paddingBottom = '24rem'
-    return () => {
-      document.body.style.paddingBottom = before
-    }
+    setBottomSpace('calculator', 24)
+    return () => setBottomSpace('calculator', null)
   }, [open, wide])
 
   useEffect(() => {
