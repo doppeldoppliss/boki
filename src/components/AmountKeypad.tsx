@@ -8,10 +8,14 @@
 // - 欄から欄へ移るとき（前の欄の blur → 次の欄の focus）にキーを一瞬閉じない（閉じると下の余白が外れて画面が跳び、
 //   欄がキーの裏に隠れていた）。下の余白は、キーを一度出したら画面を移るまで外さない
 // - 余白を付けてから欄の位置を測って動かす（同じ処理の中で、この順に）
-import { useEffect, useLayoutEffect, useReducer, useRef, useSyncExternalStore } from 'react'
+//
+// カーソル（2026-12-12。docs/plan.md 6章62）：数字や記号のキーを長押しして、そのまま左右になぞると、打つ位置が動く
+// （iPhone のスペースキーの長押しと同じ感じ）。長い式の途中を、全部消さずに直せる。カーソルはキーの上の行に出す
+// （欄は端末に「打てない欄」と思わせているので、欄の中にはカーソルが出ない）
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocation } from 'react-router'
-import { type KeypadKey, typeKeypadKey } from '../domain/amount'
+import { type KeypadKey, caretIndex, moveCaret, typeKeypadKeyAt } from '../domain/amount'
 import { setBottomSpace } from './bottomSpace'
 
 /** キーで打てる欄（AmountInput が、描くたびに新しい中身で登録する） */
@@ -37,6 +41,8 @@ export const APP_KEYPAD_ENABLED = true
 const clients = new Map<HTMLInputElement, KeypadClient>()
 /** いまキーで打っている欄（フォーカスのある、登録された欄） */
 let active: HTMLInputElement | null = null
+/** カーソルの位置：カーソルより右にある文字の数（カンマは数えない。0＝いちばん右。domain/amount.ts の moveCaret）。欄を移ったら右端に戻す */
+let caretTail = 0
 const listeners = new Set<() => void>()
 /** 変わるたびに増やす（打った文字が変わったときも、キーを描き直すため） */
 let version = 0
@@ -61,6 +67,7 @@ function refresh(): void {
   const next = registered(document.activeElement)
   if (next !== active) {
     active = next
+    caretTail = 0
     notify()
   }
 }
@@ -77,6 +84,7 @@ export function unregisterKeypadInput(input: HTMLInputElement): void {
   if (!clients.delete(input)) return
   if (active === input) {
     active = null
+    caretTail = 0
     notify()
   }
 }
@@ -136,6 +144,12 @@ const KEYS: { key: KeypadKey | 'ENTER'; label: string; tone?: 'op' | 'sub' | 'en
 
 /** ⌫ をこの時間押し続けたら、欄をすべて消す */
 const LONG_PRESS_MS = 500
+/** ⌫ 以外のキーをこの時間押し続けたら、左右になぞってカーソルを動かせるようにする */
+const CURSOR_HOLD_MS = 400
+/** 長押しになる前に指がこれより動いたら、長押しとはみなさない（px） */
+const CURSOR_SLOP_PX = 10
+/** カーソルを1文字動かすのに、指を動かす幅（px）。画面の幅をなぞると25文字ほど動く */
+const CURSOR_STEP_PX = 12
 /** キーを出しているあいだ、ページの下に足す余白（rem）。キーに隠れた欄までスクロールできるように */
 const SPACE_REM = 22
 /** 欄をこれより上（見出しの裏）に置かない（px） */
@@ -156,6 +170,12 @@ export function AmountKeypad() {
   const current = useActiveClient()
   const panelRef = useRef<HTMLDivElement>(null)
   const longPress = useRef<{ timer: number; fired: boolean } | null>(null)
+  // カーソルを動かす長押し。armed：長押しになった（なぞれば動く）。moved：実際に動かした（指を離しても、押したキーは打たない）
+  const slide = useRef<{ id: number; startX: number; x: number; timer: number; armed: boolean; moved: boolean } | null>(null)
+  const suppressClick = useRef(false)
+  const [cursorMode, setCursorMode] = useState(false)
+  const textRef = useRef<HTMLElement>(null)
+  const caretRef = useRef<HTMLSpanElement>(null)
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   const { pathname } = useLocation()
   const open = current !== null
@@ -188,6 +208,29 @@ export function AmountKeypad() {
   // 余白は、キーを閉じても画面を移るまで外さない（閉じたときに画面が跳んで、押す所がずれないように）
   useEffect(() => () => setBottomSpace('keypad', null), [pathname])
 
+  const text = current?.client.text ?? ''
+  const tail = moveCaret(text, caretTail, 0)
+  const caretAt = caretIndex(text, tail)
+  // 長い式でも、カーソルのある所がキーの上の行に見えるように、行の中を横に送る
+  useLayoutEffect(() => {
+    const box = textRef.current
+    const caret = caretRef.current
+    if (!box || !caret) return
+    const x = caret.offsetLeft
+    if (x < box.scrollLeft + 4) box.scrollLeft = Math.max(x - 16, 0)
+    else if (x > box.scrollLeft + box.clientWidth - 4) box.scrollLeft = x - box.clientWidth + 16
+  }, [text, caretAt, open])
+
+  const endSlide = () => {
+    if (slide.current) window.clearTimeout(slide.current.timer)
+    slide.current = null
+    setCursorMode(false)
+  }
+  // キーが閉じたら、長押しの途中でもやめる
+  useEffect(() => {
+    if (!open) endSlide()
+  }, [open])
+
   if (!current) return null
 
   const press = (key: KeypadKey | 'ENTER') => {
@@ -198,13 +241,15 @@ export function AmountKeypad() {
       return
     }
     if (key === 'ENTER') {
+      // 答えを入れたあとの欄・次の欄では、右端から打つ
+      caretTail = 0
       if (!t.client.enter()) t.input.blur()
       // 次の欄へ移ったことを、フォーカスの知らせが来なくても拾う（式の答えを入れてから進むときは、少し遅れて移る）
       window.setTimeout(refresh, 0)
       window.setTimeout(refresh, 50)
       return
     }
-    t.client.type(typeKeypadKey(t.client.text, key))
+    t.client.type(typeKeypadKeyAt(t.client.text, caretTail, key))
   }
   const stopLongPress = () => {
     if (longPress.current) window.clearTimeout(longPress.current.timer)
@@ -225,32 +270,102 @@ export function AmountKeypad() {
     >
       <div className="mb-1.5 flex min-h-9 items-center gap-2">
         <p className="min-w-0 flex-1 leading-tight" role="status" aria-live="polite">
-          {/* 打っている数・式もここに出す（問題文の帯を開いたときなど、欄が隠れても見えるように） */}
-          <span className="block truncate text-xs text-slate-500">
-            {current.client.label}
-            {current.client.text !== '' && (
-              <>
-                ：<b className="text-sm text-slate-800 tabular-nums">{current.client.text}</b>
-              </>
+          {/* 打っている数・式もここに出す（問題文の帯を開いたときなど、欄が隠れても見えるように）。カーソル（打つ位置）もここに出す */}
+          <span className="flex items-baseline text-xs text-slate-500">
+            <span className="max-w-[45%] shrink-0 truncate">
+              {current.client.label}
+              {text !== '' && '：'}
+            </span>
+            {text !== '' && (
+              <b ref={textRef} className="relative min-w-0 flex-1 overflow-hidden whitespace-nowrap text-sm text-slate-800 tabular-nums">
+                {text.slice(0, caretAt)}
+                <span
+                  ref={caretRef}
+                  data-caret=""
+                  aria-hidden="true"
+                  className={`-mx-px inline-block h-4 w-0.5 translate-y-0.5 rounded-full ${cursorMode ? 'bg-brand-700' : 'animate-pulse bg-brand-600'}`}
+                />
+                {text.slice(caretAt)}
+              </b>
             )}
           </span>
-          {current.client.status ? (
+          {cursorMode ? (
+            <b className="block truncate text-sm text-brand-800">◀ ▶ 左右になぞると、カーソルが動きます</b>
+          ) : current.client.status ? (
             <b className={`block truncate text-sm tabular-nums ${current.client.status.alert ? 'text-rose-700' : 'text-slate-800'}`}>
               {current.client.status.text}
             </b>
-          ) : (
+          ) : text === '' ? (
             <span className="block truncate text-xs text-slate-400">＋−×÷ で式も打てます（⌫ 長押しで全部消す）</span>
+          ) : (
+            <span className="block truncate text-xs text-slate-400">キーを長押し→左右になぞると、カーソルが動きます</span>
           )}
         </p>
         <button type="button" onClick={() => target()?.input.blur()} className="h-8 shrink-0 rounded-lg bg-slate-100 px-3 text-sm">
           閉じる
         </button>
       </div>
-      <div className="grid grid-cols-5 gap-1.5">
+      <div
+        // 数字や記号のキーを長押しして、そのまま左右になぞると、カーソルが動く。なぞっているあいだ、ページが動かないように touch-none
+        className={`grid touch-none grid-cols-5 gap-1.5 [-webkit-touch-callout:none] ${cursorMode ? '[&>button]:opacity-40' : ''}`}
+        onPointerDown={(e) => {
+          suppressClick.current = false
+          endSlide()
+          const key = (e.target as HTMLElement).closest<HTMLElement>('button[data-key]')?.dataset.key
+          // ⌫ の長押しは「全部消す」。打つ欄がないときも始めない
+          if (!key || key === 'BS' || !target()) return
+          const state = {
+            id: e.pointerId,
+            startX: e.clientX,
+            x: e.clientX,
+            armed: false,
+            moved: false,
+            timer: window.setTimeout(() => {
+              state.armed = true
+              setCursorMode(true)
+            }, CURSOR_HOLD_MS),
+          }
+          slide.current = state
+        }}
+        onPointerMove={(e) => {
+          const state = slide.current
+          if (!state || state.id !== e.pointerId) return
+          if (!state.armed) {
+            // 長押しになる前に指が流れたら、カーソルは動かさない（速く打っていて指がすべったときに、打つ位置が変わらないように）
+            if (Math.abs(e.clientX - state.startX) > CURSOR_SLOP_PX) endSlide()
+            else state.x = e.clientX
+            return
+          }
+          const steps = Math.trunc((e.clientX - state.x) / CURSOR_STEP_PX)
+          if (steps === 0) return
+          state.x += steps * CURSOR_STEP_PX
+          if (!state.moved) {
+            state.moved = true
+            // 動かしたら、指を離しても押したキーは打たない。指がキーの外へ出ても、なぞりを受けつづける
+            suppressClick.current = true
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId)
+            } catch {
+              // 受けつづけられない端末でも、キーの上をなぞるあいだは動く
+            }
+          }
+          const t = target()
+          if (!t) return
+          // 右へなぞると右へ（右にある文字が減る）
+          const next = moveCaret(t.client.text, caretTail, -steps)
+          if (next !== caretTail) {
+            caretTail = next
+            notify()
+          }
+        }}
+        onPointerUp={endSlide}
+        onPointerCancel={endSlide}
+      >
         {KEYS.map(({ key, label, tone }) => (
           <button
             key={key}
             type="button"
+            data-key={key}
             aria-label={key === 'BS' ? '1文字消す（長押しで全部消す）' : key === 'ENTER' ? current.client.enterLabel : undefined}
             onPointerDown={() => {
               if (key !== 'BS') return
@@ -259,6 +374,7 @@ export function AmountKeypad() {
                 fired: false,
                 timer: window.setTimeout(() => {
                   state.fired = true
+                  caretTail = 0
                   target()?.client.type('')
                 }, LONG_PRESS_MS),
               }
@@ -268,6 +384,11 @@ export function AmountKeypad() {
             onPointerLeave={stopLongPress}
             onPointerCancel={stopLongPress}
             onClick={() => {
+              // カーソルを動かしたあとに指を離したときは、押したキーを打たない
+              if (suppressClick.current) {
+                suppressClick.current = false
+                return
+              }
               if (key === 'BS' && longPress.current?.fired) {
                 longPress.current = null
                 return

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { evaluateFormula, hasNonIntegerMark, isFormula, parseAmount, typeKeypadKey } from './amount'
+import { caretIndex, evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, moveCaret, parseAmount, typeKeypadKey, typeKeypadKeyAt } from './amount'
 
 describe('hasNonIntegerMark（小数点・マイナスの記号）', () => {
   it('小数点とマイナスの記号（半角・全角・△▲）を見つける', () => {
@@ -109,5 +109,69 @@ describe('typeKeypadKey（スマホの金額の欄のキー）', () => {
     const text = keys.reduce<string>((t, k) => typeKeypadKey(t, k), '')
     expect(text).toBe('6000×6÷12')
     expect(evaluateFormula(text)).toEqual({ value: 3000 })
+  })
+})
+
+describe('スマホのキーのカーソル（docs/plan.md 6章62）', () => {
+  /** カーソルを | で見せる */
+  const show = (text: string, tail: number): string => {
+    const at = caretIndex(text, tail)
+    return text.slice(0, at) + '|' + text.slice(at)
+  }
+
+  it('位置は「カーソルより右の文字の数」。カンマは数えず、端で止まる', () => {
+    expect(show('3600÷2', 0)).toBe('3600÷2|')
+    expect(show('3600÷2', 2)).toBe('3600|÷2')
+    expect(show('3,600', 3)).toBe('3,|600')
+    expect(show('3,600', 4)).toBe('|3,600')
+    expect(moveCaret('3,600', 0, 1)).toBe(1)
+    expect(moveCaret('3,600', 4, 1)).toBe(4)
+    expect(moveCaret('3,600', 0, -1)).toBe(0)
+    expect(moveCaret('3,600', 2, -5)).toBe(0)
+    // 文字が減って、覚えていた位置が文字数を超えたら、いちばん左にする
+    expect(show('12', 5)).toBe('|12')
+    expect(show('', 3)).toBe('|')
+  })
+
+  it('カーソルの位置に打つ。打ったあとも、カーソルの右の文字の数は変わらない', () => {
+    // 「3600÷(1−0.7)」の 3600 を 36000 に直す：÷ の左へ動かして 0 を打つ
+    const text = '3600÷(1−0.7)'
+    const tail = moveCaret(text, 0, 8)
+    expect(show(text, tail)).toBe('3600|÷(1−0.7)')
+    const typed = typeKeypadKeyAt(text, tail, '0')
+    expect(show(typed, tail)).toBe('36000|÷(1−0.7)')
+    expect(evaluateFormula(typed)).toEqual({ value: 120000 })
+  })
+
+  it('⌫ はカーソルの左の1文字を消す。いちばん左では何も消さない', () => {
+    expect(typeKeypadKeyAt('1600−600', 4, 'BS')).toBe('160−600')
+    expect(typeKeypadKeyAt('1600−600', 3, 'BS')).toBe('1600600')
+    expect(typeKeypadKeyAt('1600−600', 8, 'BS')).toBe('1600−600')
+  })
+
+  it('3桁区切りの数の途中でも打てる・消せる（読み直してカンマが付けかわっても、カーソルは同じ数字の左）', () => {
+    // 「3,|600」で 5 を打つ → 35,600。カーソルは 600 の左のまま
+    const typed = formatAmount(parseAmount(typeKeypadKeyAt('3,600', 3, '5')) ?? 0)
+    expect(typed).toBe('35,600')
+    expect(show(typed, 3)).toBe('35,|600')
+    // 「12,|345」で ⌫ → カンマを飛ばして 2 を消す → 1,345
+    const erased = formatAmount(parseAmount(typeKeypadKeyAt('12,345', 3, 'BS')) ?? 0)
+    expect(erased).toBe('1,345')
+    expect(show(erased, 3)).toBe('1,|345')
+  })
+
+  it('演算のすぐ右で演算を押すと入れかえる。左に何もない所では ＋×÷ を受けない', () => {
+    expect(typeKeypadKeyAt('600＋200', 3, '×')).toBe('600×200')
+    expect(typeKeypadKeyAt('600', 3, '×')).toBe('600')
+    expect(typeKeypadKeyAt('600', 3, '−')).toBe('−600')
+    expect(typeKeypadKeyAt('600200', 3, '＋')).toBe('600＋200')
+  })
+
+  it('カーソルがいちばん右なら、これまでのキーと同じ', () => {
+    for (const text of ['', '6', '1,200', '600×', '(100＋200']) {
+      for (const key of ['7', '00', '.', '＋', '−', '×', '÷', '(', ')', 'BS'] as const) {
+        expect(typeKeypadKeyAt(text, 0, key)).toBe(typeKeypadKey(text, key))
+      }
+    }
   })
 })

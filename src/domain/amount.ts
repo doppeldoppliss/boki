@@ -165,18 +165,57 @@ export type KeypadKey = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9
 
 const KEYPAD_OPS = ['＋', '−', '×', '÷'] as const
 
+const isComma = (c: string | undefined): boolean => c === ',' || c === '，'
+
+/** カンマ以外の文字の数（カーソルの位置は、3桁区切りのカンマを数えずに決める） */
+function significantCount(text: string): number {
+  let n = 0
+  for (const c of text) if (!isComma(c)) n++
+  return n
+}
+
 /**
- * 欄の文字に、押したキーを足した文字を返す（欄に打ったのと同じように読ませる。式なら式として計算する）。
- * - ⌫（BS）は最後の1文字を消す（3桁区切りのカンマは数字に読むときに外れるので、そのまま消してよい）
- * - 演算（＋−×÷）を続けて押したら、前の演算と入れかえる（電卓と同じ）。空の欄では ＋×÷ は受けない
+ * スマホのキーのカーソルの位置（docs/plan.md 6章62）。「カーソルより右にある文字の数（カンマは数えない）」で持つ。0 がいちばん右。
+ * 右から数えるのは、カーソルの左で打っても消しても、数字に読み直して3桁区切りのカンマが付けかわっても、
+ * カーソルの右にある文字は変わらないから（左から数えると、カンマが増えるたびにずれる）。
+ * delta だけ動かした位置を返す（＋1＝1文字左へ、−1＝1文字右へ。端で止まる）
  */
-export function typeKeypadKey(text: string, key: KeypadKey): string {
-  if (key === 'BS') return text.slice(0, -1)
-  const isOp = (KEYPAD_OPS as readonly string[]).includes(key)
-  if (isOp) {
-    if (text === '' && key !== '−') return text
-    const last = text.slice(-1)
-    if ((KEYPAD_OPS as readonly string[]).includes(last)) return text.slice(0, -1) + key
+export function moveCaret(text: string, tail: number, delta: number): number {
+  return Math.min(Math.max(tail + delta, 0), significantCount(text))
+}
+
+/** カーソルが、文字列の何文字目の前にあるか（カンマのすぐ左には置かず、カンマの右に置く：「3,|600」） */
+export function caretIndex(text: string, tail: number): number {
+  let left = moveCaret(text, tail, 0)
+  let i = text.length
+  while (left > 0 && i > 0) {
+    i--
+    if (!isComma(text[i])) left--
   }
-  return text + key
+  return i
+}
+
+/**
+ * 欄の文字の、カーソルの位置で、押したキーを打った文字を返す（欄に打ったのと同じように読ませる。式なら式として計算する）。
+ * カーソルの位置（右から数えた数）は、打っても消しても変わらない。
+ * - ⌫（BS）はカーソルの左の1文字を消す（3桁区切りのカンマは飛ばして、その左の数字を消す。カンマは数字に読むときに外れる）
+ * - 演算（＋−×÷）を、演算のすぐ右で押したら、その演算と入れかえる（電卓と同じ）。左に何もない所では ＋×÷ は受けない
+ */
+export function typeKeypadKeyAt(text: string, tail: number, key: KeypadKey): string {
+  const at = caretIndex(text, tail)
+  const right = text.slice(at)
+  const left = text.slice(0, at)
+  /** カーソルの左（すぐ左のカンマは外す） */
+  const body = left.replace(/[,，]+$/, '')
+  if (key === 'BS') return body.slice(0, -1) + right
+  if ((KEYPAD_OPS as readonly string[]).includes(key)) {
+    if (body === '' && key !== '−') return text
+    if ((KEYPAD_OPS as readonly string[]).includes(body.slice(-1))) return body.slice(0, -1) + key + right
+  }
+  return left + key + right
+}
+
+/** 欄の文字のいちばん右で、押したキーを打った文字を返す（カーソルを動かしていないとき） */
+export function typeKeypadKey(text: string, key: KeypadKey): string {
+  return typeKeypadKeyAt(text, 0, key)
 }
