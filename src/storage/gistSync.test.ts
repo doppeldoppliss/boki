@@ -309,6 +309,32 @@ describe('createGistSync', () => {
     expect(pcBase.data.attempts.map((a) => a.questionId).sort()).toEqual(['A', 'B'])
   })
 
+  it('送っている途中でアプリが止まったら、印は残り、次に開いたときに送る', async () => {
+    const gh = fakeGitHub()
+    const storage = memoryStorage()
+    const phoneBase = memoryRepo()
+    // 書き込み（PATCH）が返らない fetch：送っている途中で止められたのと同じ
+    const hanging: typeof fetch = (input, init) => (init?.method === 'PATCH' ? new Promise<Response>(() => {}) : gh.fetch(input, init))
+    const first = createGistSync(phoneBase, { storage, fetch: gh.fetch, autoStart: false })
+    await first.connect(TOKEN)
+    const stuck = createGistSync(phoneBase, { storage, fetch: hanging, autoStart: false })
+    await stuck.repo.recordAnswer(makeAttempt('A', 'correct'), makeCard('A'))
+    void stuck.syncNow()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(JSON.parse(storage.getItem('boki2-gist-sync')!).dirty).toBe(true)
+
+    // 作り直す（次に開いた）と、送る
+    const writes = gh.writes()
+    const again = createGistSync(phoneBase, { storage, fetch: gh.fetch, autoStart: false })
+    await again.syncNow()
+    expect(gh.writes()).toBe(writes + 1)
+    expect(JSON.parse(storage.getItem('boki2-gist-sync')!).dirty).toBe(false)
+    const pcBase = memoryRepo()
+    const pc = createGistSync(pcBase, { storage: memoryStorage(), fetch: gh.fetch, autoStart: false })
+    await pc.connect(TOKEN)
+    expect(pcBase.data.attempts.map((x) => x.questionId)).toEqual(['A'])
+  })
+
   it('同期をやめると、つないでいない状態にもどる', async () => {
     const gh = fakeGitHub()
     const s = createGistSync(memoryRepo(), { storage: memoryStorage(), fetch: gh.fetch, autoStart: false })

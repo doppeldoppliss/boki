@@ -22,7 +22,9 @@ export function unitKey(units: SisterUnits | undefined, questionId: string): str
 /**
  * 組で共有した復習箱。組の中でいちばん最近解いた問題の記録を、組のほかの問題にも当てる。
  * - questionId は元の記録（いちばん最近解いた問題）のまま残す（出題で、組のうち前回と別の問題を選ぶのに使う）
- * - rev は、元の問題が修正されていれば -1（組のどれを出しても「修正された問題」として出し直す）、そうでなければ当てる問題の版
+ * - rev は、組のどれかの問題が、その問題を最後に解いたあとで修正されていれば -1（組を「修正された問題」として出し直す。
+ *   出題では前回と別の問題＝修正された側が先に出る）、そうでなければ当てる問題の版。
+ *   以前は元の記録の問題だけを見ていたので、組で最後に解いたのが姉妹のほうだと、直した問題が出し直しにならなかった（2026-12-11。docs/plan.md 6章60）
  */
 export function shareSisterCards(
   questions: readonly Question[],
@@ -32,18 +34,19 @@ export function shareSisterCards(
   const result = new Map(cards)
   const revOf = new Map(questions.map((q) => [q.id, q.meta.rev]))
   const latest = new Map<string, CardState>()
+  const staleUnits = new Set<string>()
   for (const card of cards.values()) {
     const key = units.get(card.questionId)
     if (key === undefined) continue
+    if (card.rev !== (revOf.get(card.questionId) ?? card.rev)) staleUnits.add(key)
     const known = latest.get(key)
     if (!known || card.lastAnsweredAt > known.lastAnsweredAt) latest.set(key, card)
   }
   for (const q of questions) {
     const key = units.get(q.id)
     const source = key === undefined ? undefined : latest.get(key)
-    if (!source) continue
-    const stale = source.rev !== (revOf.get(source.questionId) ?? source.rev)
-    result.set(q.id, { ...source, rev: stale ? -1 : q.meta.rev })
+    if (!source || key === undefined) continue
+    result.set(q.id, { ...source, rev: staleUnits.has(key) ? -1 : q.meta.rev })
   }
   return result
 }

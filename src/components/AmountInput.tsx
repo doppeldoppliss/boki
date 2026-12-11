@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { type FormulaResult, evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, parseAmount } from '../domain/amount'
 import type { Mark } from '../domain/scoring'
-import { APP_KEYPAD_ENABLED, refreshKeypad, registerKeypadInput, unregisterKeypadInput } from './AmountKeypad'
+import { APP_KEYPAD_ENABLED, refreshKeypad, registerKeypadInput, unregisterKeypadInput, useTouchScreen } from './AmountKeypad'
 import { useCalculatorKeypad, useWideScreen } from './Calculator'
+import { SETTLE_EVENT, type SettleDetail } from './settleFormula'
 
 interface Props {
   value: number | null
@@ -46,9 +47,10 @@ export function AmountInput({
   const ok = mark === 'ok'
   // スマホで電卓を開いているあいだは、欄を押してもキーボードを出さない（電卓で打って「欄に入れる」。docs/plan.md 6章45）
   const keypad = useCalculatorKeypad()
-  // スマホで電卓を開いていないときは、アプリのキーで打つ（docs/plan.md 6章59）
+  // スマホで電卓を開いていないときは、アプリのキーで打つ（docs/plan.md 6章59。指で操作する端末だけ：6章60）
   const wide = useWideScreen()
-  const appKeys = APP_KEYPAD_ENABLED && !wide && !keypad && !readOnly
+  const touch = useTouchScreen()
+  const appKeys = APP_KEYPAD_ENABLED && !wide && touch && !keypad && !readOnly
   const inputRef = useRef<HTMLInputElement>(null)
   // 式の答えを入れたあとに次の欄へ進むとき、入れた答えを知っている新しい onEnter を呼ぶため
   const onEnterRef = useRef(onEnter)
@@ -95,6 +97,21 @@ export function AmountInput({
     setFormula(null)
     return true
   }
+  // 解答・提出の前に、打ちかけの式を答えにする（settleFormula.ts。docs/plan.md 6章60）
+  const settleRef = useRef((): SettleDetail['result'] => 'none')
+  settleRef.current = () => {
+    if (formula === null) return 'none'
+    return commit() ? 'committed' : 'blocked'
+  }
+  useEffect(() => {
+    const input = inputRef.current
+    if (!input) return
+    const settle = (e: Event) => {
+      ;(e as CustomEvent<SettleDetail>).detail.result = settleRef.current()
+    }
+    input.addEventListener(SETTLE_EVENT, settle)
+    return () => input.removeEventListener(SETTLE_EVENT, settle)
+  }, [])
   /**
    * Enter（アプリのキーの「次へ」も）。式を打っているときは、答えを入れて、そのまま次の欄へ進む（以前は答えを入れるだけで、
    * 次へはもう一度 Enter だった。2026-12-09 本人の希望で1回に）。入れた答えが画面に入ってから進む（最後の欄なら、その答えで採点するように）。

@@ -23,6 +23,7 @@ import { loadStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
 import { loadUiPref, saveUiPref } from '../storage/uiPrefs'
 import { closeLayer, isTopLayer, openLayer } from '../components/keyLayers'
+import { afterSettling, settleActiveFormula } from '../components/settleFormula'
 
 type Kind = ExamAttempt['kind']
 type Responses = Record<string, QuestionResponse>
@@ -434,10 +435,16 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
   const remaining = target.minutes !== null ? remainingOf(timer.current, now, target.minutes) : null
   useEffect(() => {
     if (remaining === 0 && atLimitRef.current === undefined) {
+      // 打ちかけの式があれば、答えにしてから残す（式になる前の数で点を出さないように。docs/plan.md 6章60）
       atLimitRef.current = responsesRef.current
-      setAtLimit(responsesRef.current)
-      setLimitNotice(true)
-      persist()
+      const take = () => {
+        atLimitRef.current = responsesRef.current
+        setAtLimit(responsesRef.current)
+        setLimitNotice(true)
+        persist()
+      }
+      if (settleActiveFormula() === 'committed') window.setTimeout(take, 0)
+      else take()
     }
   }, [remaining, persist])
 
@@ -445,6 +452,8 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
   const scrolls = useRef(new Map<string, number>())
   const scrollKey = `${partIndex}:${tab}`
   const changeView = (nextPart: number, nextTab: 'materials' | 'answer') => {
+    // 欄から離れる（打ちかけの式は答えになる。スマホの金額のキーが、見えない欄に打ち続けないように）
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
     scrolls.current.set(scrollKey, window.scrollY)
     if (nextPart !== partIndexRef.current) {
       // 大問を切り替えたら、それまでの大問の時間を足し込む
@@ -562,7 +571,12 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
             )}
           </div>
           {showCalculator && <CalculatorButton onOpen={() => (usedCalculator.current = true)} />}
-          <button type="button" onClick={() => setConfirming(true)} className="h-10 shrink-0 rounded-lg bg-brand-700 px-4 font-bold text-white">
+          <button
+            type="button"
+            // 打ちかけの式は、答えにしてから確認を開く（docs/plan.md 6章60）
+            onClick={() => afterSettling(() => setConfirming(true))}
+            className="h-10 shrink-0 rounded-lg bg-brand-700 px-4 font-bold text-white"
+          >
             提出
           </button>
         </div>
@@ -638,6 +652,8 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
         </section>
         <section className={`${tab === 'answer' ? '' : 'hidden'} lg:block lg:pb-24`} aria-label="答案">
           <SetAnswer
+            // 大問を切り替えたら欄を作り直す（打ちかけの式が別の大問の同じ位置の欄に持ち越されないように）
+            key={set.id}
             set={set}
             responses={responses}
             attemptUid={initial.uid}

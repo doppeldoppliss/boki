@@ -21,6 +21,19 @@ describe('isFormula・evaluateFormula（答えの欄での計算）', () => {
     for (const text of ['1,200', '１２００', '']) expect(isFormula(text)).toBe(false)
   })
 
+  it('大問の大きさ（7〜8けた）の小数の式も、誤差なしに計算する', () => {
+    expect(evaluateFormula('3600000/(1-0.7)')).toEqual({ value: 12000000 })
+    expect(evaluateFormula('15000000*1.1')).toEqual({ value: 16500000 })
+    expect(evaluateFormula('2400000/(1-0.9)')).toEqual({ value: 24000000 })
+    expect(evaluateFormula('20975000*(1-0.3)')).toEqual({ value: 14682500 })
+    expect(evaluateFormula('5145000/0.35')).toEqual({ value: 14700000 })
+    expect(evaluateFormula('23600/(1-0.98)')).toEqual({ value: 1180000 })
+    expect(evaluateFormula('0.1+0.2-0.3')).toEqual({ value: 0 })
+    expect(evaluateFormula('10/3')).toEqual({ error: '整数になりません' })
+    expect(evaluateFormula('1000000/3*3')).toEqual({ value: 1000000 })
+    expect(evaluateFormula('300-500')).toEqual({ value: 200, negative: true })
+  })
+
   it('掛け算・割り算を先に、かっこの中をさらに先に計算する', () => {
     expect(evaluateFormula('600*0.2')).toEqual({ value: 120 })
     expect(evaluateFormula('100+200*3')).toEqual({ value: 700 })

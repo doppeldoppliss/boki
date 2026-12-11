@@ -216,6 +216,17 @@ export function buildExport(records: RecordSet, now: Date): ExportData {
 }
 
 /**
+ * 同じ受験（uid）の記録が2つあるとき、e を採るか。提出したものは、途中のものより必ず優先する
+ * （もう一方の端末で古い「途中」を開いて保存し直すと、updatedAt だけ新しくなり、提出した結果が消えるため。2026-12-11。docs/plan.md 6章60）
+ */
+function newerExam(e: ExamAttempt, current: ExamAttempt): boolean {
+  const done = e.finishedAt !== undefined
+  const currentDone = current.finishedAt !== undefined
+  if (done !== currentDone) return done
+  return e.updatedAt > current.updatedAt
+}
+
+/**
  * 端末の記録に、読み込んだ記録を合わせる（どちらの記録も消さない）。
  * - 解答の記録：uid が同じものは1つにまとめる
  * - 復習箱：問題ごとに、最後に解いた日時が新しいほうを採る
@@ -243,7 +254,7 @@ export function mergeRecords(local: RecordSet, incoming: RecordSet): RecordSet {
   const exams = new Map<string, ExamAttempt>()
   for (const e of [...(local.examAttempts ?? []), ...(incoming.examAttempts ?? [])]) {
     const current = exams.get(e.uid)
-    if (!current || e.updatedAt > current.updatedAt) exams.set(e.uid, e)
+    if (!current || newerExam(e, current)) exams.set(e.uid, e)
   }
 
   return {

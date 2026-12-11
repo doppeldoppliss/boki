@@ -52,6 +52,25 @@ describe('shareSisterCards（組で復習箱を共有する）', () => {
     expect(shared.get('A1')?.rev).toBe(-1)
     expect(shared.get('A2')?.rev).toBe(-1)
   })
+
+  it('組で最後に解いたのが姉妹のほうでも、修正した問題を出し直す（修正した側を先に出す）', () => {
+    const revised = [makeQuestion('A1', { meta: { ...makeQuestion('A1').meta, rev: 2 } }), makeQuestion('A2'), makeQuestion('B')]
+    const cards = cardsOf(
+      makeCard('A1', { rev: 1, box: 4, dueDay: '2026-12-20', lastAnsweredAt: '2026-12-08T10:00:00.000Z' }),
+      makeCard('A2', { rev: 1, box: 4, dueDay: '2026-12-20', lastAnsweredAt: '2026-12-09T10:00:00.000Z' }),
+    )
+    const shared = shareSisterCards(revised, cards, units)
+    expect(shared.get('A1')?.rev).toBe(-1)
+    expect(shared.get('A2')?.rev).toBe(-1)
+    for (let seed = 1; seed <= 5; seed++) {
+      expect(pickForReview(revised, shared, today, seededRandom(seed), units).map((q) => q.id)).toEqual(['A1'])
+    }
+    // 直した問題を解き直したら、組はふつうにもどる
+    const after = cardsOf(makeCard('A1', { rev: 2, box: 1, dueDay: '2026-12-11', lastAnsweredAt: '2026-12-10T10:00:00.000Z' }), cards.get('A2')!)
+    const again = shareSisterCards(revised, after, units)
+    expect(again.get('A2')).toMatchObject({ rev: 1, questionId: 'A1', box: 1 })
+    expect(pickForReview(revised, again, today, seededRandom(1), units)).toEqual([])
+  })
 })
 
 describe('unitPool・unitAttempts（組を1問と数える）', () => {

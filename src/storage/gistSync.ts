@@ -318,6 +318,8 @@ export function createGistSync(base: StudyRepo, env: { storage: Storage | null; 
   let config = read<SyncConfig>(CONFIG_KEY)
   let syncing = false
   let again = false
+  /** そろえている最中に、この端末で記録を書いたか（その分は次の回に送る） */
+  let writtenWhileSyncing = false
   let error: string | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
   const listeners = new Set<() => void>()
@@ -346,10 +348,11 @@ export function createGistSync(base: StudyRepo, env: { storage: Storage | null; 
     syncing = true
     error = null
     notify()
-    // そろえている最中に書いた分は、次の回に送る（dirty を先に下ろし、最中の書き込みでまた立てる）
+    // 「送っていない分がある」の印（dirty）は、送り終えてから下ろす。先に下ろすと、送っている途中でアプリが止められたとき
+    // （iPhone で閉じた・ロックした直後など）、送れていないのに次の起動で「そろえました」になるため（2026-12-11。docs/plan.md 6章60）。
+    // 最中に書いた分は、次の回に送る
     const wasDirty = config.dirty === true
-    config = { ...config, dirty: false }
-    write(CONFIG_KEY, config)
+    writtenWhileSyncing = false
     try {
       const result = await syncWithGist({
         fetch: env.fetch,
@@ -365,16 +368,12 @@ export function createGistSync(base: StudyRepo, env: { storage: Storage | null; 
       // そろえている最中に消した印も残す
       write(REMOVED_KEY, mergeRemovals(removals(), result.removed))
       if (config) {
-        config = { ...config, lastSyncAt: new Date().toISOString(), known: result.known }
+        config = { ...config, lastSyncAt: new Date().toISOString(), known: result.known, dirty: writtenWhileSyncing }
         write(CONFIG_KEY, config)
       }
       if (result.changedLocal && typeof window !== 'undefined') window.dispatchEvent(new Event(SYNCED_EVENT))
     } catch (e) {
       error = e instanceof SyncError ? e.message : 'そろえられませんでした。'
-      if (config && wasDirty) {
-        config = { ...config, dirty: true }
-        write(CONFIG_KEY, config)
-      }
     } finally {
       syncing = false
       notify()
@@ -400,6 +399,7 @@ export function createGistSync(base: StudyRepo, env: { storage: Storage | null; 
   /** 書き込みは lock の中で行い、送っていない分があると印を付けて、あとでそろえる */
   const written = <A extends unknown[]>(fn: (...args: A) => Promise<void>) => async (...args: A) => {
     await lock(() => fn(...args))
+    if (syncing) writtenWhileSyncing = true
     if (config && !config.dirty) {
       config = { ...config, dirty: true }
       write(CONFIG_KEY, config)

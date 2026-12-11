@@ -6,6 +6,7 @@ import { ChoiceInput } from '../components/ChoiceInput'
 import { EMPTY_JOURNAL, JournalInput } from '../components/JournalInput'
 import { keepFocus } from '../components/keyLayers'
 import { NumericInput } from '../components/NumericInput'
+import { afterSettling } from '../components/settleFormula'
 import { Sentences } from '../components/Sentences'
 import { FIELD_NAMES, allQuestions, questionById, sisterUnits, topicById } from '../data'
 import { applyAnswer, daysBetween, studyDay } from '../domain/leitner'
@@ -697,7 +698,8 @@ function AnswerForm({
           {question.type !== 'choice' && (
             <button
               type="button"
-              onClick={trySubmit}
+              // 打ちかけの式は、答えにしてから採点する（スマホでは押しても欄からフォーカスが外れないことがある。docs/plan.md 6章60）
+              onClick={() => afterSettling(() => trySubmitRef.current())}
               // 理由があって押せないときは、灰色にして押すと理由を出す（disabled にすると押しても何も起きず、理由が分からない）
               disabled={busy || !hasInput(response)}
               aria-disabled={!canSubmit || undefined}

@@ -82,21 +82,25 @@ export function evaluateFormula(text: string): FormulaResult {
     const provisional = settled === '' ? null : evaluateFormula(settled)
     return provisional !== null && 'value' in provisional ? { ...provisional, partial: true } : { error: '式が途中です', incomplete: true }
   }
+  // 分数（分子／分母の整数）で正確に計算する。小数で計算すると、7〜8けたの数を 0.7 などで割ったときに
+  // 誤差が出て、正しい式を「整数になりません」と断ってしまうため（2026-12-11）
   let pos = 0
   const peek = () => src[pos]
   const fail = (): never => {
     throw new Error('式が読めません')
   }
-  const number = (): number => {
+  const number = (): Ratio => {
     const m = /^\d+(\.\d+)?|^\.\d+/.exec(src.slice(pos))
     if (!m) return fail()
     pos += m[0].length
-    return Number(m[0])
+    const [whole = '', decimals = ''] = m[0].split('.')
+    return ratio(BigInt((whole || '0') + decimals), 10n ** BigInt(decimals.length))
   }
-  const factor = (): number => {
+  const factor = (): Ratio => {
     if (peek() === '-') {
       pos++
-      return -factor()
+      const v = factor()
+      return { n: -v.n, d: v.d }
     }
     if (peek() === '(') {
       pos++
@@ -107,37 +111,53 @@ export function evaluateFormula(text: string): FormulaResult {
     }
     return number()
   }
-  const term = (): number => {
+  const term = (): Ratio => {
     let v = factor()
     while (peek() === '*' || peek() === '/') {
       const op = src[pos++]
       const r = factor()
-      if (op === '/' && r === 0) throw new Error('0では割れません')
-      v = op === '*' ? v * r : v / r
+      if (op === '/' && r.n === 0n) throw new Error('0では割れません')
+      v = op === '*' ? ratio(v.n * r.n, v.d * r.d) : ratio(v.n * r.d, v.d * r.n)
     }
     return v
   }
-  const expr = (): number => {
+  const expr = (): Ratio => {
     let v = term()
     while (peek() === '+' || peek() === '-') {
       const op = src[pos++]
       const r = term()
-      v = op === '+' ? v + r : v - r
+      v = ratio(op === '+' ? v.n * r.d + r.n * v.d : v.n * r.d - r.n * v.d, v.d * r.d)
     }
     return v
   }
-  let value: number
+  let value: Ratio
   try {
     value = expr()
     if (pos !== src.length) fail()
   } catch (e) {
     return { error: e instanceof Error ? e.message : '式が読めません' }
   }
-  const rounded = Math.round(value)
-  if (Math.abs(value - rounded) > 1e-9) return { error: '整数になりません' }
-  if (Math.abs(rounded) > 999_999_999_999) return { error: '大きすぎます' }
-  // + 0 は「-0」を 0 にそろえるため
-  return rounded < 0 ? { value: -rounded, negative: true } : { value: rounded + 0 }
+  if (value.d !== 1n) return { error: '整数になりません' }
+  const abs = value.n < 0n ? -value.n : value.n
+  if (abs > 999_999_999_999n) return { error: '大きすぎます' }
+  return value.n < 0n ? { value: Number(abs), negative: true } : { value: Number(abs) }
+}
+
+/** 式の計算に使う分数（d はいつも正、約分ずみ） */
+interface Ratio {
+  n: bigint
+  d: bigint
+}
+
+function ratio(n: bigint, d: bigint): Ratio {
+  if (d < 0n) {
+    n = -n
+    d = -d
+  }
+  let a = n < 0n ? -n : n
+  let b = d
+  while (b !== 0n) [a, b] = [b, a % b]
+  return a === 0n ? { n: 0n, d: 1n } : { n: n / a, d: d / a }
 }
 
 /** スマホの金額の欄で、端末のキーボードのかわりに出すキー（docs/plan.md 6章59） */

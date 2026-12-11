@@ -129,4 +129,12 @@ describe('模試・大問の記録（examAttempts）', () => {
     expect(mergeRecords({ ...empty, examAttempts: [older] }, { ...empty, examAttempts: [newer, other] }).examAttempts).toEqual([newer, other])
     expect(mergeRecords({ ...empty, examAttempts: [newer] }, { ...empty, examAttempts: [older] }).examAttempts).toEqual([newer])
   })
+
+  it('提出したものは、あとから保存し直された「途中」より優先する（どちらの向きで合わせても）', () => {
+    const submitted = { ...exam('e1', '2026-12-10T01:00:00.000Z'), finishedAt: '2026-12-10T01:00:00.000Z' }
+    const staleInProgress = exam('e1', '2026-12-10T01:05:00.000Z')
+    const empty = { attempts: [], cards: [], flags: [] }
+    expect(mergeRecords({ ...empty, examAttempts: [submitted] }, { ...empty, examAttempts: [staleInProgress] }).examAttempts).toEqual([submitted])
+    expect(mergeRecords({ ...empty, examAttempts: [staleInProgress] }, { ...empty, examAttempts: [submitted] }).examAttempts).toEqual([submitted])
+  })
 })
