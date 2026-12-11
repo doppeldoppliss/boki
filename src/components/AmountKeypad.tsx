@@ -145,7 +145,15 @@ export function AmountKeypad() {
     >
       <div className="mb-1.5 flex min-h-9 items-center gap-2">
         <p className="min-w-0 flex-1 leading-tight" role="status" aria-live="polite">
-          <span className="block truncate text-[11px] text-slate-500">{current.label}</span>
+          {/* 打っている数・式もここに出す（問題文の帯を開いたときなど、欄が隠れても見えるように） */}
+          <span className="block truncate text-xs text-slate-500">
+            {current.label}
+            {current.text !== '' && (
+              <>
+                ：<b className="text-sm text-slate-800 tabular-nums">{current.text}</b>
+              </>
+            )}
+          </span>
           {current.status ? (
             <b className={`block truncate text-sm tabular-nums ${current.status.alert ? 'text-rose-700' : 'text-slate-800'}`}>{current.status.text}</b>
           ) : (
