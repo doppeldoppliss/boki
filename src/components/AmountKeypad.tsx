@@ -22,6 +22,12 @@ export interface KeypadClient {
   enter: () => boolean
 }
 
+/**
+ * アプリのキーを使うか。2026-12-11 に iPhone で「2つ目の欄に打てない・数値が入らない」と報告があり、原因を調べ終えるまで止めている
+ * （スマホは前と同じく端末の数字のキーボードに戻る。docs/plan.md 6章59）
+ */
+export const APP_KEYPAD_ENABLED = false
+
 let client: KeypadClient | null = null
 const listeners = new Set<() => void>()
 

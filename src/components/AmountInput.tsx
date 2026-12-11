@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { type FormulaResult, evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, parseAmount } from '../domain/amount'
 import type { Mark } from '../domain/scoring'
-import { releaseKeypadClient, setKeypadClient } from './AmountKeypad'
+import { APP_KEYPAD_ENABLED, releaseKeypadClient, setKeypadClient } from './AmountKeypad'
 import { useCalculatorKeypad, useWideScreen } from './Calculator'
 
 interface Props {
@@ -48,7 +48,7 @@ export function AmountInput({
   const keypad = useCalculatorKeypad()
   // スマホで電卓を開いていないときは、アプリのキーで打つ（docs/plan.md 6章59）
   const wide = useWideScreen()
-  const appKeys = !wide && !keypad && !readOnly
+  const appKeys = APP_KEYPAD_ENABLED && !wide && !keypad && !readOnly
   const inputRef = useRef<HTMLInputElement>(null)
   const [focused, setFocused] = useState(false)
   // 式の答えを入れたあとに次の欄へ進むとき、入れた答えを知っている新しい onEnter を呼ぶため
