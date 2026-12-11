@@ -1,5 +1,6 @@
 import { Link, NavLink, Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { useAppUpdate } from '../hooks/useAppUpdate'
+import { AmountKeypad } from './AmountKeypad'
 
 // 2つ目はホームのボタンと同じ名前にする（同じ画面を別の名前で呼ばない）
 const tabs = [
@@ -34,6 +35,7 @@ export function Layout() {
 
       <main className="flex-1 px-4 py-4 pb-28">
         <Outlet />
+        <AmountKeypad />
       </main>
       {/* 画面を変えたら、いちばん上から見せる（「戻る」では前の位置にもどる） */}
       <ScrollRestoration />

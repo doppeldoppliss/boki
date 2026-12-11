@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
-import { evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, parseAmount } from '../domain/amount'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type FormulaResult, evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, parseAmount } from '../domain/amount'
 import type { Mark } from '../domain/scoring'
-import { useCalculatorKeypad } from './Calculator'
+import { releaseKeypadClient, setKeypadClient } from './AmountKeypad'
+import { useCalculatorKeypad, useWideScreen } from './Calculator'
 
 interface Props {
   value: number | null
@@ -26,7 +27,8 @@ interface Props {
 /**
  * 金額の入力欄。数字キーボードを出し、3桁区切りで表示する。
  * 「600*0.2」のように式を打つと、計算した答えを下に出し、Enter（または欄を離れる）でその答えを入れる
- * （PCで電卓の窓と欄を行き来しなくてよいように。2026-12-08 本人の希望。docs/plan.md 6章44）
+ * （PCで電卓の窓と欄を行き来しなくてよいように。2026-12-08 本人の希望。docs/plan.md 6章44）。
+ * スマホ（幅768px未満）では、端末のキーボードのかわりにアプリのキー（AmountKeypad）を出し、同じように式を打てる（6章59）
  */
 export function AmountInput({
   value,
@@ -44,6 +46,11 @@ export function AmountInput({
   const ok = mark === 'ok'
   // スマホで電卓を開いているあいだは、欄を押してもキーボードを出さない（電卓で打って「欄に入れる」。docs/plan.md 6章45）
   const keypad = useCalculatorKeypad()
+  // スマホで電卓を開いていないときは、アプリのキーで打つ（docs/plan.md 6章59）
+  const wide = useWideScreen()
+  const appKeys = !wide && !keypad && !readOnly
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [focused, setFocused] = useState(false)
   // 式の答えを入れたあとに次の欄へ進むとき、入れた答えを知っている新しい onEnter を呼ぶため
   const onEnterRef = useRef(onEnter)
   onEnterRef.current = onEnter
@@ -89,11 +96,43 @@ export function AmountInput({
     setFormula(null)
     return true
   }
+  /**
+   * Enter（アプリのキーの「次へ」も）。式を打っているときは、答えを入れて、そのまま次の欄へ進む（以前は答えを入れるだけで、
+   * 次へはもう一度 Enter だった。2026-12-09 本人の希望で1回に）。入れた答えが画面に入ってから進む（最後の欄なら、その答えで採点するように）。
+   * 受けなかったら false
+   */
+  const pressEnter = (): boolean => {
+    if (formula !== null) {
+      if (commit() && onEnter) window.setTimeout(() => onEnterRef.current?.(), 0)
+      return true
+    }
+    if (!onEnter) return false
+    onEnter()
+    return true
+  }
+  const enterLabel = enterKeyHint === 'done' ? '解答' : '次へ'
+  const text = composing ?? formula ?? (value === null ? '' : formatAmount(value))
+  const status = notice
+    ? { text: '答えはすべて0以上の整数です。小数点やマイナスは入れられません。', alert: true }
+    : result && showResult
+      ? statusOf(result, appKeys ? `「${enterLabel}」` : 'Enter ')
+      : null
+  // アプリのキーに、この欄を渡す（描くたびに新しい中身で。離れたら外す）
+  useLayoutEffect(() => {
+    const input = inputRef.current
+    if (!appKeys || !focused || !input) {
+      releaseKeypadClient(input)
+      return
+    }
+    setKeypadClient({ input, label, text, status, enterLabel, type: accept, enter: pressEnter })
+  })
+  useEffect(() => () => releaseKeypadClient(inputRef.current), [])
   return (
     <>
       <input
+        ref={inputRef}
         type="text"
-        inputMode={keypad ? 'none' : 'numeric'}
+        inputMode={keypad || appKeys ? 'none' : 'numeric'}
         data-amount=""
         autoComplete="off"
         enterKeyHint={enterKeyHint}
@@ -102,7 +141,7 @@ export function AmountInput({
         placeholder={readOnly ? '未入力' : placeholder}
         readOnly={readOnly}
         tabIndex={readOnly ? -1 : undefined}
-        value={composing ?? formula ?? (value === null ? '' : formatAmount(value))}
+        value={text}
         onCompositionStart={(e) => {
           composingRef.current = true
           setComposing(e.currentTarget.value)
@@ -120,7 +159,9 @@ export function AmountInput({
           }
           accept(text)
         }}
+        onFocus={() => setFocused(true)}
         onBlur={() => {
+          setFocused(false)
           // 計算できない式のまま離れたら、式を消して前の値にもどす
           if (formula !== null && !commit()) setFormula(null)
         }}
@@ -157,14 +198,7 @@ export function AmountInput({
           }
           // 式を打っているときの Enter は、答えを入れて、そのまま次の欄へ進む（以前は答えを入れるだけで、次へはもう一度 Enter だった。
           // 2026-12-09 本人の希望で1回に）。入れた答えが画面に入ってから進む（最後の欄なら、その答えで採点するように）
-          if (formula !== null) {
-            e.preventDefault()
-            if (commit() && onEnter) window.setTimeout(() => onEnterRef.current?.(), 0)
-            return
-          }
-          if (!onEnter) return
-          e.preventDefault()
-          onEnter()
+          if (pressEnter()) e.preventDefault()
         }}
         className={`h-12 min-w-0 rounded-lg px-3 text-right text-base tabular-nums outline-none ${
           wrong
@@ -174,26 +208,26 @@ export function AmountInput({
               : 'border border-slate-300 bg-white'
         } ${readOnly ? '' : 'focus:border-brand-600 focus:ring-2 focus:ring-brand-600/30'} ${className}`}
       />
-      {result && showResult && (
-        <span role="status" className="fixed inset-x-4 bottom-28 z-30 mx-auto max-w-sm rounded-lg bg-slate-800 px-3 py-2 text-center text-sm text-white shadow-lg tabular-nums">
-          {'value' in result ? (
-            // 打ちかけの式は、そこまでの暫定の値を出す（「4000+」→ 4,000）。
-            // マイナスだったことを見せて、欄には符号を外した数を入れる（向きを決める手がかりに。docs/plan.md 6章44）
-            <>
-              ＝ {result.negative ? '−' : ''}
-              {formatAmount(result.value)}（{result.partial ? '式の途中。' : ''}
-              {result.negative ? `マイナス。Enter で ${formatAmount(result.value)} を入れる` : 'Enter で入れる'}）
-            </>
-          ) : (
-            <>{result.error}</>
-          )}
-        </span>
-      )}
-      {notice && (
-        <span role="alert" className="fixed inset-x-4 bottom-28 z-30 mx-auto max-w-sm rounded-lg bg-slate-800 px-3 py-2 text-center text-sm text-white shadow-lg">
-          答えはすべて0以上の整数です。小数点やマイナスは入れられません。
+      {/* スマホでアプリのキーを出しているときは、答え・知らせはキーの上の行に出す */}
+      {status && !(appKeys && focused) && (
+        <span
+          role={status.alert ? 'alert' : 'status'}
+          className="fixed inset-x-4 bottom-28 z-30 mx-auto max-w-sm rounded-lg bg-slate-800 px-3 py-2 text-center text-sm text-white shadow-lg tabular-nums"
+        >
+          {status.text}
         </span>
       )}
     </>
   )
+}
+
+/**
+ * 式の答えの知らせ。打ちかけの式は、そこまでの暫定の値を出す（「4000+」→ 4,000）。
+ * マイナスだったことを見せて、欄には符号を外した数を入れる（向きを決める手がかりに。docs/plan.md 6章44）
+ */
+function statusOf(result: FormulaResult, enter: string): { text: string; alert?: boolean } {
+  if (!('value' in result)) return { text: result.error }
+  const shown = `＝ ${result.negative ? '−' : ''}${formatAmount(result.value)}`
+  const how = result.negative ? `マイナス。${enter}で ${formatAmount(result.value)} を入れる` : `${enter}で入れる`
+  return { text: `${shown}（${result.partial ? '式の途中。' : ''}${how}）` }
 }

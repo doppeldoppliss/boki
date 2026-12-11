@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { evaluateFormula, hasNonIntegerMark, isFormula } from './amount'
+import { evaluateFormula, hasNonIntegerMark, isFormula, parseAmount, typeKeypadKey } from './amount'
 
 describe('hasNonIntegerMark（小数点・マイナスの記号）', () => {
   it('小数点とマイナスの記号（半角・全角・△▲）を見つける', () => {
@@ -61,5 +61,40 @@ describe('isFormula・evaluateFormula（答えの欄での計算）', () => {
     for (const text of ['(', '-', '((', '10/3+']) {
       expect(evaluateFormula(text)).toEqual({ error: '式が途中です', incomplete: true })
     }
+  })
+})
+
+describe('typeKeypadKey（スマホの金額の欄のキー）', () => {
+  it('数字・00・小数点・かっこは後ろに足す', () => {
+    expect(typeKeypadKey('', '6')).toBe('6')
+    expect(typeKeypadKey('6', '00')).toBe('600')
+    expect(typeKeypadKey('600×0', '.')).toBe('600×0.')
+    expect(typeKeypadKey('', '(')).toBe('(')
+    expect(typeKeypadKey('(100＋200', ')')).toBe('(100＋200)')
+  })
+  it('3桁区切りで表示している数にも続けて打てる（カンマは読むときに外れる）', () => {
+    expect(parseAmount(typeKeypadKey('1,200', '5'))).toBe(12005)
+    expect(evaluateFormula(typeKeypadKey(typeKeypadKey('1,200', '×'), '3'))).toEqual({ value: 3600 })
+  })
+  it('⌫ は最後の1文字を消す', () => {
+    expect(typeKeypadKey('600×', 'BS')).toBe('600')
+    expect(parseAmount(typeKeypadKey('1,200', 'BS'))).toBe(120)
+    expect(typeKeypadKey('', 'BS')).toBe('')
+  })
+  it('演算を続けて押すと、前の演算と入れかえる', () => {
+    expect(typeKeypadKey('600＋', '×')).toBe('600×')
+    expect(typeKeypadKey('600×', '−')).toBe('600−')
+  })
+  it('空の欄では ＋×÷ を受けず、− は受ける', () => {
+    expect(typeKeypadKey('', '＋')).toBe('')
+    expect(typeKeypadKey('', '×')).toBe('')
+    expect(typeKeypadKey('', '÷')).toBe('')
+    expect(typeKeypadKey('', '−')).toBe('−')
+  })
+  it('キーで打った式は、欄と同じく計算できる', () => {
+    const keys = ['6', '00', '0', '×', '6', '÷', '1', '2'] as const
+    const text = keys.reduce<string>((t, k) => typeKeypadKey(t, k), '')
+    expect(text).toBe('6000×6÷12')
+    expect(evaluateFormula(text)).toEqual({ value: 3000 })
   })
 })

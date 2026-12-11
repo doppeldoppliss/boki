@@ -99,7 +99,7 @@ const SIZE_STEP = 60
 const EDGE = 8
 
 /** 幅768px以上（PC・タブレット）かどうか。電卓を、動かせる・大きさを変えられる窓にする */
-function useWideScreen(): boolean {
+export function useWideScreen(): boolean {
   const query = '(min-width: 768px)'
   const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches)
   useEffect(() => {

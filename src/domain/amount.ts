@@ -139,3 +139,24 @@ export function evaluateFormula(text: string): FormulaResult {
   // + 0 は「-0」を 0 にそろえるため
   return rounded < 0 ? { value: -rounded, negative: true } : { value: rounded + 0 }
 }
+
+/** スマホの金額の欄で、端末のキーボードのかわりに出すキー（docs/plan.md 6章59） */
+export type KeypadKey = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '00' | '.' | '＋' | '−' | '×' | '÷' | '(' | ')' | 'BS'
+
+const KEYPAD_OPS = ['＋', '−', '×', '÷'] as const
+
+/**
+ * 欄の文字に、押したキーを足した文字を返す（欄に打ったのと同じように読ませる。式なら式として計算する）。
+ * - ⌫（BS）は最後の1文字を消す（3桁区切りのカンマは数字に読むときに外れるので、そのまま消してよい）
+ * - 演算（＋−×÷）を続けて押したら、前の演算と入れかえる（電卓と同じ）。空の欄では ＋×÷ は受けない
+ */
+export function typeKeypadKey(text: string, key: KeypadKey): string {
+  if (key === 'BS') return text.slice(0, -1)
+  const isOp = (KEYPAD_OPS as readonly string[]).includes(key)
+  if (isOp) {
+    if (text === '' && key !== '−') return text
+    const last = text.slice(-1)
+    if ((KEYPAD_OPS as readonly string[]).includes(last)) return text.slice(0, -1) + key
+  }
+  return text + key
+}
