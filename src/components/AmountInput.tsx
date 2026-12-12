@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { type FormulaResult, caretIndex, evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, parseAmount, readDigits, readTyped } from '../domain/amount'
 import type { Mark } from '../domain/scoring'
-import { APP_KEYPAD_ENABLED, KEYPAD_ENTER_LABEL, refreshKeypad, registerKeypadInput, unregisterKeypadInput } from './AmountKeypad'
+import { APP_KEYPAD_ENABLED, KEYPAD_ENTER_LABEL, keypadKeepsFocus, refreshKeypad, registerKeypadInput, unregisterKeypadInput } from './AmountKeypad'
 import { useCalculatorKeypad } from './Calculator'
 import { useTouchScreen, useWideScreen } from './device'
 import { SETTLE_EVENT, type SettleDetail } from './settleFormula'
@@ -247,7 +247,9 @@ export function AmountInput({
           }
           acceptTyped(e.target, native.inputType === 'deleteContentBackward' ? 'backward' : native.inputType === 'deleteContentForward' ? 'forward' : null)
         }}
-        onBlur={() => {
+        onBlur={(e) => {
+          // スマホで、キーを打つつもりでまわりに触って外れただけなら、何もしない（キーは閉じず、すぐ欄に戻る。docs/plan.md 6章74）
+          if (appKeys && keypadKeepsFocus(e.currentTarget, e.relatedTarget)) return
           // 直している途中の先頭の0は、欄を離れたら落とす（「0,500」→「500」）
           setDraft(null)
           // 計算できない式のまま離れたら、式を消して前の値にもどす

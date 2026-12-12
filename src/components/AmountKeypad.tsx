@@ -23,7 +23,7 @@ import { createPortal, flushSync } from 'react-dom'
 import { useLocation } from 'react-router'
 import { type KeypadKey, caretIndex, moveCaret, typeKeypadKeyAt } from '../domain/amount'
 import { setBottomSpace } from './bottomSpace'
-import { type Box, nearestKey, releasedOnKey } from './keypadTaps'
+import { type Box, isStrayTouch, nearestKey, releasedOnKey } from './keypadTaps'
 
 /** キーで打てる欄（AmountInput が、描くたびに新しい中身で登録する） */
 export interface KeypadClient {
@@ -112,10 +112,62 @@ export function unregisterKeypadInput(input: HTMLInputElement): void {
   }
 }
 
+/** 最後に画面に触った所（欄からフォーカスが外れたのが、押しそこないかを決めるのに使う。docs/plan.md 6章74） */
+let lastTouch: { y: number; at: number; target: Element | null; key: string | null } | null = null
+/** この時間より前に触った所は、フォーカスが外れたこととは関係がないとみる（ms） */
+const STRAY_TOUCH_MS = 700
+/** キーのほかの、押せる物 */
+const CONTROL = 'button:not(:disabled), a[href], input, select, textarea, summary, label, [role="button"]'
+
+/**
+ * キーで打っている欄からフォーカスが外れたとき、キーを閉じずに欄へ戻すか（2026-12-13 本人の報告。docs/plan.md 6章74）。
+ * キーを打つつもりで、キーのまわり（板の文字、下の帯の余白、押せない状態の「解答する」など）に触ると、欄からフォーカスが外れてキーが閉じていた。
+ * 欄（AmountInput）も、離れたときの片づけ（打ちかけの式を捨てるなど）の前にこれを見る
+ */
+export function keypadKeepsFocus(input: HTMLInputElement, related: EventTarget | null): boolean {
+  // ほかの欄・ボタンへフォーカスが移った：そのまま
+  if (related !== null || input !== active || lastTouch === null) return false
+  if (performance.now() - lastTouch.at > STRAY_TOUCH_MS) return false
+  const panel = document.querySelector('[data-keypad-panel]')
+  if (!panel) return false
+  return isStrayTouch({
+    y: lastTouch.y,
+    panelTop: panel.getBoundingClientRect().top,
+    key: lastTouch.key,
+    onControl: lastTouch.key === null && lastTouch.target?.closest(CONTROL) != null,
+  })
+}
+
 if (typeof document !== 'undefined') {
   document.addEventListener('focusin', refresh)
+  // 触った所を覚える（ボタンなどの処理より先に）。押せない状態のボタンは、指の知らせ（pointerdown）が来ない端末があるので、touchstart も見る
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      lastTouch = { y: e.clientY, at: performance.now(), target: e.target instanceof Element ? e.target : null, key: null }
+    },
+    true,
+  )
+  document.addEventListener(
+    'touchstart',
+    (e) => {
+      const t = e.changedTouches[0]
+      // 同じ押しの pointerdown をもう覚えていれば、そのまま（どのキーかも覚えているので、上書きしない）
+      if (!t || (lastTouch !== null && performance.now() - lastTouch.at < 80)) return
+      lastTouch = { y: t.clientY, at: performance.now(), target: e.target instanceof Element ? e.target : null, key: null }
+    },
+    { capture: true, passive: true },
+  )
   // 欄から欄へ移るときは、前の欄の blur のあとに次の欄の focus が来るので、少し待ってから決める（キーを一瞬閉じない）
-  document.addEventListener('focusout', () => window.setTimeout(refresh, 0))
+  document.addEventListener('focusout', (e) => {
+    const input = registered(e.target instanceof Element ? e.target : null)
+    // 押しそこないで外れたら、キーを閉じずに欄へ戻す
+    const back = input !== null && keypadKeepsFocus(input, e.relatedTarget) ? input : null
+    window.setTimeout(() => {
+      if (back && clients.has(back) && back.isConnected && registered(document.activeElement) === null) back.focus({ preventScroll: true })
+      refresh()
+    }, 0)
+  })
   // ロックから戻ったときなど、フォーカスの知らせが届かないことがあるので、見直す
   document.addEventListener('visibilitychange', () => window.setTimeout(refresh, 0))
   window.addEventListener('pageshow', () => window.setTimeout(refresh, 0))
@@ -330,6 +382,7 @@ export function AmountKeypad() {
     <div
       ref={panelRef}
       role="group"
+      data-keypad-panel=""
       aria-label="金額を打つキー"
       style={{ bottom: barHeight }}
       // キーを押しても欄のフォーカスを外さない（外れると、キーが閉じてしまう）
@@ -383,7 +436,7 @@ export function AmountKeypad() {
       </div>
       <div
         // 数字や記号のキーを長押しして、そのまま左右になぞると、カーソルが動く。なぞっているあいだ、ページが動かないように touch-none
-        className={`grid touch-none grid-cols-5 gap-1.5 [-webkit-touch-callout:none] ${cursorMode ? '[&>button]:opacity-40' : ''}`}
+        className={`relative grid touch-none grid-cols-5 gap-1.5 [-webkit-touch-callout:none] ${cursorMode ? '[&>button]:opacity-40' : ''}`}
         onPointerDown={(e) => {
           pointerAt.current = performance.now()
           // 前の指がまだ離れていなければ、そのキーを先に打つ（両手で速く打つと、前の指を離す前に次の指が着く。順番どおりに入るように）。
@@ -391,9 +444,11 @@ export function AmountKeypad() {
           for (const [id, t] of [...touches.current]) finishTouch(id, !t.armed)
           const buttons = [...e.currentTarget.querySelectorAll<HTMLElement>('button[data-key]')]
           const boxes = buttons.map((b) => ({ key: b.dataset.key as PadKey, box: b.getBoundingClientRect() }))
-          // キーとキーのすき間を押したときは、いちばん近いキー
+          // キーとキーのすき間・キーのまわりの余白を押したときは、いちばん近いキー
           const key = nearestKey(boxes, e.clientX, e.clientY)
           if (!key) return
+          // どのキーとして受けたかを覚える（このあと欄からフォーカスが外れても、押しそこないなら閉じないため）
+          if (lastTouch) lastTouch.key = key
           if (!target()) {
             // 打つ欄にフォーカスがない（ロックから戻った直後など）：キーを閉じる
             refresh()
@@ -477,6 +532,9 @@ export function AmountKeypad() {
           finishTouch(e.pointerId, false)
         }}
       >
+        {/* キーのまわり（左右の余白、上のすき間、いちばん下の段と下の帯のボタンとのあいだ）も、キーを押したものとして受ける。
+            前は、いちばん下の段を11px下にずれて押すと、キーの板の外（下の帯）に当たって欄からフォーカスが外れ、キーが閉じていた（docs/plan.md 6章74） */}
+        <div aria-hidden="true" className="absolute -inset-x-3 -top-1.5 -bottom-[19px] -z-10" />
         {KEYS.map(({ key, label, tone }) => (
           <button
             key={key}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { KEY_GAP_REACH_PX, RELEASE_REACH_PX, distanceToBox, nearestKey, releasedOnKey } from './keypadTaps'
+import { KEY_REACH_PX, RELEASE_REACH_PX, distanceToBox, isStrayTouch, nearestKey, releasedOnKey } from './keypadTaps'
 
 // 幅60・高さ44のキーを、6pxのすき間で横に2つ、その下に1つ
 const seven = { key: '7', box: { left: 0, top: 0, right: 60, bottom: 44 } }
@@ -34,8 +34,16 @@ describe('nearestKey（押した点のキー。docs/plan.md 6章73）', () => {
     expect(nearestKey(keys, 30, 49)).toBe('4')
   })
 
+  it('キーのまわりの余白（左右・上・下の帯とのあいだ）を押しても、いちばん近いキー（docs/plan.md 6章74）', () => {
+    // 4 の19px下（下の帯のボタンの手前まで）
+    expect(nearestKey(keys, 30, 94 + 19)).toBe('4')
+    // 7 の左の余白、上の余白
+    expect(nearestKey(keys, -12, 20)).toBe('7')
+    expect(nearestKey(keys, 100, -6)).toBe('8')
+  })
+
   it('どのキーからも遠ければ null', () => {
-    expect(nearestKey(keys, 126 + KEY_GAP_REACH_PX + 1, 20)).toBeNull()
+    expect(nearestKey(keys, 126 + KEY_REACH_PX + 1, 20)).toBeNull()
     expect(nearestKey(keys, 100, 80)).toBeNull()
     expect(nearestKey([], 10, 10)).toBeNull()
   })
@@ -52,5 +60,34 @@ describe('releasedOnKey（指を離したときに打つか。docs/plan.md 6章7
   it('大きくずらして離したら打たない（押しまちがいの取り消し）', () => {
     expect(releasedOnKey(seven.box, 60 + RELEASE_REACH_PX + 1, 20)).toBe(false)
     expect(releasedOnKey(seven.box, 30, 44 + 40)).toBe(false)
+  })
+})
+
+describe('isStrayTouch（欄からフォーカスが外れたのが、押しそこないか。docs/plan.md 6章74）', () => {
+  const panelTop = 490
+
+  it('数字・記号・⌫ のキーを押したあとに外れたら、押しそこない（キーを閉じない）', () => {
+    expect(isStrayTouch({ y: 700, panelTop, key: '0', onControl: false })).toBe(true)
+    expect(isStrayTouch({ y: 560, panelTop, key: 'BS', onControl: false })).toBe(true)
+  })
+
+  it('「入力」のあとは、アプリが欄を離すことがあるので、そのまま', () => {
+    expect(isStrayTouch({ y: 710, panelTop, key: 'ENTER', onControl: false })).toBe(false)
+  })
+
+  it('押せる物（「閉じる」「わからない」、科目の欄など）を押したなら、そのまま', () => {
+    expect(isStrayTouch({ y: 510, panelTop, key: null, onControl: true })).toBe(false)
+    expect(isStrayTouch({ y: 780, panelTop, key: null, onControl: true })).toBe(false)
+  })
+
+  it('キーの板の上の縁より下の、押せない所（板の文字、下の帯の余白、押せない状態の「解答する」）なら押しそこない', () => {
+    expect(isStrayTouch({ y: 500, panelTop, key: null, onControl: false })).toBe(true)
+    expect(isStrayTouch({ y: 775, panelTop, key: null, onControl: false })).toBe(true)
+    expect(isStrayTouch({ y: panelTop, panelTop, key: null, onControl: false })).toBe(true)
+  })
+
+  it('板より上（問題文など）を押したなら、閉じるために押した', () => {
+    expect(isStrayTouch({ y: 489, panelTop, key: null, onControl: false })).toBe(false)
+    expect(isStrayTouch({ y: 200, panelTop, key: null, onControl: false })).toBe(false)
   })
 })

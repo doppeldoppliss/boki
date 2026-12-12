@@ -14,8 +14,11 @@ export interface Box {
   bottom: number
 }
 
-/** キーとキーのすき間（6px）を押しても、いちばん近いキーとして受ける幅（px） */
-export const KEY_GAP_REACH_PX = 6
+/**
+ * キーの外（キーとキーのすき間、キーの左右・上の余白、いちばん下の段と下の帯のボタンとのあいだ）を押しても、いちばん近いキーとして受ける幅（px）。
+ * 2026-12-13、6px から広げた（docs/plan.md 6章74）。いちばん下の段のキーを11px下にずれて押すと、キーの板の外に当たって、キーが閉じていた
+ */
+export const KEY_REACH_PX = 20
 /** 押したキーからこれより遠くで指を離したら、打たない（押しまちがいを、指をずらして取り消せるように。キーの高さの半分ほど）（px） */
 export const RELEASE_REACH_PX = 24
 
@@ -27,13 +30,37 @@ export function distanceToBox(box: Box, x: number, y: number): number {
 }
 
 /** 押した点にあるキー。キーの外でも、reach までの近さならいちばん近いキー（すき間を押したとき）。なければ null */
-export function nearestKey<T>(keys: readonly { key: T; box: Box }[], x: number, y: number, reach = KEY_GAP_REACH_PX): T | null {
+export function nearestKey<T>(keys: readonly { key: T; box: Box }[], x: number, y: number, reach = KEY_REACH_PX): T | null {
   let best: { key: T; distance: number } | null = null
   for (const { key, box } of keys) {
     const distance = distanceToBox(box, x, y)
     if (distance <= reach && (best === null || distance < best.distance)) best = { key, distance }
   }
   return best === null ? null : best.key
+}
+
+/** 欄からフォーカスが外れたとき、その直前に触った所 */
+export interface BlurTouch {
+  /** 触った点の高さ（画面の上から） */
+  y: number
+  /** キーの板の上の縁の高さ */
+  panelTop: number
+  /** キーとして受けたときの、そのキー（キーのまわりを押したときも）。キーでなければ null */
+  key: string | null
+  /** キーのほかの、押せる物（ボタン・リンク・ほかの欄など）の上だったか */
+  onControl: boolean
+}
+
+/**
+ * 欄からフォーカスが外れたのが、押しそこない（キーを打つつもりで、まわりに触った）によるものか。そうなら、キーを閉じずに欄へ戻す（docs/plan.md 6章74）。
+ * - キーを押した：「入力」のあとは、アプリが欄を離すことがある（最後の欄）ので、そのまま。ほかのキーなら押しそこない
+ * - 押せる物（「閉じる」「わからない」、科目の欄など）を押した：わざと押したので、そのまま
+ * - それ以外：キーの板の上の縁より下（板の文字の所、下の帯の余白、押せない状態の「解答する」）なら押しそこない。上（問題文など）なら、閉じるために押した
+ */
+export function isStrayTouch(touch: BlurTouch): boolean {
+  if (touch.key !== null) return touch.key !== 'ENTER'
+  if (touch.onControl) return false
+  return touch.y >= touch.panelTop
 }
 
 /** 指を離した点が、押したキーの上か、そのまわり（reach まで）か。そうなら打つ */
