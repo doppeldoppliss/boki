@@ -1,9 +1,11 @@
 import { Link, useNavigate } from 'react-router'
 import { InstallHint } from '../components/InstallHint'
 import { allQuestions, questionById, sisterUnits, topicById } from '../data'
+import { weeklyDrills } from '../domain/examFlow'
 import { EXAM_PARTS, normalizeParts, partNames } from '../domain/examPart'
 import { daysBetween, studyDay, sweepStaleDay } from '../domain/leitner'
-import { CATCH_UP_DAY, EXAM_DAY, EXAM_DAY_TENTATIVE, GOAL_DAY, LAP_DAY, dailyPace, firstCorrectDays } from '../domain/pace'
+import { CATCH_UP_DAY, EXAM_DAY, EXAM_DAY_TENTATIVE, GOAL_DAY, LAP_DAY, dailyPace, firstCorrectDays, paceForecast } from '../domain/pace'
+import type { PaceForecast } from '../domain/pace'
 import type { SessionState, SetupOptions } from '../domain/records'
 import { REVIEW_LIMIT, beginEndless, initialSetup, matchSetup, nextNewTopic, pickForReview, playable } from '../domain/session'
 import {
@@ -31,6 +33,20 @@ function monthDay(day: string): string {
 /** 切り捨てで出す（69.6％を「70％」と出すと、70％未満の色と食い違うため） */
 export function percent(value: number | null): string {
   return value === null ? '—' : `${Math.floor(value * 100)}％`
+}
+
+/** 直近のペースの見込みを1〜2文で（docs/plan.md 6章71）。target は今日の目安 */
+export function forecastText(f: PaceForecast, target: number): string {
+  if (f.solved === 0) {
+    return `この${f.days}日は、新しく正解した問題がありません。このままだと、${monthDay(f.deadline)}に${f.left}問が残ります。`
+  }
+  const perDay = Math.round((f.solved / f.days) * 10) / 10
+  const pace = `この${f.days}日のペース（1日 約${perDay}問）`
+  if (f.left > 0 || f.finishDay === null) {
+    return `${pace}だと、${monthDay(f.deadline)}に約${f.left}問が残ります。間に合わせるには、1日${target}問です。`
+  }
+  const margin = daysBetween(f.finishDay, f.deadline)
+  return `${pace}なら、${monthDay(f.finishDay)}ごろに全問を一度は正解できます（${margin === 0 ? '期限の日' : `期限の${monthDay(f.deadline)}の${margin}日前`}）。`
 }
 
 /** 学習カレンダーのマスの色（その日に解いた回数で濃くする） */
@@ -83,6 +99,10 @@ export function HomeScreen() {
   const attemptsByUnit = unitAttempts(data.attempts, pool, sisterUnits)
   // 1日の目安は「一度でも正解した問題」で数える（まちがえた問題は、復習で正解したときに進む。docs/plan.md 6章15）
   const pace = dailyPace(units, attemptsByUnit, today)
+  // 直近のペースで期限に間に合うか（目安は毎日出し直すので、遅れは目安からは見えない。docs/plan.md 6章71）
+  const forecast = paceForecast(units, attemptsByUnit, today)
+  // 今週解いた大問まるごとの本数（目安は週3本。docs/plan.md 6章71）
+  const drills = weeklyDrills(data.examAttempts, today)
   const solvedToday = pace?.done ?? 0
   const solveLeft = pace ? Math.max(0, pace.target - pace.done) : 0
   const dayDone = boxes.due === 0 && solveLeft === 0
@@ -202,6 +222,11 @@ export function HomeScreen() {
         <span className="min-w-0 flex-1">
           <span className="block font-bold">大問まるごと・模試</span>
           <span className="block text-sm text-slate-500">本試験と同じ形で、大問1つ分や90分の通しを解いて点を出す</span>
+          <span className="mt-1 block text-sm tabular-nums">
+            今週：大問 <b>{drills.drills}</b>
+            {drills.target !== null && <>／{drills.target}</>}本{drills.mocks > 0 && <>・模試 {drills.mocks}回</>}
+            {drills.target !== null && <span className="ml-1 text-xs text-slate-500">（目安は週{drills.target}本）</span>}
+          </span>
         </span>
         <span className="shrink-0 text-brand-700" aria-hidden="true">›</span>
       </Link>
@@ -260,6 +285,9 @@ export function HomeScreen() {
           <div className="mt-1 h-2 overflow-hidden rounded bg-slate-100">
             <div className="h-full bg-brand-600" style={{ width: `${(solvedRate ?? 0) * 100}%` }} />
           </div>
+          {forecast && pace && (
+            <p className={`mt-2 text-sm ${forecast.left > 0 ? 'text-amber-700' : 'text-slate-600'}`}>{forecastText(forecast, pace.target)}</p>
+          )}
         </div>
         <div className="mt-4">
           <div className="flex items-baseline justify-between text-sm">

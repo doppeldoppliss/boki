@@ -1,5 +1,7 @@
 // 模試・大問まるごとの一覧と受験の流れ（docs/plan.md 6章28）。画面から独立した純粋関数。
+import { GOAL_DAY } from './examDay'
 import { isMockSetId } from './examScore'
+import { addDays, studyDay } from './leitner'
 import type { ExamAttempt } from './records'
 import { shuffle } from './session'
 import type { ExamSet, MockExam, SetPart } from './types'
@@ -112,4 +114,40 @@ export function seededRandom(seed: string): () => number {
 /** 選択肢の並び（受験ごと・問いごとに決まる） */
 export function choiceOrder(choices: readonly string[], attemptUid: string, questionId: string): string[] {
   return shuffle(choices, seededRandom(`${attemptUid}:${questionId}`))
+}
+
+/** 大問まるごとを1週間に解く目安（docs/plan.md 1章「学習のマイルストーン」・6章64） */
+export const DRILL_WEEKLY_TARGET = 3
+/** 週3本の目安を出しはじめる週（12月後半から。月曜日） */
+export const DRILL_WEEKLY_FROM = '2026-12-14'
+
+export interface WeeklyDrills {
+  /** 今週の月曜日（学習日） */
+  weekStart: string
+  /** 今週、最後まで解いて提出した大問まるごとの本数（同じセットの2回目も1本） */
+  drills: number
+  /** 今週、提出した模試の回数 */
+  mocks: number
+  /** 今週の目安（本）。目安を出す前の週と、3月31日を過ぎた週は null */
+  target: number | null
+}
+
+/**
+ * 今週（月曜始まり。学習カレンダーと同じ）に提出した大問まるごと・模試を数える（docs/plan.md 6章71）。
+ * 提出した日は、一問一答と同じ学習日（午前4時に日付が変わる）で数える。途中のものは数えない
+ */
+export function weeklyDrills(attempts: readonly ExamAttempt[], today: string): WeeklyDrills {
+  // 0＝日曜 … 6＝土曜。月曜始まりにずらす
+  const weekday = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7
+  const weekStart = addDays(today, -weekday)
+  const thisWeek = finishedAttempts(attempts).filter((a) => {
+    const day = studyDay(new Date(a.finishedAt as string))
+    return day >= weekStart && day <= today
+  })
+  return {
+    weekStart,
+    drills: thisWeek.filter((a) => a.kind === 'drill').length,
+    mocks: thisWeek.filter((a) => a.kind === 'mock').length,
+    target: weekStart >= DRILL_WEEKLY_FROM && weekStart <= GOAL_DAY ? DRILL_WEEKLY_TARGET : null,
+  }
 }

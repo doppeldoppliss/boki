@@ -1,7 +1,7 @@
 // 学習記録をまとめて読み込む。画面はこのフックと repo だけを通して記録に触る。
 import { useCallback, useEffect, useState } from 'react'
 import type { CardState } from '../domain/leitner'
-import type { Attempt, Flag, SessionState, StudySettings } from '../domain/records'
+import type { Attempt, ExamAttempt, Flag, SessionState, StudySettings } from '../domain/records'
 import { allQuestions, sisterUnits } from '../data'
 import { shareSisterCards } from '../domain/sisters'
 import { repo } from '../storage'
@@ -23,17 +23,20 @@ export interface StudyData {
   flags: Flag[]
   settings: StudySettings
   session: SessionState | null
+  /** 大問まるごと・模試の記録（ホームの「今週の本数」に使う） */
+  examAttempts: ExamAttempt[]
 }
 
 export async function loadStudyData(): Promise<StudyData> {
-  const [cards, attempts, flags, settings, session] = await Promise.all([
+  const [cards, attempts, flags, settings, session, examAttempts] = await Promise.all([
     loadCards(),
     repo.getAttempts(),
     repo.getFlags(),
     repo.getSettings(),
     repo.getSession(),
+    repo.getExamAttempts(),
   ])
-  return { cards, attempts, flags, settings, session }
+  return { cards, attempts, flags, settings, session, examAttempts }
 }
 
 /** data が null のあいだは読み込み中。error は保存領域が使えないときなど */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CATCH_UP_DAY, EXAM_DAY, GOAL_DAY, LAP_DAY, dailyPace, dayMilestone, firstCorrectDays, firstSolveDay, paceDeadline, progressAfter, solvedUnitKeys } from './pace'
+import { CATCH_UP_DAY, EXAM_DAY, GOAL_DAY, LAP_DAY, dailyPace, dayMilestone, firstCorrectDays, firstSolveDay, paceDeadline, paceForecast, progressAfter, solvedUnitKeys } from './pace'
 import { makeAttempt, makeCard, makeQuestion } from './testing'
 
 const pool = Array.from({ length: 10 }, (_, i) => makeQuestion(`Q${i}`))
@@ -146,5 +146,69 @@ describe('progressAfter・dayMilestone（解く画面の今日の進み具合）
     expect(dayMilestone({ ...start, dueLeft: 0 }, { ...start, dueLeft: 0, done: 2 })).toBe('goal')
     expect(dayMilestone({ ...start, done: 2 }, { ...start, done: 2, dueLeft: 0 })).toBe('goal')
     expect(dayMilestone({ ...start, dueLeft: 0, done: 2 }, { ...start, dueLeft: 0, done: 3 })).toBeNull()
+  })
+})
+
+describe('paceForecast（直近のペースで間に合うかの見込み。docs/plan.md 6章71）', () => {
+  const big = Array.from({ length: 100 }, (_, i) => makeQuestion(`F${i}`))
+  /** day に n 問をはじめて正解した記録（from 番目の問題から） */
+  const solveOn = (day: string, from: number, n: number) =>
+    Array.from({ length: n }, (_, i) => makeAttempt(`F${from + i}`, 'correct', { day }))
+
+  it('きのうまでの7日にはじめて正解した数を1日あたりにならし、期限の日までの残りを見込む', () => {
+    // 1月18日〜24日に14問（1日2問）。1月25日の始まりに残り86問、期限の1月31日まで7日 → 14問進んで72問残る
+    const attempts = [...solveOn('2027-01-18', 0, 7), ...solveOn('2027-01-24', 7, 7)]
+    expect(paceForecast(big, attempts, '2027-01-25')).toEqual({
+      days: 7,
+      solved: 14,
+      deadline: LAP_DAY,
+      left: 72,
+      // 86問÷1日2問＝43日 → 1月25日から数えて43日目
+      finishDay: '2027-03-08',
+    })
+  })
+
+  it('間に合うペースなら残りは 0 で、終える日が期限より前になる', () => {
+    // 12月1日〜7日に70問（1日10問）。12月8日の始まりに残り30問 → 3日で終わる
+    const attempts = Array.from({ length: 7 }, (_, d) => solveOn(`2026-12-0${d + 1}`, d * 10, 10)).flat()
+    const f = paceForecast(big, attempts, '2026-12-08')
+    expect(f).toMatchObject({ days: 7, solved: 70, left: 0, finishDay: '2026-12-10' })
+  })
+
+  it('8日より前の正解と、今日の正解はペースに入れない（今日の正解は、今日の始まりの残りに数える）', () => {
+    const attempts = [
+      ...solveOn('2026-12-01', 0, 20), // 8日前：ペースには入れないが、残りからは引く
+      ...solveOn('2026-12-08', 20, 7), // きのう：7日で7問
+      ...solveOn('2026-12-09', 27, 30), // 今日
+    ]
+    const f = paceForecast(big, attempts, '2026-12-09')
+    // 残りは 100−27＝73問。1日1問で、12月9日〜1月31日の54日 → 19問残る
+    expect(f).toMatchObject({ days: 7, solved: 7, left: 19 })
+    // 今日どれだけ解いても、見込みは変わらない
+    expect(paceForecast(big, attempts.slice(0, 27), '2026-12-09')).toEqual(f)
+  })
+
+  it('始めて7日たっていなければ、始めた日からきのうまでで見る。今日が初日なら出さない', () => {
+    // 12月7日に始めて（まちがいだけ）、12月8日に6問正解。12月9日に見ると2日で6問（1日3問）
+    const attempts = [makeAttempt('F99', 'wrong', { day: '2026-12-07' }), ...solveOn('2026-12-08', 0, 6)]
+    expect(paceForecast(big, attempts, '2026-12-09')).toMatchObject({ days: 2, solved: 6 })
+    expect(paceForecast(big, attempts.slice(0, 1), '2026-12-07')).toBeNull()
+    expect(paceForecast(big, [], '2026-12-07')).toBeNull()
+  })
+
+  it('7日のあいだに1問も正解していなければ、終える日は出さず、残りは今のまま', () => {
+    const attempts = solveOn('2026-12-01', 0, 10)
+    expect(paceForecast(big, attempts, '2026-12-20')).toMatchObject({ days: 7, solved: 0, left: 90, finishDay: null })
+  })
+
+  it('1月31日を過ぎたら、追いつく期限（受験日の3週間前）で見込む', () => {
+    const attempts = [makeAttempt('F99', 'wrong', { day: '2027-01-10' }), ...solveOn('2027-02-01', 0, 7)]
+    // 2月2日に見ると、7日で7問（1日1問）。残り93問、2月20日まで19日 → 74問残る
+    expect(paceForecast(big, attempts, '2027-02-02')).toMatchObject({ deadline: CATCH_UP_DAY, left: 74 })
+  })
+
+  it('全問を一度は正解している・3月31日を過ぎたら null', () => {
+    expect(paceForecast(pool, pool.map((q) => makeAttempt(q.id, 'correct', { day: '2026-12-08' })), '2026-12-10')).toBeNull()
+    expect(paceForecast(big, solveOn('2027-03-30', 0, 5), '2027-04-01')).toBeNull()
   })
 })

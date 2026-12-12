@@ -77,7 +77,7 @@
 ## 構成
 
 - `data/`：問題データとマスタ（画面コードと分離）。`data/sets/`・`data/mocks/` は大問まるごと・模試
-- `src/domain/`：型・採点（`scoring.ts`）・復習箱（`leitner.ts`）・出題選び（`session.ts`）・1日の目安（`pace.ts`）・受験日（`examDay.ts`。予約したら `EXAM_DAY` を書きかえる）・大問でのしぼり込み（`examPart.ts`）・集計（`stats.ts`）・記録の形と書き出し/読み込み（`records.ts`）・電卓（`calculator.ts`）・大問セットと模試の採点（`examScore.ts`）・時計（`examTimer.ts`）・一覧と受験の流れ（`examFlow.ts`）・姉妹問題の組（`sisters.ts`）・金額の表示と入力（`amount.ts`）・記録ファイルの圧縮（`packed.ts`）・仕訳の行の×と元に戻す（`journalEdit.ts`）・差異の向きの見せ方（`direction.ts`）。すべて純粋関数＋テスト
+- `src/domain/`：型・採点（`scoring.ts`）・復習箱（`leitner.ts`）・出題選び（`session.ts`）・1日の目安と、今のペースの見込み（`pace.ts`）・受験日（`examDay.ts`。予約したら `EXAM_DAY` を書きかえる）・大問でのしぼり込み（`examPart.ts`）・集計（`stats.ts`）・記録の形と書き出し/読み込み（`records.ts`）・電卓（`calculator.ts`）・大問セットと模試の採点（`examScore.ts`）・時計（`examTimer.ts`）・一覧と受験の流れ・今週の本数（`examFlow.ts`）・姉妹問題の組（`sisters.ts`）・金額の表示と入力（`amount.ts`）・記録ファイルの圧縮（`packed.ts`）・仕訳の行の×と元に戻す（`journalEdit.ts`）・差異の向きの見せ方（`direction.ts`）。すべて純粋関数＋テスト
 - `src/data/`：問題データの読み込み口
 - `src/storage/`：学習記録の保存。画面は `repo`（`StudyRepo` インターフェース）だけを使う。実装は `dexieRepo.ts`。画面の設定は `uiPrefs.ts`、保存が消えにくくする処理は `protection.ts`。`gistSync.ts` は iPhone と PC の記録をそろえる仮の同期（本公開で外す。方針書6章50）
 - `src/hooks/`：記録をまとめて読み込むフック

@@ -135,3 +135,48 @@ export function dayMilestone(before: DayProgress, after: DayProgress): 'review' 
   if (before.dueLeft > 0 && after.dueLeft === 0) return 'review'
   return null
 }
+
+/** 見込みに使う日数：きのうまでの7日（今日は解いている途中なので入れない） */
+export const FORECAST_DAYS = 7
+
+/** 今のペースのまま続けたときの見込み（docs/plan.md 6章71） */
+export interface PaceForecast {
+  /** 見込みに使った日数（きのうまでの7日。始めて7日たっていなければ、始めた日からきのうまで） */
+  days: number
+  /** そのあいだに、はじめて正解した問題の数 */
+  solved: number
+  /** 期限にしている日（dailyPace と同じ） */
+  deadline: string
+  /** 期限の日の終わりに、まだ正解していない問題の見込み（0＝間に合う） */
+  left: number
+  /** このペースで全問を一度は正解し終える日（そのあいだに1問も正解していなければ null） */
+  finishDay: string | null
+}
+
+/**
+ * 直近のペースで、期限に間に合うかを見込む。
+ * 今日の目安（dailyPace）は毎日「残り÷残りの日数」で出し直すので、休んだ分は残りの日に薄く広がり、遅れていることが目安からは見えない。
+ * そこで、きのうまでの7日にはじめて正解した数を1日あたりにならし、今日から期限の日まで同じペースで進めたときの残りを出す。
+ * 今日の分は数えない（今日の始まりの時点の残りで見込む。解くたびに見込みが動かないように）。
+ * まだ正解していない問題がない・期限を過ぎた・今日が初日のときは null
+ */
+export function paceForecast(pool: readonly Question[], attempts: readonly Attempt[], today: string): PaceForecast | null {
+  const deadline = paceDeadline(today)
+  if (deadline === null) return null
+  const firstDay = firstCorrectDays(pool, attempts)
+  const days = [...firstDay.values()]
+  const atStart = pool.length - days.filter((day) => day < today).length
+  if (atStart === 0) return null
+  const ids = new Set(pool.map((q) => q.id))
+  const began = attempts.reduce<string | null>((min, a) => (ids.has(a.questionId) && (min === null || a.day < min) ? a.day : min), null)
+  if (began === null) return null
+  const span = Math.min(FORECAST_DAYS, daysBetween(began, today))
+  if (span <= 0) return null
+  const from = addDays(today, -span)
+  const solved = days.filter((day) => day >= from && day < today).length
+  const daysLeft = daysBetween(today, deadline) + 1
+  // 割り算の誤差を出さないよう、整数のまま計算する（1日あたり＝solved÷span）
+  const left = Math.max(0, Math.ceil((atStart * span - solved * daysLeft) / span))
+  const finishDay = solved === 0 ? null : addDays(today, Math.ceil((atStart * span) / solved) - 1)
+  return { days: span, solved, deadline, left, finishDay }
+}

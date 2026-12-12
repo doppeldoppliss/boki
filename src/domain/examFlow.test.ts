@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DRILL_WEEKLY_TARGET,
   availableMocks,
   choiceOrder,
   drillSets,
@@ -8,6 +9,7 @@ import {
   nextAttemptNo,
   takenMockSetIds,
   unfinishedAttempt,
+  weeklyDrills,
 } from './examFlow'
 import type { ExamAttempt } from './records'
 import type { ExamSet, MockExam } from './types'
@@ -113,5 +115,43 @@ describe('drillsOfPart（大問まるごとの一覧を大問でしぼる）', (
     const attempts = [attempt({ targetId: 'S2-002' }), attempt({ uid: 'v', targetId: 'S3-001', finishedAt: '2026-12-10T01:00:00.000Z' })]
     expect(ids(drillsOfPart(sets, '2', attempts))).toEqual(['S2-002', 'S2-001'])
     expect(ids(drillsOfPart(sets, 'all', attempts))).toEqual(['S2-002', 'S1-001', 'S2-001', 'S3-001'])
+  })
+})
+
+describe('weeklyDrills（今週解いた大問まるごとの本数。docs/plan.md 6章71）', () => {
+  /** 端末の現地時間で作った日時（学習日は現地時間で決まるので、UTC でも日本時間でも同じ結果になるように） */
+  const at = (month: number, date: number, hour: number) => new Date(2026, month - 1, date, hour, 0).toISOString()
+
+  it('月曜から今日までに提出した大問を数える。途中のもの・先週のものは数えない', () => {
+    const attempts = [
+      attempt({ uid: 'a', finishedAt: at(12, 14, 12) }), // 月曜
+      attempt({ uid: 'b', targetId: 'S2-001', finishedAt: at(12, 16, 22) }), // 水曜
+      attempt({ uid: 'c', targetId: 'S5-001' }), // 途中
+      attempt({ uid: 'd', finishedAt: at(12, 13, 20) }), // 先週の日曜
+    ]
+    // 2026年12月17日は木曜
+    expect(weeklyDrills(attempts, '2026-12-17')).toEqual({ weekStart: '2026-12-14', drills: 2, mocks: 0, target: DRILL_WEEKLY_TARGET })
+  })
+
+  it('同じセットの2回目も1本。模試は別に数える', () => {
+    const attempts = [
+      attempt({ uid: 'a', finishedAt: at(12, 15, 12) }),
+      attempt({ uid: 'b', attemptNo: 2, finishedAt: at(12, 16, 12) }),
+      attempt({ uid: 'm', kind: 'mock', targetId: 'MOCK-01', finishedAt: at(12, 19, 12) }),
+    ]
+    expect(weeklyDrills(attempts, '2026-12-20')).toMatchObject({ drills: 2, mocks: 1 })
+  })
+
+  it('日付は午前4時に変わる（月曜の午前2時に提出した分は、前の週の日曜）', () => {
+    const attempts = [attempt({ uid: 'a', finishedAt: at(12, 21, 2) }), attempt({ uid: 'b', finishedAt: at(12, 21, 5) })]
+    expect(weeklyDrills(attempts, '2026-12-21')).toMatchObject({ weekStart: '2026-12-21', drills: 1 })
+    expect(weeklyDrills(attempts, '2026-12-20')).toMatchObject({ weekStart: '2026-12-14', drills: 1 })
+  })
+
+  it('週3本の目安は12月14日の週から3月31日まで', () => {
+    expect(weeklyDrills([], '2026-12-13').target).toBeNull()
+    expect(weeklyDrills([], '2026-12-14').target).toBe(3)
+    expect(weeklyDrills([], '2027-03-31').target).toBe(3)
+    expect(weeklyDrills([], '2027-04-05').target).toBeNull()
   })
 })
