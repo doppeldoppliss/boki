@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EXAM_DAY, GOAL_DAY, LAP_DAY, dailyPace, dayMilestone, firstCorrectDays, firstSolveDay, paceDeadline, progressAfter, solvedUnitKeys } from './pace'
+import { CATCH_UP_DAY, EXAM_DAY, GOAL_DAY, LAP_DAY, dailyPace, dayMilestone, firstCorrectDays, firstSolveDay, paceDeadline, progressAfter, solvedUnitKeys } from './pace'
 import { makeAttempt, makeCard, makeQuestion } from './testing'
 
 const pool = Array.from({ length: 10 }, (_, i) => makeQuestion(`Q${i}`))
@@ -11,10 +11,14 @@ describe('paceDeadline', () => {
     expect(LAP_DAY).toBe('2027-01-31')
   })
 
-  it('1月31日までは1月31日、過ぎたら受験日、それも過ぎたら3月31日、その後は null', () => {
+  it('1月31日までは1月31日、過ぎたら受験日の3週間前、それを過ぎたら受験日、それも過ぎたら3月31日、その後は null', () => {
     expect(paceDeadline('2026-12-07')).toBe(LAP_DAY)
     expect(paceDeadline('2027-01-31')).toBe(LAP_DAY)
-    expect(paceDeadline('2027-02-01')).toBe(EXAM_DAY)
+    // 1月31日を過ぎたら、受験日の3週間前までに追いつく（受験日そのものにはしない。docs/plan.md 6章63）
+    expect(CATCH_UP_DAY).toBe('2027-02-20')
+    expect(paceDeadline('2027-02-01')).toBe(CATCH_UP_DAY)
+    expect(paceDeadline('2027-02-20')).toBe(CATCH_UP_DAY)
+    expect(paceDeadline('2027-02-21')).toBe(EXAM_DAY)
     expect(paceDeadline('2027-03-13')).toBe(EXAM_DAY)
     expect(paceDeadline('2027-03-14')).toBe(GOAL_DAY)
     expect(paceDeadline('2027-03-31')).toBe(GOAL_DAY)
@@ -67,6 +71,11 @@ describe('dailyPace（一度でも正解した問題で数える）', () => {
   it('全問を一度は正解していれば目安は 0', () => {
     const attempts = pool.map((q) => makeAttempt(q.id, 'correct', { day: '2027-01-05' }))
     expect(dailyPace(pool, attempts, '2027-01-27')?.target).toBe(0)
+  })
+
+  it('1月31日に間に合わなかったら、受験日の3週間前までに追いつく目安になる（受験日までで割ってゆるめない）', () => {
+    // 2月16日に10問残っている：2月20日まで5日 → 1日2問（受験日の3月13日までの26日で割ると1問になり、遅れるほどゆるんでいた）
+    expect(dailyPace(pool, [], '2027-02-16')).toEqual({ target: 2, done: 0, unsolved: 10, deadline: CATCH_UP_DAY })
   })
 
   it('期限の日はその日のうちに残りをすべて', () => {

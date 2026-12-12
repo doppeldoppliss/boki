@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CardState } from '../domain/leitner'
 import type { RecordSet } from '../domain/records'
+import { isPacked } from '../domain/packed'
 import { makeAttempt, makeCard } from '../domain/testing'
 import { NO_REMOVALS, SYNC_FILE, applyRemovals, buildSyncFile, createGistSync, mergeRemovals, parseSyncFile, sameRecords, syncWithGist } from './gistSync'
 import type { StudyRepo } from './repo'
@@ -9,18 +10,26 @@ const TOKEN = 'test-token'
 const flag = (questionId: string, flaggedAt: string) => ({ questionId, rev: 1, flaggedAt })
 const empty = (): RecordSet => ({ attempts: [], cards: [], flags: [], examAttempts: [] })
 
-/** GitHub の Gist の API のまね（gists に中身を持つ） */
-function fakeGitHub() {
+const RAW_HOST = 'https://gist.githubusercontent.com'
+
+/** GitHub の Gist の API のまね（gists に中身を持つ）。truncateOver より長いファイルは、本物と同じく頭だけを返して raw_url を付ける */
+function fakeGitHub(truncateOver = Infinity) {
   const gists = new Map<string, Record<string, string>>()
   const versions = new Map<string, number>()
   let nextId = 1
   let writes = 0
   let reads = 0
+  let rawReads = 0
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
   const bump = (id: string) => versions.set(id, (versions.get(id) ?? 0) + 1)
   const view = (id: string) => ({
     id,
-    files: Object.fromEntries(Object.entries(gists.get(id) ?? {}).map(([name, content]) => [name, { content, truncated: false }])),
+    files: Object.fromEntries(
+      Object.entries(gists.get(id) ?? {}).map(([name, content]) => [
+        name,
+        content.length > truncateOver ? { content: content.slice(0, truncateOver), truncated: true, raw_url: `${RAW_HOST}/raw/${id}/${name}` } : { content, truncated: false },
+      ]),
+    ),
     history: [{ version: `v${versions.get(id) ?? 0}` }],
   })
   /** ほかの端末が送ったことにする */
@@ -30,6 +39,13 @@ function fakeGitHub() {
   }
   const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input))
+    // 大きいファイルの中身（鍵なしで読める）
+    const raw = url.origin === RAW_HOST ? url.pathname.match(/^\/raw\/([^/]+)\/(.+)$/) : null
+    if (raw) {
+      rawReads++
+      const content = gists.get(raw[1]!)?.[raw[2]!]
+      return content === undefined ? new Response('', { status: 404 }) : new Response(content)
+    }
     const auth = new Headers(init?.headers).get('Authorization')
     if (auth !== `Bearer ${TOKEN}`) return json({ message: 'Bad credentials' }, 401)
     const method = init?.method ?? 'GET'
@@ -59,7 +75,7 @@ function fakeGitHub() {
     }
     return json({ message: 'Not Found' }, 404)
   }) as typeof fetch
-  return { gists, set, fetch: fetchFn, writes: () => writes, reads: () => reads }
+  return { gists, set, fetch: fetchFn, writes: () => writes, reads: () => reads, rawReads: () => rawReads }
 }
 
 /** 端末の記録のまね（IndexedDB のかわり） */
@@ -232,6 +248,52 @@ describe('syncWithGist', () => {
     expect(pc.data.attempts).toHaveLength(3)
   })
 
+  it('圧縮して送る端末と、圧縮せずに送る端末がまじっても、両方に残る（docs/plan.md 6章63）', async () => {
+    const gh = fakeGitHub()
+    gh.gists.set('g0', { [SYNC_FILE]: '' })
+    const pc = memoryRepo({ ...empty(), attempts: [makeAttempt('A', 'correct')], cards: [makeCard('A')] })
+    const phone = memoryRepo({ ...empty(), attempts: [makeAttempt('B', 'wrong')], cards: [makeCard('B')] })
+    const sync = (base: StudyRepo, pack: boolean) =>
+      syncWithGist({ fetch: gh.fetch, base, lock: noLock, token: TOKEN, gistId: 'g0', removed: NO_REMOVALS, now: () => new Date(), pack })
+
+    // PC は圧縮して送る
+    expect(await sync(pc, true)).toMatchObject({ pushed: true })
+    expect(isPacked(gh.gists.get('g0')![SYNC_FILE]!)).toBe(true)
+    // スマホは圧縮したファイルを読んで合わせ、圧縮せずに送る
+    expect(await sync(phone, false)).toMatchObject({ changedLocal: true, pushed: true })
+    expect(isPacked(gh.gists.get('g0')![SYNC_FILE]!)).toBe(false)
+    expect(await sync(pc, true)).toMatchObject({ changedLocal: true, pushed: false })
+    expect(pc.data.attempts.map((a) => a.questionId).sort()).toEqual(['A', 'B'])
+    expect(sameRecords(pc.data, phone.data)).toBe(true)
+  })
+
+  it('壊れた圧縮ファイルは、理由を言って止まる（端末の記録も Gist も変えない）', async () => {
+    const gh = fakeGitHub()
+    gh.gists.set('g0', { [SYNC_FILE]: '{"packed":"gzip-base64","data":"AAAA"}' })
+    const pc = memoryRepo({ ...empty(), attempts: [makeAttempt('A', 'correct')], cards: [makeCard('A')] })
+    const writes = gh.writes()
+    await expect(syncWithGist({ fetch: gh.fetch, base: pc, lock: noLock, token: TOKEN, gistId: 'g0', removed: NO_REMOVALS, now: () => new Date() })).rejects.toThrow('壊れています')
+    expect(gh.writes()).toBe(writes)
+    expect(pc.data.attempts).toHaveLength(1)
+  })
+
+  it('Gist のファイルが大きくて頭だけ返ってきたら（1MB超）、raw_url から全部を読む', async () => {
+    // 本物は1MBで切る。ここでは200字で切って、同じ動きを確かめる
+    const gh = fakeGitHub(200)
+    const remote = { ...empty(), attempts: Array.from({ length: 30 }, (_, i) => makeAttempt(`Q${i}`, 'correct')), cards: [] }
+    gh.set('g0', { [SYNC_FILE]: buildSyncFile(remote, NO_REMOVALS, new Date()) })
+    expect(gh.gists.get('g0')![SYNC_FILE]!.length).toBeGreaterThan(200)
+    const phone = memoryRepo({ ...empty(), attempts: [makeAttempt('B', 'wrong')], cards: [makeCard('B')] })
+
+    const result = await syncWithGist({ fetch: gh.fetch, base: phone, lock: noLock, token: TOKEN, gistId: 'g0', removed: NO_REMOVALS, now: () => new Date() })
+    expect(result).toMatchObject({ changedLocal: true, pushed: true, read: true })
+    expect(gh.rawReads()).toBe(1)
+    // 切れた頭だけを読んで「壊れている」としたり、記録を減らしたりしない
+    expect(phone.data.attempts).toHaveLength(31)
+    const back = parseSyncFile(gh.gists.get('g0')![SYNC_FILE]!)
+    expect(typeof back === 'string' ? back : back.records.attempts.length).toBe(31)
+  })
+
   it('鍵がちがえば、理由を言って止まる（端末の記録は変えない）', async () => {
     const gh = fakeGitHub()
     gh.gists.set('g0', { [SYNC_FILE]: '' })
@@ -254,6 +316,25 @@ describe('createGistSync', () => {
     expect(gh.gists.size).toBe(1)
     expect(phoneBase.data.attempts.map((a) => a.questionId)).toEqual(['A'])
     expect(phoneSync.status()).toMatchObject({ connected: true, syncing: false, error: null })
+  })
+
+  it('圧縮して送る設定でも、つなぐ・2台でそろえる・読まずに送る、が同じに働く（docs/plan.md 6章63）', async () => {
+    const gh = fakeGitHub()
+    const pcBase = memoryRepo({ ...empty(), attempts: [makeAttempt('A', 'correct')], cards: [makeCard('A')] })
+    const pc = createGistSync(pcBase, { storage: memoryStorage(), fetch: gh.fetch, autoStart: false, pack: true })
+    expect(await pc.connect(TOKEN)).toBeNull()
+    expect(isPacked(gh.gists.get('g1')![SYNC_FILE]!)).toBe(true)
+
+    const phoneBase = memoryRepo()
+    const phone = createGistSync(phoneBase, { storage: memoryStorage(), fetch: gh.fetch, autoStart: false, pack: true })
+    expect(await phone.connect(TOKEN)).toBeNull()
+    expect(phoneBase.data.attempts.map((a) => a.questionId)).toEqual(['A'])
+
+    await phone.repo.recordAnswer(makeAttempt('B', 'wrong'), makeCard('B'))
+    await phone.syncNow()
+    expect(isPacked(gh.gists.get('g1')![SYNC_FILE]!)).toBe(true)
+    await pc.syncNow()
+    expect(pcBase.data.attempts.map((a) => a.questionId).sort()).toEqual(['A', 'B'])
   })
 
   it('鍵がちがえば、つながずに理由を返す', async () => {

@@ -7,12 +7,15 @@ import { AccuracySection, PartAccuracySection, ReviewBoxSection } from '../compo
 import { Sentences } from '../components/Sentences'
 import { allQuestions, questionById, sisterUnits, topicById, topics } from '../data'
 import type { ExamPart } from '../domain/examPart'
+import type { Question } from '../domain/types'
 import { studyDay } from '../domain/leitner'
+import { unpackText } from '../domain/packed'
 import { buildExport, mergeRecords, parseExport } from '../domain/records'
 import type { SessionState } from '../domain/records'
 import { beginEndless, playable } from '../domain/session'
 import {
   MISTAKE_DAYS,
+  REPEAT_MISS_DAYS,
   TOPIC_RECENT_LIMIT,
   WEAK_MIN_ATTEMPTS,
   accuracyByTopic,
@@ -22,6 +25,7 @@ import {
   rate,
   recentAttemptsByTopic,
   recentMistakes,
+  repeatedMisses,
   weakTopics,
 } from '../domain/stats'
 import { useStudyData } from '../hooks/useStudyData'
@@ -29,6 +33,41 @@ import { unitAttempts, unitPool } from '../domain/sisters'
 import { repo } from '../storage'
 import { loadUiPref, saveUiPref } from '../storage/uiPrefs'
 import { percent } from './HomeScreen'
+
+/** まちがいノート・くり返しまちがえる問題の1行。押すと、正解と解説を読み直せる */
+function NoteRow({ question: q, mark, markClass, markLabel, day }: { question: Question; mark: string; markClass: string; markLabel?: string; day: string }) {
+  return (
+    <li>
+      <details className="group py-2">
+        <summary className="flex cursor-pointer list-none gap-2 [&::-webkit-details-marker]:hidden">
+          <span className={`w-5 shrink-0 text-center font-bold tabular-nums ${markClass}`} aria-label={markLabel}>
+            {mark}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs text-slate-500">
+              {markLabel ? `${markLabel}・最後は` : ''}
+              {Number(day.slice(5, 7))}月{Number(day.slice(8, 10))}日・{topicById.get(q.topic)?.name ?? q.topic}・{q.id}
+            </span>
+            <span className="line-clamp-2 group-open:line-clamp-none">{q.question}</span>
+          </span>
+          <span className="shrink-0 self-center text-xs font-bold text-brand-700 group-open:hidden">解説</span>
+        </summary>
+        <div className="mt-2 ml-7 space-y-3 rounded-lg bg-slate-50 p-3">
+          {q.context && <p className="whitespace-pre-wrap rounded bg-white p-2 text-sm leading-relaxed">{q.context}</p>}
+          <div>
+            <h3 className="mb-1 text-xs font-bold text-slate-500">正解</h3>
+            <CorrectAnswer question={q} />
+          </div>
+          <div>
+            <h3 className="mb-1 text-xs font-bold text-slate-500">解説</h3>
+            <Sentences text={q.explanation} className="text-sm" />
+            <AccountKinds question={q} />
+          </div>
+        </div>
+      </details>
+    </li>
+  )
+}
 
 export function RecordsScreen() {
   const navigate = useNavigate()
@@ -48,6 +87,7 @@ export function RecordsScreen() {
   const weak = weakTopics(byTopic)
   const today = studyDay(new Date())
   const mistakes = recentMistakes(data.attempts, questionById, today)
+  const repeated = repeatedMisses(data.attempts, questionById)
   // 論点ごとに、一度でも解いた問題の数（過去問道場の「達成度」にあたる）
   const pool = playable(allQuestions, data.settings.includeDraft)
   const units = unitPool(pool, sisterUnits)
@@ -74,7 +114,8 @@ export function RecordsScreen() {
 
   const importRecords = async (file: File) => {
     try {
-      const parsed = parseExport(JSON.parse(await file.text()))
+      // 同期用の Gist から落とした、圧縮したファイルも読める（docs/plan.md 6章63）
+      const parsed = parseExport(JSON.parse(await unpackText(await file.text())))
       if (typeof parsed === 'string') {
         setMessage(parsed)
         return
@@ -109,12 +150,13 @@ export function RecordsScreen() {
   }
 
   /** まちがいノートの問題を、まとめて解き直す（「まちがえた問題だけ解き直す」と同じ。問数を決める出題） */
-  const retryMistakes = async () => {
-    if (mistakes.length === 0) return
-    const next: SessionState = { mode: 'retry', questionIds: mistakes.map((m) => m.questionId), index: 0, results: [], startedAt: new Date().toISOString() }
+  const retry = async (questionIds: string[]) => {
+    if (questionIds.length === 0) return
+    const next: SessionState = { mode: 'retry', questionIds, index: 0, results: [], startedAt: new Date().toISOString() }
     await repo.saveSession(next)
     navigate('/play')
   }
+  const retryMistakes = () => retry(mistakes.map((m) => m.questionId))
 
   const toggleDraft = async (includeDraft: boolean) => {
     await repo.saveSettings({ ...data.settings, includeDraft })
@@ -168,36 +210,41 @@ export function RecordsScreen() {
                 const q = questionById.get(m.questionId)
                 if (!q) return null
                 return (
-                  <li key={m.questionId}>
-                    <details className="group py-2">
-                      <summary className="flex cursor-pointer list-none gap-2 [&::-webkit-details-marker]:hidden">
-                        <span className={`w-5 shrink-0 text-center font-bold ${m.result === 'wrong' ? 'text-rose-700' : 'text-slate-500'}`}>{m.result === 'wrong' ? '×' : '？'}</span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-xs text-slate-500">
-                            {Number(m.day.slice(5, 7))}月{Number(m.day.slice(8, 10))}日・{topicById.get(q.topic)?.name ?? q.topic}・{q.id}
-                          </span>
-                          <span className="line-clamp-2 group-open:line-clamp-none">{q.question}</span>
-                        </span>
-                        <span className="shrink-0 self-center text-xs font-bold text-brand-700 group-open:hidden">解説</span>
-                      </summary>
-                      <div className="mt-2 ml-7 space-y-3 rounded-lg bg-slate-50 p-3">
-                        {q.context && <p className="whitespace-pre-wrap rounded bg-white p-2 text-sm leading-relaxed">{q.context}</p>}
-                        <div>
-                          <h3 className="mb-1 text-xs font-bold text-slate-500">正解</h3>
-                          <CorrectAnswer question={q} />
-                        </div>
-                        <div>
-                          <h3 className="mb-1 text-xs font-bold text-slate-500">解説</h3>
-                          <Sentences text={q.explanation} className="text-sm" />
-                          <AccountKinds question={q} />
-                        </div>
-                      </div>
-                    </details>
-                  </li>
+                  <NoteRow
+                    key={m.questionId}
+                    question={q}
+                    mark={m.result === 'wrong' ? '×' : '？'}
+                    markClass={m.result === 'wrong' ? 'text-rose-700' : 'text-slate-500'}
+                    day={m.day}
+                  />
                 )
               })}
             </ul>
             <p className="mt-1 text-xs text-slate-500">解き直しで正解しても、復習の予定は変わりません（期日が来たら復習に出ます）。</p>
+          </>
+        )}
+      </section>
+
+      {/* まちがえた日が3日以上ある問題（docs/plan.md 6章63）。復習箱は箱1に戻すだけで、何度も戻っている問題は見えないため */}
+      <section className="rounded-xl bg-white p-4 shadow-sm">
+        <h2 className="font-bold">くり返しまちがえる問題（{repeated.length}）</h2>
+        {repeated.length === 0 ? (
+          <p className="mt-2 text-sm text-slate-500">まちがえた日（「わからない」をふくむ）が{REPEAT_MISS_DAYS}日以上ある問題が、ここに並びます。いまはありません。</p>
+        ) : (
+          <>
+            <p className="mt-1 text-xs text-slate-500">
+              まちがえた日が{REPEAT_MISS_DAYS}日以上ある問題です。解説を読み直すか、教科書のその論点に戻るのがおすすめです。最後にまちがえたあと、日を変えて2回正解すると外れます。
+            </p>
+            <button type="button" onClick={() => void retry(repeated.map((r) => r.questionId))} className="mt-2 h-12 w-full rounded-lg border border-brand-700 font-bold text-brand-700">
+              この{repeated.length}問を解き直す
+            </button>
+            <ul className="mt-2 divide-y divide-slate-100 text-sm">
+              {repeated.map((r) => {
+                const q = questionById.get(r.questionId)
+                if (!q) return null
+                return <NoteRow key={r.questionId} question={q} mark={`${r.missDays}`} markClass="text-rose-700" day={r.day} markLabel={`${r.missDays}日まちがえた`} />
+              })}
+            </ul>
           </>
         )}
       </section>

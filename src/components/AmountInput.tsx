@@ -127,6 +127,24 @@ export function AmountInput({
     onEnter()
     return true
   }
+  /**
+   * 行を足す（PCの Shift＋↓・スマホのキーの「＋行」）。打ちかけの式は、答えを入れてから足す。足せたら true。
+   * 答えが出ない式（「(」だけなど）は、Enter と同じく「式が途中です」を出して止まる
+   */
+  const pressAddLine = (): boolean => {
+    if (!onAddLine) return false
+    if (formula === null) {
+      onAddLine()
+      return true
+    }
+    if (result === null || !('value' in result)) {
+      commit()
+      return false
+    }
+    setFormula(null)
+    onAddLine(result.value)
+    return true
+  }
   const enterLabel = enterKeyHint === 'done' ? '解答' : '次へ'
   const text = composing ?? formula ?? (value === null ? '' : formatAmount(value))
   const status = notice
@@ -138,7 +156,7 @@ export function AmountInput({
   useLayoutEffect(() => {
     const input = inputRef.current
     if (!appKeys || !input) return
-    registerKeypadInput(input, { label, text, status, enterLabel, type: accept, enter: pressEnter })
+    registerKeypadInput(input, { label, text, status, enterLabel, type: accept, enter: pressEnter, ...(onAddLine ? { addLine: pressAddLine } : {}) })
   })
   // 外すのは、キーで打たなくなったとき（電卓を開いた・採点した）と、欄が消えたとき。消えたあとは ref が空なので、つけたときの欄を覚えておく
   useLayoutEffect(() => {
@@ -206,17 +224,7 @@ export function AmountInput({
           // 画面が動かないよう、ブラウザの動き（文字の選択・スクロール）は止める（2026-12-09 本人の希望。docs/plan.md 6章53）
           if (e.key === 'ArrowDown' && (e.shiftKey || e.ctrlKey) && !e.altKey && !e.metaKey && onAddLine) {
             e.preventDefault()
-            if (formula === null) {
-              onAddLine()
-              return
-            }
-            // 答えが出ない式（「(」だけなど）は、Enter と同じく「式が途中です」を出して止まる
-            if (result === null || !('value' in result)) {
-              commit()
-              return
-            }
-            setFormula(null)
-            onAddLine(result.value)
+            pressAddLine()
             return
           }
           if (e.key !== 'Enter') return

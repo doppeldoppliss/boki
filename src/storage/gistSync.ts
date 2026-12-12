@@ -6,6 +6,8 @@
 // 2台が同時に書いても、次にそろえたときに両方の解答が残る。
 // 消したもの（疑義の印・途中でやめた模試の記録）は、合わせると戻ってきてしまうので、「消した印」を一緒に置く。
 // Gist のファイルは書き出しファイルと同じ形（＋消した印）なので、手で落として「記録の読み込み」にも使える
+// （圧縮したファイルも、同期・「記録の読み込み」の両方で読める。domain/packed.ts。docs/plan.md 6章63）
+import { packText, unpackText } from '../domain/packed'
 import { buildExport, mergeRecords, parseExport } from '../domain/records'
 import type { RecordSet } from '../domain/records'
 import type { StudyRepo } from './repo'
@@ -25,6 +27,12 @@ const PUSH_DELAY_MS = 4000
 const PUSH_INTERVAL_MS = 10 * 60_000
 /** 画面に戻ったとき、前回からこれだけたっていれば、そろえ直す（Gist が変わっていなければ、小さな問い合わせ1回ですむ） */
 const RESYNC_AFTER_MS = 60_000
+/**
+ * Gist に送るとき、記録を圧縮するか（docs/plan.md 6章63）。
+ * いまは false：まず「圧縮したファイルも読める」版を両方の端末に行きわたらせる。true にするのは、本人と決めてから
+ * （前の版のままの端末は、圧縮したファイルを読めず、アプリを開き直して新しい版になるまで同期が止まるため）
+ */
+export const SYNC_PACK = false
 
 /** 消した印。キーは疑義の印なら問題ID、模試・大問の記録なら uid。値は消した日時（ISO） */
 export interface Removals {
@@ -80,6 +88,20 @@ function isRemovalMap(v: unknown): v is Record<string, string> {
 /** Gist に置くファイルの中身（書き出しファイルと同じ形＋消した印） */
 export function buildSyncFile(records: RecordSet, removed: Removals, now: Date): string {
   return JSON.stringify({ ...buildExport(records, now), removed })
+}
+
+/** Gist に置く文字にする（pack なら圧縮する） */
+function encodeSyncFile(json: string, pack: boolean): Promise<string> {
+  return pack ? packText(json) : Promise.resolve(json)
+}
+
+/** Gist から取ってきた文字を、記録ファイルの文字に戻す（圧縮していれば展開する。圧縮していないファイルはそのまま） */
+async function decodeSyncFile(text: string): Promise<string> {
+  try {
+    return await unpackText(text)
+  } catch (e) {
+    throw new SyncError(e instanceof Error && e.message.startsWith('この端末では') ? e.message : 'Gist の記録ファイルが壊れています。')
+  }
 }
 
 /** Gist のファイルを読む。空なら記録なし。読めなければ理由の文字列 */
@@ -220,8 +242,11 @@ export async function syncWithGist(deps: {
   known?: KnownRemote | null
   /** 前にそろえてから、この端末で記録を書いたか */
   dirty?: boolean
+  /** Gist に送るとき、圧縮するか（なければ SYNC_PACK） */
+  pack?: boolean
 }): Promise<{ changedLocal: boolean; pushed: boolean; read: boolean; removed: Removals; known: KnownRemote | null }> {
   const known = deps.known ?? null
+  const pack = deps.pack ?? SYNC_PACK
   if (known) {
     const version = await latestVersion(deps.fetch, deps.token, deps.gistId)
     if (version === known.version) {
@@ -229,7 +254,7 @@ export async function syncWithGist(deps: {
       const local = await deps.lock(() => deps.base.exportRecords())
       if (local.attempts.length >= known.attempts) {
         const records = applyRemovals(local, deps.removed)
-        const next = await writeGist(deps.fetch, deps.token, deps.gistId, buildSyncFile(records, deps.removed, deps.now()))
+        const next = await writeGist(deps.fetch, deps.token, deps.gistId, await encodeSyncFile(buildSyncFile(records, deps.removed, deps.now()), pack))
         return {
           changedLocal: false,
           pushed: true,
@@ -242,7 +267,7 @@ export async function syncWithGist(deps: {
   }
 
   const { text, version } = await readGist(deps.fetch, deps.token, deps.gistId)
-  const remote = parseSyncFile(text)
+  const remote = parseSyncFile(await decodeSyncFile(text))
   if (typeof remote === 'string') throw new SyncError(remote)
   const removed = mergeRemovals(deps.removed, remote.removed)
   const { merged, changedLocal } = await deps.lock(async () => {
@@ -253,7 +278,7 @@ export async function syncWithGist(deps: {
     return { merged, changedLocal }
   })
   const pushed = !sameRecords(merged, remote.records) || !sameRemovals(removed, remote.removed)
-  const next = pushed ? await writeGist(deps.fetch, deps.token, deps.gistId, buildSyncFile(merged, removed, deps.now())) : version
+  const next = pushed ? await writeGist(deps.fetch, deps.token, deps.gistId, await encodeSyncFile(buildSyncFile(merged, removed, deps.now()), pack)) : version
   return {
     changedLocal,
     pushed,
@@ -296,8 +321,9 @@ export interface GistSync {
   syncNow(): Promise<void>
 }
 
-export function createGistSync(base: StudyRepo, env: { storage: Storage | null; fetch: Fetch; autoStart: boolean }): GistSync {
+export function createGistSync(base: StudyRepo, env: { storage: Storage | null; fetch: Fetch; autoStart: boolean; pack?: boolean }): GistSync {
   const { storage } = env
+  const pack = env.pack ?? SYNC_PACK
   const read = <T>(key: string): T | null => {
     try {
       const raw = storage?.getItem(key)
@@ -364,6 +390,7 @@ export function createGistSync(base: StudyRepo, env: { storage: Storage | null; 
         now: () => new Date(),
         known: config.known ?? null,
         dirty: wasDirty,
+        pack,
       })
       // そろえている最中に消した印も残す
       write(REMOVED_KEY, mergeRemovals(removals(), result.removed))
@@ -452,7 +479,7 @@ export function createGistSync(base: StudyRepo, env: { storage: Storage | null; 
       if (trimmed === '') return '鍵（トークン）を貼ってください。'
       try {
         const local = await base.exportRecords()
-        const { gistId } = await findOrCreateGist(env.fetch, trimmed, buildSyncFile(local, removals(), new Date()))
+        const { gistId } = await findOrCreateGist(env.fetch, trimmed, await encodeSyncFile(buildSyncFile(local, removals(), new Date()), pack))
         config = { token: trimmed, gistId }
         write(CONFIG_KEY, config)
         error = null

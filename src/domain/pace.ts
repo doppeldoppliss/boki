@@ -1,6 +1,6 @@
 // 1日の目安（docs/plan.md 6章 #15）。受験日から逆算して、今日はじめて正解する問題数を出す。純粋関数。
 // 2026-12-09 から、「新しく見た問題」ではなく「一度でも正解した問題」で数える（まちがえた問題は、復習で正解したときに進む）
-import { isDue, daysBetween } from './leitner'
+import { addDays, isDue, daysBetween } from './leitner'
 import type { CardState } from './leitner'
 import type { Attempt } from './records'
 import { unitKey } from './sisters'
@@ -21,6 +21,13 @@ export const EXAM_DAY_TENTATIVE = true
  * （docs/plan.md 6章 #15。2026-12-07 に2月14日から前倒し）
  */
 export const LAP_DAY = '2027-01-31'
+/**
+ * 1月31日までに一巡できなかったときに、追いつく期限：受験日の3週間前（3月13日に受けるなら2月20日）。
+ * 以前は1月31日を過ぎると期限が受験日そのものになり、遅れているほど1日の目安がゆるんで、未正解を残したまま受験日になった
+ * （2026-12-12。docs/plan.md 6章63）。受験日（EXAM_DAY）を書きかえると、この日も動く
+ */
+export const CATCH_UP_DAYS_BEFORE_EXAM = 21
+export const CATCH_UP_DAY = addDays(EXAM_DAY, -CATCH_UP_DAYS_BEFORE_EXAM)
 
 export interface DailyPace {
   /** 今日はじめて正解する問題の目安（全問を一度は正解していれば 0） */
@@ -29,13 +36,13 @@ export interface DailyPace {
   done: number
   /** まだ一度も正解していない問題の数（まだ解いていない問題もふくむ） */
   unsolved: number
-  /** 一巡の期限にしている日（1月31日を過ぎたら受験日、それも過ぎたら3月31日） */
+  /** 一巡の期限にしている日（1月31日を過ぎたら受験日の3週間前、それを過ぎたら受験日、それも過ぎたら3月31日） */
   deadline: string
 }
 
 /** 期限に使う日。3月31日を過ぎたら null */
 export function paceDeadline(today: string): string | null {
-  for (const day of [LAP_DAY, EXAM_DAY, GOAL_DAY]) {
+  for (const day of [LAP_DAY, CATCH_UP_DAY, EXAM_DAY, GOAL_DAY]) {
     if (today <= day) return day
   }
   return null

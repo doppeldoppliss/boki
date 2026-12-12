@@ -12,6 +12,7 @@ import {
   pastRecordText,
   recentAttemptsByTopic,
   recentMistakes,
+  repeatedMisses,
   studyCalendar,
   studyStreak,
   rate,
@@ -237,6 +238,48 @@ describe('recentMistakes（まちがいノート）', () => {
     expect(recentMistakes(attempts, byId, '2026-12-10')).toEqual([
       { questionId: 'S1', result: 'wrong', day: '2026-12-10' },
       { questionId: 'F2', result: 'unknown', day: '2026-12-09' },
+    ])
+  })
+})
+
+describe('repeatedMisses（くり返しまちがえる問題。docs/plan.md 6章63）', () => {
+  const miss = (id: string, day: string, result: 'wrong' | 'unknown' = 'wrong') => makeAttempt(id, result, { day, answeredAt: `${day}T01:00:00.000Z` })
+  const ok = (id: string, day: string) => makeAttempt(id, 'correct', { day, answeredAt: `${day}T05:00:00.000Z` })
+
+  it('まちがえた日が3日以上ある問題を、日数の多い順に出す（「わからない」も数える。同じ日は1日）', () => {
+    const attempts = [
+      miss('F1', '2026-12-01'),
+      miss('F1', '2026-12-03', 'unknown'),
+      miss('F1', '2026-12-06'),
+      miss('F2', '2026-12-01'),
+      miss('F2', '2026-12-02'),
+      miss('F2', '2026-12-04'),
+      miss('F2', '2026-12-08'),
+      // 同じ日に3回まちがえても1日
+      miss('S1', '2026-12-05'),
+      miss('S1', '2026-12-05'),
+      miss('S1', '2026-12-05'),
+      // 出題をやめた問題は出さない
+      miss('GONE', '2026-12-01'),
+      miss('GONE', '2026-12-02'),
+      miss('GONE', '2026-12-03'),
+    ]
+    expect(repeatedMisses(attempts, byId)).toEqual([
+      { questionId: 'F2', missDays: 4, day: '2026-12-08' },
+      { questionId: 'F1', missDays: 3, day: '2026-12-06' },
+    ])
+  })
+
+  it('最後にまちがえたあと、日を変えて2回正解したら外す（同じ日の解き直し・1回だけの正解では外さない）', () => {
+    const three = [miss('F1', '2026-12-01'), miss('F1', '2026-12-03'), miss('F1', '2026-12-06')]
+    // まちがえた日のうちの解き直しは、答えを見たあとなので数えない
+    expect(repeatedMisses([...three, ok('F1', '2026-12-06')], byId)).toHaveLength(1)
+    expect(repeatedMisses([...three, ok('F1', '2026-12-07')], byId)).toHaveLength(1)
+    expect(repeatedMisses([...three, ok('F1', '2026-12-07'), ok('F1', '2026-12-07')], byId)).toHaveLength(1)
+    expect(repeatedMisses([...three, ok('F1', '2026-12-07'), ok('F1', '2026-12-10')], byId)).toEqual([])
+    // そのあとでまた、まちがえたら戻る
+    expect(repeatedMisses([...three, ok('F1', '2026-12-07'), ok('F1', '2026-12-10'), miss('F1', '2026-12-20')], byId)).toEqual([
+      { questionId: 'F1', missDays: 4, day: '2026-12-20' },
     ])
   })
 })

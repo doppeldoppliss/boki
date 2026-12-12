@@ -3,7 +3,7 @@ import { InstallHint } from '../components/InstallHint'
 import { allQuestions, questionById, sisterUnits, topicById } from '../data'
 import { EXAM_PARTS, normalizeParts, partNames } from '../domain/examPart'
 import { daysBetween, studyDay } from '../domain/leitner'
-import { EXAM_DAY, EXAM_DAY_TENTATIVE, GOAL_DAY, LAP_DAY, dailyPace, firstCorrectDays } from '../domain/pace'
+import { CATCH_UP_DAY, EXAM_DAY, EXAM_DAY_TENTATIVE, GOAL_DAY, LAP_DAY, dailyPace, firstCorrectDays } from '../domain/pace'
 import type { SessionState, SetupOptions } from '../domain/records'
 import { REVIEW_LIMIT, beginEndless, initialSetup, matchSetup, nextNewTopic, pickForReview, playable } from '../domain/session'
 import {
@@ -243,7 +243,9 @@ export function HomeScreen() {
             「新しく正解」は、まだ一度も正解していない問題を正解した数です（新しい問題でも、前にまちがえた問題の復習でも数えます）。目安は、
             {pace.deadline === LAP_DAY
               ? `${monthDay(EXAM_DAY)}に受けるとして、${monthDay(LAP_DAY)}までに全問（あと${pace.unsolved}問）を一度は正解するペースです。2月からは一問一答を復習だけにして、大問まるごと・模試に時間を回します。`
-              : `${monthDay(pace.deadline)}までに、まだ正解していない問題（あと${pace.unsolved}問）を一度は正解するペースです。`}
+              : pace.deadline === CATCH_UP_DAY
+                ? `${monthDay(CATCH_UP_DAY)}（受験日の3週間前）までに、まだ正解していない問題（あと${pace.unsolved}問）を一度は正解するペースです。残りの3週間は、復習と大問まるごと・模試にあてます。`
+                : `${monthDay(pace.deadline)}までに、まだ正解していない問題（あと${pace.unsolved}問）を一度は正解するペースです。`}
           </p>
         )}
         <div className="mt-3">

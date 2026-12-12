@@ -359,3 +359,42 @@ export function recentMistakes(
     .sort((x, y) => (x.answeredAt < y.answeredAt ? 1 : x.answeredAt > y.answeredAt ? -1 : 0))
     .map((a) => ({ questionId: a.questionId, result: a.result as Mistake['result'], day: a.day }))
 }
+
+/** 「くり返しまちがえる問題」に入れる、まちがえた日数 */
+export const REPEAT_MISS_DAYS = 3
+
+export interface RepeatedMiss {
+  questionId: string
+  /** まちがえた（「わからない」をふくむ）学習日の数 */
+  missDays: number
+  /** 最後にまちがえた学習日 */
+  day: string
+}
+
+/**
+ * くり返しまちがえる問題（docs/plan.md 6章63）：まちがえた（「わからない」をふくむ）学習日が min 日以上ある問題。
+ * 同じ日に何度まちがえても1日と数える（その日の解き直しは、答えを見たあとなので）。
+ * 最後にまちがえたあと、日を変えて2回正解していたら外す（もう解けている）。まちがえた日数の多い順、同じなら最後にまちがえた日の新しい順。
+ * 復習箱は、まちがえるたびに箱1に戻すだけで、「何度も戻っている問題」は見えない。解説を読み直す・教科書に戻る問題を見つけるために出す
+ */
+export function repeatedMisses(
+  attempts: readonly Attempt[],
+  questionById: ReadonlyMap<string, Question>,
+  min: number = REPEAT_MISS_DAYS,
+): RepeatedMiss[] {
+  const byQuestion = new Map<string, Attempt[]>()
+  for (const a of attempts) {
+    if (!questionById.has(a.questionId)) continue
+    byQuestion.set(a.questionId, [...(byQuestion.get(a.questionId) ?? []), a])
+  }
+  const list: RepeatedMiss[] = []
+  for (const [questionId, own] of byQuestion) {
+    const missDays = new Set(own.filter((a) => a.result !== 'correct').map((a) => a.day))
+    if (missDays.size < min) continue
+    const day = [...missDays].sort().at(-1) as string
+    const solvedDaysAfter = new Set(own.filter((a) => a.result === 'correct' && a.day > day).map((a) => a.day))
+    if (solvedDaysAfter.size >= 2) continue
+    list.push({ questionId, missDays: missDays.size, day })
+  }
+  return list.sort((x, y) => y.missDays - x.missDays || (x.day < y.day ? 1 : x.day > y.day ? -1 : 0) || x.questionId.localeCompare(y.questionId))
+}

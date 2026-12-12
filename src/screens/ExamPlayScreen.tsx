@@ -476,6 +476,13 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
   }, [scrollKey])
 
   const set = target.sets[partIndex] as ExamSet
+  // 重ねて開いた資料の、前に見ていた位置（大問ごと）。開くたびに先頭へ戻ると、長い資料で同じ所を探し直すことになる
+  // （2026-12-12。docs/plan.md 6章63）
+  const materialsScroll = useRef(new Map<string, number>())
+  const materialsBox = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (materialsOpen && materialsBox.current) materialsBox.current.scrollTop = materialsScroll.current.get(set.id) ?? 0
+  }, [materialsOpen, set.id])
   const progress = target.sets.map((s) => progressOf(s, responses))
   const current = progress[partIndex] ?? { answered: 0, units: 0 }
   const elapsed = elapsedOf(timer.current, now)
@@ -692,11 +699,23 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
             <p className="font-bold text-brand-800">
               {partName(set.part)}の資料
             </p>
-            <button type="button" onClick={() => setMaterialsOpen(false)} className="h-10 rounded-lg bg-brand-700 px-4 font-bold text-white">
+            <button
+              type="button"
+              onClick={() => {
+                // 送っている途中で閉じても、その時点の位置を覚える（送りの知らせは少し遅れて届くことがある）
+                if (materialsBox.current) materialsScroll.current.set(set.id, materialsBox.current.scrollTop)
+                setMaterialsOpen(false)
+              }}
+              className="h-10 rounded-lg bg-brand-700 px-4 font-bold text-white"
+            >
               答案にもどる
             </button>
           </div>
-          <div className="flex-1 overflow-y-auto px-4 py-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+          <div
+            ref={materialsBox}
+            onScroll={(e) => materialsScroll.current.set(set.id, e.currentTarget.scrollTop)}
+            className="flex-1 overflow-y-auto px-4 py-3 pb-[calc(1rem+env(safe-area-inset-bottom))]"
+          >
             <SetMaterials set={set} />
           </div>
         </div>

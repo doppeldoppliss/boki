@@ -39,6 +39,11 @@ console.log(`エラー ${errors}件、警告 ${warnings}件`)
 if (!baseline) console.log('（git の前回コミットが読めないので、前回との比較は省略）')
 else if (baseRef && baseRef !== 'HEAD') console.log(`（${baseRef.slice(0, 12)} と比べた）`)
 else if (process.env.VALIDATE_BASE) console.log('（VALIDATE_BASE のコミットが読めないので、HEAD と比べた）')
+// 公開の自動チェックでは、どのコミットと比べたかを「知らせ」に残す（記録を開かなくても、GitHub の API で確かめられるように。docs/plan.md 6章63）
+if (process.env.GITHUB_ACTIONS && baseline) {
+  if (baseRef && baseRef !== 'HEAD') console.log(`::notice title=validate::${baseRef.slice(0, 12)} と比べた`)
+  else console.log('::warning title=validate::push 前のコミットが読めず、HEAD と比べた（rev を上げ忘れた問題の網が働いていない）')
+}
 
 if (errors > 0) {
   console.log('エラーを直してから、もう一度 npm run validate を実行してください。')

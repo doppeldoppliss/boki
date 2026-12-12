@@ -32,6 +32,8 @@ export interface KeypadClient {
   type: (text: string) => void
   /** 「次へ」。受けなかったら false（欄を離れてキーを閉じる） */
   enter: () => boolean
+  /** 「＋行」（仕訳で、同じ側に行を足す。足せる欄だけ）。足せたら true（式が途中で答えが出ないときは false） */
+  addLine?: () => boolean
 }
 
 /** アプリのキーを使うか（止めるときは false にする。スマホは端末の数字のキーボードに戻る） */
@@ -251,6 +253,21 @@ export function AmountKeypad() {
     }
     t.client.type(typeKeypadKeyAt(t.client.text, caretTail, key))
   }
+  /**
+   * 「＋行」：打っている欄と同じ側に行を足す（2026-12-12。docs/plan.md 6章63）。これまではキーを閉じてから、欄の下の「＋ 行を追加」を押していた。
+   * 足したら、キーを閉じる（足した行の科目を選ぶ欄が開くので、その上に重ならないように）。科目を選ぶと、足した行の金額の欄でキーがまた出る。
+   * 閉じるのは、足した結果が画面に入ってから（同じ処理の中で欄を離れると、打ちかけの式の答えを入れ直して、足した行を消してしまう）
+   */
+  const addLine = () => {
+    const t = target()
+    if (!t) {
+      refresh()
+      return
+    }
+    if (!t.client.addLine?.()) return
+    caretTail = 0
+    window.setTimeout(() => t.input.blur(), 0)
+  }
   const stopLongPress = () => {
     if (longPress.current) window.clearTimeout(longPress.current.timer)
   }
@@ -301,6 +318,11 @@ export function AmountKeypad() {
             <span className="block truncate text-xs text-slate-400">キーを長押し→左右になぞると、カーソルが動きます</span>
           )}
         </p>
+        {current.client.addLine && (
+          <button type="button" onClick={addLine} aria-label="行を追加" className="h-8 shrink-0 rounded-lg border border-brand-700 px-2.5 text-sm font-bold text-brand-700">
+            ＋行
+          </button>
+        )}
         <button type="button" onClick={() => target()?.input.blur()} className="h-8 shrink-0 rounded-lg bg-slate-100 px-3 text-sm">
           閉じる
         </button>
