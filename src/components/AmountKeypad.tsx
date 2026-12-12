@@ -1,6 +1,8 @@
 // スマホの金額・数値の欄で、端末のキーボードのかわりに出すキー（docs/plan.md 6章59）。
 // iPhone の数字のキーボードには ＋−×÷ がなく、式を打てなかった（PCは欄に式を打てる。6章44）。
-// 欄を押すとこのキーが出て、式を打つと答えを上に出し、「次へ」で答えを入れて次の欄へ進む（PCの Enter と同じ）。
+// 欄を押すとこのキーが出て、式を打つと答えを上に出し、「入力」で答えを入れて次の欄へ進む。
+// 「入力」は答えを欄に入れるだけで、解答（採点）はしない（2026-12-12 本人の指摘。docs/plan.md 6章65）。前は「次へ」（最後の欄では「解答」）と出し、
+// PCの Enter と同じく、埋める欄が残っていなければ解答していた。解答は、キーのすぐ下の「解答する」だけにする
 //
 // 2026-12-11 の作り直し（iPhone で「2つ目の欄に打てない・タップ位置がずれる」と報告があった）：
 // - どの欄に打つかは、React のフォーカスの知らせではなく、押したときの document.activeElement で決める
@@ -24,17 +26,18 @@ export interface KeypadClient {
   label: string
   /** 欄にいま出ている文字（式・3桁区切りの数） */
   text: string
-  /** 式の答え・知らせ（「＝ 120（「次へ」で入れる）」など）。null は出さない */
+  /** 式の答え・知らせ（「＝ 120（「入力」で入れる）」など）。null は出さない */
   status: { text: string; alert?: boolean } | null
-  /** 「次へ」のキーの文字 */
-  enterLabel: string
   /** 欄の文字を入れかえる（打ったのと同じように読む） */
   type: (text: string) => void
-  /** 「次へ」。受けなかったら false（欄を離れてキーを閉じる） */
+  /** 「入力」：答えを欄に入れて、次のまだ埋めていない欄へ進む（解答はしない）。受けなかったら false（欄を離れてキーを閉じる） */
   enter: () => boolean
   /** 「＋行」（仕訳で、同じ側に行を足す。足せる欄だけ）。足せたら true（式が途中で答えが出ないときは false） */
   addLine?: () => boolean
 }
+
+/** PCの Enter にあたるキーの名前（式の答えの知らせにも使う） */
+export const KEYPAD_ENTER_LABEL = '入力'
 
 /** アプリのキーを使うか（止めるときは false にする。スマホは端末の数字のキーボードに戻る） */
 export const APP_KEYPAD_ENABLED = true
@@ -59,7 +62,7 @@ function registered(el: Element | null): HTMLInputElement | null {
 
 /**
  * いまフォーカスのある欄から、打つ欄を決め直す。ページにフォーカスがないとき（ロックから戻った直後など）は focusin が来ないので、
- * 欄を押したとき（AmountInput）・「次へ」のあとにも呼ぶ
+ * 欄を押したとき（AmountInput）・「入力」のあとにも呼ぶ
  */
 export function refreshKeypad(): void {
   refresh()
@@ -141,7 +144,7 @@ const KEYS: { key: KeypadKey | 'ENTER'; label: string; tone?: 'op' | 'sub' | 'en
   { key: '00', label: '00' },
   { key: '.', label: '.' },
   { key: '＋', label: '＋', tone: 'op' },
-  { key: 'ENTER', label: '次へ', tone: 'enter' },
+  { key: 'ENTER', label: KEYPAD_ENTER_LABEL, tone: 'enter' },
 ]
 
 /** ⌫ をこの時間押し続けたら、欄をすべて消す */
@@ -388,7 +391,7 @@ export function AmountKeypad() {
             key={key}
             type="button"
             data-key={key}
-            aria-label={key === 'BS' ? '1文字消す（長押しで全部消す）' : key === 'ENTER' ? current.client.enterLabel : undefined}
+            aria-label={key === 'BS' ? '1文字消す（長押しで全部消す）' : undefined}
             onPointerDown={() => {
               if (key !== 'BS') return
               stopLongPress()
@@ -427,7 +430,7 @@ export function AmountKeypad() {
                     : 'border border-slate-300 bg-white text-xl text-slate-800'
             }`}
           >
-            {key === 'ENTER' ? current.client.enterLabel : label}
+            {label}
           </button>
         ))}
       </div>

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { type FormulaResult, evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, parseAmount } from '../domain/amount'
 import type { Mark } from '../domain/scoring'
-import { APP_KEYPAD_ENABLED, refreshKeypad, registerKeypadInput, unregisterKeypadInput } from './AmountKeypad'
+import { APP_KEYPAD_ENABLED, KEYPAD_ENTER_LABEL, refreshKeypad, registerKeypadInput, unregisterKeypadInput } from './AmountKeypad'
 import { useCalculatorKeypad } from './Calculator'
 import { useTouchScreen, useWideScreen } from './device'
 import { SETTLE_EVENT, type SettleDetail } from './settleFormula'
@@ -16,8 +16,12 @@ interface Props {
   mark?: Mark
   /** 入力前に薄く出す案内。金額でない数値（％・個・時間など）の欄で変える */
   placeholder?: string
-  /** Enter（スマホのキーボードの「次へ」「完了」）を押したとき。次の欄へ進む・採点するのに使う */
-  onEnter?: () => void
+  /**
+   * Enter（スマホのアプリのキーの「入力」も）を押したとき。次のまだ埋めていない欄へ進むのに使う。
+   * complete：埋める欄が残っていないとき、解答（採点）してよいか。PCの Enter は true、スマホのキーの「入力」は false
+   * （「入力」は答えを欄に入れるだけ。2026-12-12 本人の指摘。docs/plan.md 6章65）
+   */
+  onEnter?: (complete: boolean) => void
   /**
    * Shift＋↓ か Ctrl＋↓ を押したとき（仕訳で同じ側に行を足す。PCでキーボードだけで解けるように。docs/plan.md 6章53）。
    * 式を打っていたときは、その答えを amount に渡す（onChange とは別に呼ぶと、行を足すほうが答えを上書きして消すため）
@@ -114,17 +118,17 @@ export function AmountInput({
     return () => input.removeEventListener(SETTLE_EVENT, settle)
   }, [])
   /**
-   * Enter（アプリのキーの「次へ」も）。式を打っているときは、答えを入れて、そのまま次の欄へ進む（以前は答えを入れるだけで、
+   * Enter（アプリのキーの「入力」も。こちらは complete を false にして、最後の欄でも解答しない）。式を打っているときは、答えを入れて、そのまま次の欄へ進む（以前は答えを入れるだけで、
    * 次へはもう一度 Enter だった。2026-12-09 本人の希望で1回に）。入れた答えが画面に入ってから進む（最後の欄なら、その答えで採点するように）。
    * 受けなかったら false
    */
-  const pressEnter = (): boolean => {
+  const pressEnter = (complete = true): boolean => {
     if (formula !== null) {
-      if (commit() && onEnter) window.setTimeout(() => onEnterRef.current?.(), 0)
+      if (commit() && onEnter) window.setTimeout(() => onEnterRef.current?.(complete), 0)
       return true
     }
     if (!onEnter) return false
-    onEnter()
+    onEnter(complete)
     return true
   }
   /**
@@ -145,18 +149,17 @@ export function AmountInput({
     onAddLine(result.value)
     return true
   }
-  const enterLabel = enterKeyHint === 'done' ? '解答' : '次へ'
   const text = composing ?? formula ?? (value === null ? '' : formatAmount(value))
   const status = notice
     ? { text: '答えはすべて0以上の整数です。小数点やマイナスは入れられません。', alert: true }
     : result && showResult
-      ? statusOf(result, appKeys ? `「${enterLabel}」` : 'Enter ')
+      ? statusOf(result, appKeys ? `「${KEYPAD_ENTER_LABEL}」` : 'Enter ')
       : null
   // アプリのキーで打てる欄として登録する（描くたびに新しい中身で）。どの欄に打つかは、キーのほうがフォーカスで決める
   useLayoutEffect(() => {
     const input = inputRef.current
     if (!appKeys || !input) return
-    registerKeypadInput(input, { label, text, status, enterLabel, type: accept, enter: pressEnter, ...(onAddLine ? { addLine: pressAddLine } : {}) })
+    registerKeypadInput(input, { label, text, status, type: accept, enter: () => pressEnter(false), ...(onAddLine ? { addLine: pressAddLine } : {}) })
   })
   // 外すのは、キーで打たなくなったとき（電卓を開いた・採点した）と、欄が消えたとき。消えたあとは ref が空なので、つけたときの欄を覚えておく
   useLayoutEffect(() => {

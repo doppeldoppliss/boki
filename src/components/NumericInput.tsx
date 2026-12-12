@@ -16,8 +16,11 @@ interface Props {
   onChange: (value: NumericInputValue[]) => void
   /** 採点後の表示。渡すと入力できなくなり、まちがえた欄を赤くする（asks と同じ順） */
   marks?: NumericMark[]
-  /** 最後の欄で Enter を押したとき（「解答する」と同じにする）。解答できなかったときは false を返す */
-  onComplete?: () => boolean | void
+  /**
+   * 最後の欄で Enter を押したとき（「解答する」と同じにする）。解答できなかったときは false を返す。
+   * submit：解答してよいか。PCの Enter は true、スマホのキーの「入力」は false（答えを欄に入れるだけ。docs/plan.md 6章65）
+   */
+  onComplete?: (submit: boolean) => boolean | void
   /**
    * 問題を出したとき、最初の欄にカーソルを置く（一問一答。docs/plan.md 6章43）。
    * PC（マウスのある端末）だけ。スマホでは数字のキーボードが問題文を隠すので、押すまで出さない
@@ -38,9 +41,9 @@ export function NumericInput({ asks, value, onChange, marks, onComplete, autoFoc
 
   /**
    * Enter で次のまだ入れていない欄へ（値の欄、向きを問う値はそのあとに向きのボタン。docs/plan.md 6章53）。
-   * 残っていなければ onComplete
+   * 残っていなければ onComplete。complete が false（スマホのキーの「入力」）のときは、それを onComplete に伝える（一問一答は解答せず、欄を離れたままにしてキーを閉じる。docs/plan.md 6章65）
    */
-  const goNext = (index: number, kind: 'value' | 'direction') => {
+  const goNext = (index: number, kind: 'value' | 'direction', complete = true) => {
     const fields: { index: number; kind: 'value' | 'direction' }[] = []
     asks.forEach((ask, i) => {
       fields.push({ index: i, kind: 'value' })
@@ -55,7 +58,7 @@ export function NumericInput({ asks, value, onChange, marks, onComplete, autoFoc
       // 解答できなかったときは、欄にカーソルを戻す（続けて直せるように）
       const at = document.activeElement as HTMLElement | null
       at?.blur()
-      if (onComplete?.() === false) at?.focus({ preventScroll: true })
+      if (onComplete?.(complete) === false) at?.focus({ preventScroll: true })
       return
     }
     if (next.kind === 'value') document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)?.focus()
@@ -85,7 +88,7 @@ export function NumericInput({ asks, value, onChange, marks, onComplete, autoFoc
                 mark={mark?.value ?? null}
                 placeholder={ask.unit === '円' ? '金額' : '数値'}
                 enterKeyHint={asks.length > 1 ? 'next' : 'done'}
-                onEnter={() => goNext(index, 'value')}
+                onEnter={(complete) => goNext(index, 'value', complete)}
               />
               {ask.unit && <span className="text-sm text-slate-600">{ask.unit}</span>}
               {/*

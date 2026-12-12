@@ -494,7 +494,7 @@ function AnswerForm({
         value={outcome ? filled : journal}
         onChange={setJournal}
         maxRows={maxRows}
-        onComplete={() => trySubmitRef.current()}
+        onComplete={(submit) => (submit ? trySubmitRef.current() : undefined)}
         balanceCheck
         autoPick={!outcome}
         {...(marks ? { marks } : {})}
@@ -504,7 +504,7 @@ function AnswerForm({
   } else if (question.type === 'numeric') {
     response = { type: 'numeric', values: question.answer.values.map((_, i) => numeric[i] ?? { value: null }) }
     const marks = scored?.type === 'numeric' ? markNumeric(question.answer, scored) : undefined
-    input = <NumericInput asks={question.answer.values} value={numeric} onChange={setNumeric} onComplete={() => trySubmitRef.current()} autoFocus={!outcome} {...(marks ? { marks } : {})} />
+    input = <NumericInput asks={question.answer.values} value={numeric} onChange={setNumeric} onComplete={(submit) => (submit ? trySubmitRef.current() : undefined)} autoFocus={!outcome} {...(marks ? { marks } : {})} />
   } else {
     response = { type: 'choice', choice }
     input = <ChoiceInput choices={choices} value={choice} onChange={pickChoice} keyHints={!scored} {...(scored ? { correct: question.answer.choice } : {})} />
@@ -534,7 +534,8 @@ function AnswerForm({
     send(response)
     return true
   }
-  // 入力欄の Enter から呼ぶ（いちばん新しい答えで採点する）
+  // 入力欄の Enter から呼ぶ（いちばん新しい答えで採点する）。スマホのキーの「入力」は答えを欄に入れるだけで、ここへは来ない
+  // （onComplete の submit が false。解答は下の「解答する」だけ。2026-12-12 本人の指摘。docs/plan.md 6章65）
   const trySubmitRef = useRef(trySubmit)
   trySubmitRef.current = trySubmit
 
