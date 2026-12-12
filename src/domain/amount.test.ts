@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { caretIndex, evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, moveCaret, parseAmount, typeKeypadKey, typeKeypadKeyAt } from './amount'
+import { caretIndex, evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, moveCaret, parseAmount, readDigits, readTyped, typeKeypadKey, typeKeypadKeyAt } from './amount'
 
 describe('hasNonIntegerMark（小数点・マイナスの記号）', () => {
   it('小数点とマイナスの記号（半角・全角・△▲）を見つける', () => {
@@ -173,5 +173,113 @@ describe('スマホのキーのカーソル（docs/plan.md 6章62）', () => {
         expect(typeKeypadKeyAt(text, 0, key)).toBe(typeKeypadKey(text, key))
       }
     }
+  })
+})
+
+describe('数字の途中を直す（docs/plan.md 6章70）', () => {
+  /** カーソルを | で見せる */
+  const show = (text: string, tail: number): string => {
+    const at = caretIndex(text, tail)
+    return text.slice(0, at) + '|' + text.slice(at)
+  }
+  /** 画面と同じ流れで読む：式ならそのまま、数字なら読み直して3桁区切り（直している途中の先頭の0は残す） */
+  const settle = (text: string, tail: number): string => {
+    if (isFormula(text)) return text
+    const { value, draft } = readDigits(text, tail)
+    return draft ?? (value === null ? '' : formatAmount(value))
+  }
+
+  it('readDigits：カーソルが右端でないときは、先頭の0を落とさずに残す', () => {
+    expect(readDigits('000', 3)).toEqual({ value: 0, draft: '000' })
+    expect(readDigits('0,500', 4)).toEqual({ value: 500, draft: '0,500' })
+    expect(readDigits('0005', 1)).toEqual({ value: 5, draft: '0,005' })
+    expect(readDigits('00500', 5)).toEqual({ value: 500, draft: '00,500' })
+    // 先頭が0でなければ、ふつうに読む
+    expect(readDigits('5,000', 3)).toEqual({ value: 5000, draft: null })
+    expect(readDigits('0', 1)).toEqual({ value: 0, draft: null })
+    expect(readDigits('', 2)).toEqual({ value: null, draft: null })
+  })
+
+  it('readDigits：右端で打っているときは、これまでどおり先頭の0を落とす', () => {
+    expect(readDigits('05', 0)).toEqual({ value: 5, draft: null })
+    expect(readDigits('00', 0)).toEqual({ value: 0, draft: null })
+    expect(readDigits('000', 0)).toEqual({ value: 0, draft: null })
+  })
+
+  it('スマホのキー：1,000 の 1 を消して 5 を打つと 5,000（うしろの0が消えない）', () => {
+    let text = '1,000'
+    const tail = 3
+    expect(show(text, tail)).toBe('1,|000')
+    text = settle(typeKeypadKeyAt(text, tail, 'BS'), tail)
+    expect(show(text, tail)).toBe('|000')
+    text = settle(typeKeypadKeyAt(text, tail, '5'), tail)
+    expect(show(text, tail)).toBe('5,|000')
+  })
+
+  it('スマホのキー：10,500 の 1 を消して 2・3 と打つと 230,500（打った順に、消した所へ入る）', () => {
+    let text = '10,500'
+    const tail = 4
+    expect(show(text, tail)).toBe('1|0,500')
+    text = settle(typeKeypadKeyAt(text, tail, 'BS'), tail)
+    expect(show(text, tail)).toBe('|0,500')
+    text = settle(typeKeypadKeyAt(text, tail, '2'), tail)
+    expect(show(text, tail)).toBe('2|0,500')
+    text = settle(typeKeypadKeyAt(text, tail, '3'), tail)
+    expect(show(text, tail)).toBe('23|0,500')
+  })
+
+  it('スマホのキー：1,005 の 1 を消して 7 を打つと 7,005', () => {
+    let text = settle(typeKeypadKeyAt('1,005', 3, 'BS'), 3)
+    expect(show(text, 3)).toBe('|005')
+    text = settle(typeKeypadKeyAt(text, 3, '7'), 3)
+    expect(show(text, 3)).toBe('7,|005')
+  })
+
+  /** PCの欄：prev の caret の位置で1文字打つ・消す（ブラウザがやること）→ readTyped → 読み直し */
+  const pc = (prev: string, caret: number, action: string): string => {
+    const deleting = action === 'BS' ? 'backward' : action === 'DEL' ? 'forward' : null
+    const next =
+      action === 'BS' ? prev.slice(0, caret - 1) + prev.slice(caret) : action === 'DEL' ? prev.slice(0, caret) + prev.slice(caret + 1) : prev.slice(0, caret) + action + prev.slice(caret)
+    const at = action === 'BS' ? caret - 1 : action === 'DEL' ? caret : caret + action.length
+    const typed = readTyped(prev, next, at, deleting)
+    return show(settle(typed.text, typed.tail), typed.tail)
+  }
+  const at = (shown: string): [string, number] => [shown.replace('|', ''), shown.indexOf('|')]
+
+  it('PC：数字の途中を直しても、カーソルは同じ数字の左に残る', () => {
+    // 1,250,000 の 2 を消して 3 を打つ → 1,350,000（前は 1,500,003）
+    const erased = pc(...at('1,2|50,000'), 'BS')
+    expect(erased).toBe('1|50,000')
+    expect(pc(...at(erased), '3')).toBe('1,3|50,000')
+    // 123,456 の 1 の右で 9・8 と打つ → 19,823,456（前は 19,234,568）
+    const nine = pc(...at('1|23,456'), '9')
+    expect(nine).toBe('1,9|23,456')
+    expect(pc(...at(nine), '8')).toBe('19,8|23,456')
+  })
+
+  it('PC：カンマのすぐ右の Backspace は、カンマの左の数字を消す。すぐ左の Delete は、カンマの右の数字を消す', () => {
+    expect(pc(...at('1,|250,000'), 'BS')).toBe('|250,000')
+    expect(pc(...at('12,|345'), 'BS')).toBe('1,|345')
+    expect(pc(...at('1|,250,000'), 'DEL')).toBe('1|50,000')
+    // 数字を消したときは、そのまま
+    expect(pc(...at('1,25|0,000'), 'BS')).toBe('12|0,000')
+    expect(pc(...at('1,2|50,000'), 'DEL')).toBe('12|0,000')
+  })
+
+  it('PC：先頭の数字を消しても、うしろの0が残る。右端で打つときは、これまでどおり', () => {
+    const erased = pc(...at('1|,000'), 'BS')
+    expect(erased).toBe('|000')
+    expect(pc(...at(erased), '5')).toBe('5,|000')
+    expect(pc(...at('0|'), '5')).toBe('5|')
+    expect(pc(...at('1,234|'), '5')).toBe('12,345|')
+    expect(pc(...at('1,234|'), 'BS')).toBe('123|')
+  })
+
+  it('PC：読むときに落ちる文字（円・空白など）は、カーソルの位置に数えない', () => {
+    expect(readTyped('', '1,234円', 2, null)).toEqual({ text: '1,234円', tail: 3 })
+    expect(readTyped('1,234', '1,2a34', 4, null)).toEqual({ text: '1,2a34', tail: 2 })
+    // 式は、カンマ以外の文字を数える
+    expect(readTyped('600*', '600*2', 5, null)).toEqual({ text: '600*2', tail: 0 })
+    expect(readTyped('600*2', '6000*2', 4, null)).toEqual({ text: '6000*2', tail: 2 })
   })
 })

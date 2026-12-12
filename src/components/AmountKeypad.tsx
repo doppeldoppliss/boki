@@ -28,8 +28,8 @@ export interface KeypadClient {
   text: string
   /** 式の答え・知らせ（「＝ 120（「入力」で入れる）」など）。null は出さない */
   status: { text: string; alert?: boolean } | null
-  /** 欄の文字を入れかえる（打ったのと同じように読む） */
-  type: (text: string) => void
+  /** 欄の文字を入れかえる（打ったのと同じように読む）。tail：カーソルより右にある文字の数（数字の途中を直しているとき、先頭の0を残すのに使う。6章70） */
+  type: (text: string, tail?: number) => void
   /** 「入力」：答えを欄に入れて、次のまだ埋めていない欄へ進む（解答はしない）。受けなかったら false（欄を離れてキーを閉じる） */
   enter: () => boolean
   /** 「＋行」（仕訳で、同じ側に行を足す。足せる欄だけ）。足せたら true（式が途中で答えが出ないときは false） */
@@ -272,7 +272,9 @@ export function AmountKeypad() {
       window.setTimeout(refresh, 50)
       return
     }
-    t.client.type(typeKeypadKeyAt(t.client.text, caretTail, key))
+    // 覚えていた位置が文字数を超えていたら、いまの文字数に合わせ直す（合わせずに打つと、打った数字の左にカーソルが残る。docs/plan.md 6章70）
+    caretTail = moveCaret(t.client.text, caretTail, 0)
+    t.client.type(typeKeypadKeyAt(t.client.text, caretTail, key), caretTail)
   }
   /**
    * 「＋行」：打っている欄と同じ側に行を足す（2026-12-12。docs/plan.md 6章63）。これまではキーを閉じてから、欄の下の「＋ 行を追加」を押していた。

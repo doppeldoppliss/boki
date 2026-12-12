@@ -18,11 +18,55 @@ export function hasNonIntegerMark(text: string): boolean {
  * 数字が1つもなければ null（未入力）。
  */
 export function parseAmount(text: string): number | null {
-  const digits = text
+  const digits = digitsOf(text)
+  return digits === '' ? null : Number(digits)
+}
+
+/** 数字だけを取り出す（全角は半角にする。12けたまで） */
+function digitsOf(text: string): string {
+  return text
     .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
     .replace(/\D/g, '')
     .slice(0, 12)
-  return digits === '' ? null : Number(digits)
+}
+
+/** 数字の列を、右から3桁ごとに区切る。先頭の0も落とさない（「0500」→「0,500」） */
+function groupDigits(digits: string): string {
+  return digits.replace(/\B(?=(\d{3})+$)/g, ',')
+}
+
+/**
+ * 数字だけの欄（式でないとき）の文字を読む。value は金額（数字がなければ null）。
+ * draft は、直している途中だけ欄に出す文字。カーソルが右端でないとき（tail > 0）に先頭が0になったら、0を落とさずに出す。
+ * 「1,000」の 1 を消して 5 を打つと 5,000 になるように（前は「000」を数字に読み直して「0」にしていたので、うしろの0が消えて 50 になった。
+ * 「10,500」の 1 を消して 2 を打つと 2,500 になった。2026-12-13。docs/plan.md 6章70）。
+ * 右端で打っているとき（tail = 0）は、これまでどおり先頭の0を落とす（「0」のあとに「5」→ 5）
+ */
+export function readDigits(text: string, tail: number): { value: number | null; draft: string | null } {
+  const digits = digitsOf(text)
+  if (digits === '') return { value: null, draft: null }
+  return { value: Number(digits), draft: tail > 0 && /^0\d/.test(digits) ? groupDigits(digits) : null }
+}
+
+/**
+ * PCの欄に打ったあとの文字（next）と、カーソルが何文字目の前にあるか（caret）から、読む文字と、カーソルより右にある文字の数（tail）を返す。
+ * 読み直して3桁区切りのカンマが付けかわると、ブラウザはカーソルを右端へ飛ばす。tail を覚えておいて、付けかえたあとに同じ数字の左へ戻す
+ * （前は「1,250,000」の 2 を消して 3 を打つと「1,500,003」になった。2026-12-13。docs/plan.md 6章70）。
+ * tail は、式なら「カンマ以外の文字の数」、数字だけなら「数字の数」（読むときに落ちる文字を数えない）。
+ * deleting：Backspace（backward）・Delete（forward）で消したとき。消えたのが3桁区切りのカンマだけなら、カンマの向こうの数字を消したことにする
+ * （前は何も消えず、カーソルだけ右端へ飛んだ）。prev は消す前に欄に出ていた文字
+ */
+export function readTyped(prev: string, next: string, caret: number, deleting: 'backward' | 'forward' | null): { text: string; tail: number } {
+  const at = Math.min(Math.max(caret, 0), next.length)
+  let left = next.slice(0, at)
+  let right = next.slice(at)
+  const stripCommas = (s: string) => s.replace(/[,，]/g, '')
+  if (deleting && next.length < prev.length && stripCommas(next) === stripCommas(prev)) {
+    if (deleting === 'backward') left = left.replace(/[,，]+$/, '').slice(0, -1)
+    else right = right.replace(/^[,，]+/, '').slice(1)
+  }
+  const text = left + right
+  return { text, tail: isFormula(text) ? significantCount(right) : digitsOf(right).length }
 }
 
 /**

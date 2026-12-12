@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { type FormulaResult, evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, parseAmount } from '../domain/amount'
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
+import { type FormulaResult, caretIndex, evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, parseAmount, readDigits, readTyped } from '../domain/amount'
 import type { Mark } from '../domain/scoring'
 import { APP_KEYPAD_ENABLED, KEYPAD_ENTER_LABEL, refreshKeypad, registerKeypadInput, unregisterKeypadInput } from './AmountKeypad'
 import { useCalculatorKeypad } from './Calculator'
@@ -77,11 +77,24 @@ export function AmountInput({
   // PCで打った数字が二重に入るので、確定するまでは打ったままを出す（2026-12-08 本人の報告）
   const [composing, setComposing] = useState<string | null>(null)
   const composingRef = useRef(false)
-  /** 打った文字を読む（数字・式・小数点など） */
-  const accept = (text: string) => {
+  // 直している途中だけ欄に出す文字（先頭の0を落とさない数。「1,000」の 1 を消したあとの「000」など。domain/amount.ts の readDigits。
+  // docs/plan.md 6章70）。欄を離れたら消して、ふつうの3桁区切りに戻す
+  const [draft, setDraft] = useState<string | null>(null)
+  // 外から値が変わったら（電卓の「欄に入れる」など）、古い途中の文字を捨てる
+  useEffect(() => {
+    if (draft !== null && parseAmount(draft) !== value) setDraft(null)
+  }, [draft, value])
+  // PCで打ったあとに戻すカーソルの位置（カーソルより右にある文字の数。readTyped）。読み直して3桁区切りのカンマが付けかわると、
+  // ブラウザがカーソルを右端へ飛ばすので、描き直したあとに同じ数字の左へ戻す（docs/plan.md 6章70）
+  const pendingTail = useRef<number | null>(null)
+  // 値が変わらないとき（数字でない文字を打ったなど）も描き直して、カーソルを戻す
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
+  /** 打った文字を読む（数字・式・小数点など）。tail：カーソルより右にある文字の数（右端で打っているときは 0） */
+  const accept = (text: string, tail = 0) => {
     setTriedIncomplete(false)
     if (isFormula(text)) {
       setFormula(text)
+      setDraft(null)
       return
     }
     setFormula(null)
@@ -89,7 +102,16 @@ export function AmountInput({
       setNotice(true)
       return
     }
-    onChange(parseAmount(text))
+    const read = readDigits(text, tail)
+    setDraft(read.draft)
+    onChange(read.value)
+  }
+  /** PCの欄に打った・消した文字を読む。deleting：Backspace・Delete で消したとき */
+  const acceptTyped = (input: HTMLInputElement, deleting: 'backward' | 'forward' | null) => {
+    const typed = readTyped(text, input.value, input.selectionStart ?? input.value.length, formula === null ? deleting : null)
+    pendingTail.current = typed.tail
+    redraw()
+    accept(typed.text, typed.tail)
   }
   /** 式の答えを欄に入れる。入れられたら true */
   const commit = (): boolean => {
@@ -123,6 +145,8 @@ export function AmountInput({
    * 受けなかったら false
    */
   const pressEnter = (complete = true): boolean => {
+    // この欄は打ち終えたので、直している途中の先頭の0を落とす（欄を離れたときにも落とすが、ページにフォーカスがないと、離れた知らせが来ない）
+    setDraft(null)
     if (formula !== null) {
       if (commit() && onEnter) window.setTimeout(() => onEnterRef.current?.(complete), 0)
       return true
@@ -137,6 +161,7 @@ export function AmountInput({
    */
   const pressAddLine = (): boolean => {
     if (!onAddLine) return false
+    setDraft(null)
     if (formula === null) {
       onAddLine()
       return true
@@ -149,7 +174,17 @@ export function AmountInput({
     onAddLine(result.value)
     return true
   }
-  const text = composing ?? formula ?? (value === null ? '' : formatAmount(value))
+  const text = composing ?? formula ?? (draft !== null && !readOnly && parseAmount(draft) === value ? draft : value === null ? '' : formatAmount(value))
+  // 描き直したあと、カーソルを打った所（同じ数字の左）へ戻す
+  useLayoutEffect(() => {
+    const tail = pendingTail.current
+    if (tail === null) return
+    pendingTail.current = null
+    const input = inputRef.current
+    if (!input || document.activeElement !== input) return
+    const at = caretIndex(input.value, tail)
+    if (input.selectionStart !== at || input.selectionEnd !== at) input.setSelectionRange(at, at)
+  })
   const status = notice
     ? { text: '答えはすべて0以上の整数です。小数点やマイナスは入れられません。', alert: true }
     : result && showResult
@@ -202,17 +237,19 @@ export function AmountInput({
         onCompositionEnd={(e) => {
           composingRef.current = false
           setComposing(null)
-          accept(e.currentTarget.value)
+          acceptTyped(e.currentTarget, null)
         }}
         onChange={(e) => {
-          const text = e.target.value
-          if (composingRef.current || (e.nativeEvent as InputEvent).isComposing) {
-            setComposing(text)
+          const native = e.nativeEvent as InputEvent
+          if (composingRef.current || native.isComposing) {
+            setComposing(e.target.value)
             return
           }
-          accept(text)
+          acceptTyped(e.target, native.inputType === 'deleteContentBackward' ? 'backward' : native.inputType === 'deleteContentForward' ? 'forward' : null)
         }}
         onBlur={() => {
+          // 直している途中の先頭の0は、欄を離れたら落とす（「0,500」→「500」）
+          setDraft(null)
           // 計算できない式のまま離れたら、式を消して前の値にもどす
           if (formula !== null && !commit()) setFormula(null)
         }}
