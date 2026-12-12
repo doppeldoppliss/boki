@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { AccountKinds, CorrectAnswer, JournalTable, RevisionBadge } from '../components/AnswerView'
 import { CalculatorButton } from '../components/Calculator'
@@ -347,16 +347,22 @@ function QuestionPeek({ question, target }: { question: Question; target: React.
   useEffect(() => {
     if (!shown) setOpen(false)
   }, [shown])
-  // 3行に収まらないときだけ、送れる印（↕）を出す。開け閉めしたら、先頭に戻す
+  // 3行に収まらないときだけ、送れる印（↕）と「▼ 全文」を出す。3行に全部が見えているときは、どちらも出さない
+  // （開くものがないので。2026-12-12 本人の希望。docs/plan.md 6章68）。開け閉めしたら、先頭に戻す。
+  // 画面に出る前に測る（たたんだ直後に「▼ 全文」が一瞬消えないように）
   const text = useRef<HTMLDivElement>(null)
   const [overflows, setOverflows] = useState(false)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const box = text.current
     if (!box || !shown) return
     box.scrollTop = 0
     setOverflows(box.scrollHeight > box.clientHeight + 1)
   }, [shown, open])
-  const toggle = () => setOpen(!open)
+  // 開いているあいだは「▲ たたむ」を出す（開けたのは、3行に収まっていなかったから）
+  const canToggle = open || overflows
+  const toggle = () => {
+    if (canToggle) setOpen(!open)
+  }
 
   return (
     // data-question-peek：スマホの金額のキーが、打つ欄をこの帯の裏に置かないように位置を測る（AmountKeypad）
@@ -376,9 +382,11 @@ function QuestionPeek({ question, target }: { question: Question; target: React.
           {!open && question.context && <span className="mt-2 block whitespace-pre-wrap rounded bg-slate-50 p-2">{question.context}</span>}
         </div>
         <span className="flex shrink-0 flex-col items-end gap-1">
-          <button type="button" onMouseDown={keepFocus} onClick={toggle} aria-expanded={open} className="-m-1 p-1 text-xs font-bold text-brand-700">
-            {open ? '▲ たたむ' : '▼ 全文'}
-          </button>
+          {canToggle && (
+            <button type="button" onMouseDown={keepFocus} onClick={toggle} aria-expanded={open} className="-m-1 p-1 text-xs font-bold text-brand-700">
+              {open ? '▲ たたむ' : '▼ 全文'}
+            </button>
+          )}
           {overflows && (
             <span aria-hidden="true" className="text-[10px] leading-none text-slate-400">
               ↕ 送れます
