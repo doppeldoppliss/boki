@@ -14,11 +14,16 @@
 // カーソル（2026-12-12。docs/plan.md 6章62）：数字や記号のキーを長押しして、そのまま左右になぞると、打つ位置が動く
 // （iPhone のスペースキーの長押しと同じ感じ）。長い式の途中を、全部消さずに直せる。カーソルはキーの上の行に出す
 // （欄は端末に「打てない欄」と思わせているので、欄の中にはカーソルが出ない）
+//
+// 押したのに打てないことがある（2026-12-13 本人の報告。docs/plan.md 6章73）：キーを、ボタンの「クリック」の知らせではなく、
+// 指が着いた・離れたという知らせ（ポインター）で受ける。iPhone は、前の指を離す前に次の指が着いたとき・押しているあいだに指がすべったとき・
+// キーのすき間を押したときに、クリックを知らせない。どのキーか・打つかどうかの決め方は keypadTaps.ts
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { useLocation } from 'react-router'
 import { type KeypadKey, caretIndex, moveCaret, typeKeypadKeyAt } from '../domain/amount'
 import { setBottomSpace } from './bottomSpace'
+import { type Box, nearestKey, releasedOnKey } from './keypadTaps'
 
 /** キーで打てる欄（AmountInput が、描くたびに新しい中身で登録する） */
 export interface KeypadClient {
@@ -136,8 +141,25 @@ function useActiveClient(): { input: HTMLInputElement; client: KeypadClient } | 
   return input && client ? { input, client } : null
 }
 
+type PadKey = KeypadKey | 'ENTER'
+
+/** 押しているあいだの、1本の指 */
+interface KeyTouch {
+  key: PadKey
+  /** 押したキーの位置（指を離した所がここから遠ければ、打たない） */
+  box: Box
+  startX: number
+  x: number
+  /** 長押しを待つタイマー（⌫：全部消す。ほか：カーソルを動かせるようにする） */
+  timer: number
+  /** 長押しになった（⌫ 以外。なぞればカーソルが動く） */
+  armed: boolean
+  /** カーソルを動かした・⌫ の長押しで全部消した（指を離しても、押したキーは打たない） */
+  spent: boolean
+}
+
 /** キーの並び（5列×4段）。電卓（スマホ）と同じ大きさ */
-const KEYS: { key: KeypadKey | 'ENTER'; label: string; tone?: 'op' | 'sub' | 'enter' }[] = [
+const KEYS: { key: PadKey; label: string; tone?: 'op' | 'sub' | 'enter' }[] = [
   { key: '7', label: '7' },
   { key: '8', label: '8' },
   { key: '9', label: '9' },
@@ -168,6 +190,8 @@ const CURSOR_HOLD_MS = 400
 const CURSOR_SLOP_PX = 10
 /** カーソルを1文字動かすのに、指を動かす幅（px）。画面の幅をなぞると25文字ほど動く */
 const CURSOR_STEP_PX = 12
+/** 指の知らせで受けたあと、この時間のうちに届いたクリックは、同じ押しなので打たない（ms） */
+const CLICK_AFTER_POINTER_MS = 700
 /** キーを出しているあいだ、ページの下に足す余白（rem）。キーに隠れた欄までスクロールできるように */
 const SPACE_REM = 22
 /** 欄をこれより上（見出しの裏）に置かない（px） */
@@ -189,10 +213,10 @@ function target(): { input: HTMLInputElement; client: KeypadClient } | null {
 export function AmountKeypad() {
   const current = useActiveClient()
   const panelRef = useRef<HTMLDivElement>(null)
-  const longPress = useRef<{ timer: number; fired: boolean } | null>(null)
-  // カーソルを動かす長押し。armed：長押しになった（なぞれば動く）。moved：実際に動かした（指を離しても、押したキーは打たない）
-  const slide = useRef<{ id: number; startX: number; x: number; timer: number; armed: boolean; moved: boolean } | null>(null)
-  const suppressClick = useRef(false)
+  // いまキーに着いている指（ポインターの番号ごと。両手で打つと、2本が重なる）
+  const touches = useRef(new Map<number, KeyTouch>())
+  // 指の知らせを最後に受けた時刻（直後に届くクリックを、もう一度打たないため）
+  const pointerAt = useRef(-Infinity)
   const [cursorMode, setCursorMode] = useState(false)
   const textRef = useRef<HTMLElement>(null)
   const caretRef = useRef<HTMLSpanElement>(null)
@@ -244,14 +268,15 @@ export function AmountKeypad() {
     else if (x > box.scrollLeft + box.clientWidth - 4) box.scrollLeft = x - box.clientWidth + 16
   }, [text, caretAt, open])
 
-  const endSlide = () => {
-    if (slide.current) window.clearTimeout(slide.current.timer)
-    slide.current = null
+  /** 着いている指をすべて捨てる（何も打たない） */
+  const dropTouches = () => {
+    for (const t of touches.current.values()) window.clearTimeout(t.timer)
+    touches.current.clear()
     setCursorMode(false)
   }
-  // キーが閉じたら、長押しの途中でもやめる
+  // キーが閉じたら、押している途中でもやめる
   useEffect(() => {
-    if (!open) endSlide()
+    if (!open) dropTouches()
   }, [open])
 
   if (!current) return null
@@ -274,7 +299,17 @@ export function AmountKeypad() {
     }
     // 覚えていた位置が文字数を超えていたら、いまの文字数に合わせ直す（合わせずに打つと、打った数字の左にカーソルが残る。docs/plan.md 6章70）
     caretTail = moveCaret(t.client.text, caretTail, 0)
-    t.client.type(typeKeypadKeyAt(t.client.text, caretTail, key), caretTail)
+    // 打った結果を、その場で画面に入れる（次のキーが、打つ前の文字をもとにして、いま打った字を消さないように）
+    flushSync(() => t.client.type(typeKeypadKeyAt(t.client.text, caretTail, key), caretTail))
+  }
+  /** 1本の指を終える。type：押したキーを打つか（カーソルを動かした・全部消したあとは、打たない） */
+  const finishTouch = (id: number, type: boolean) => {
+    const t = touches.current.get(id)
+    if (!t) return
+    window.clearTimeout(t.timer)
+    touches.current.delete(id)
+    if (t.armed) setCursorMode(false)
+    if (type && !t.spent) press(t.key)
   }
   /**
    * 「＋行」：打っている欄と同じ側に行を足す（2026-12-12。docs/plan.md 6章63）。これまではキーを閉じてから、欄の下の「＋ 行を追加」を押していた。
@@ -291,10 +326,6 @@ export function AmountKeypad() {
     caretTail = 0
     window.setTimeout(() => t.input.blur(), 0)
   }
-  const stopLongPress = () => {
-    if (longPress.current) window.clearTimeout(longPress.current.timer)
-  }
-
   return createPortal(
     <div
       ref={panelRef}
@@ -354,40 +385,72 @@ export function AmountKeypad() {
         // 数字や記号のキーを長押しして、そのまま左右になぞると、カーソルが動く。なぞっているあいだ、ページが動かないように touch-none
         className={`grid touch-none grid-cols-5 gap-1.5 [-webkit-touch-callout:none] ${cursorMode ? '[&>button]:opacity-40' : ''}`}
         onPointerDown={(e) => {
-          suppressClick.current = false
-          endSlide()
-          const key = (e.target as HTMLElement).closest<HTMLElement>('button[data-key]')?.dataset.key
-          // ⌫ の長押しは「全部消す」。打つ欄がないときも始めない
-          if (!key || key === 'BS' || !target()) return
-          const state = {
-            id: e.pointerId,
+          pointerAt.current = performance.now()
+          // 前の指がまだ離れていなければ、そのキーを先に打つ（両手で速く打つと、前の指を離す前に次の指が着く。順番どおりに入るように）。
+          // 長押しになっていた指（カーソルを動かす途中など）は、打たずに終える
+          for (const [id, t] of [...touches.current]) finishTouch(id, !t.armed)
+          const buttons = [...e.currentTarget.querySelectorAll<HTMLElement>('button[data-key]')]
+          const boxes = buttons.map((b) => ({ key: b.dataset.key as PadKey, box: b.getBoundingClientRect() }))
+          // キーとキーのすき間を押したときは、いちばん近いキー
+          const key = nearestKey(boxes, e.clientX, e.clientY)
+          if (!key) return
+          if (!target()) {
+            // 打つ欄にフォーカスがない（ロックから戻った直後など）：キーを閉じる
+            refresh()
+            return
+          }
+          // マウスは、キーの外で離しても「離した」知らせが届くようにする（指は、はじめから届く）
+          if (e.pointerType === 'mouse') {
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId)
+            } catch {
+              // 受けつづけられなくても、キーの上で離せば打てる
+            }
+          }
+          const state: KeyTouch = {
+            key,
+            box: boxes.find((b) => b.key === key)!.box,
             startX: e.clientX,
             x: e.clientX,
             armed: false,
-            moved: false,
-            timer: window.setTimeout(() => {
-              state.armed = true
-              setCursorMode(true)
-            }, CURSOR_HOLD_MS),
+            spent: false,
+            timer: window.setTimeout(
+              () => {
+                if (key === 'BS') {
+                  // ⌫ の長押しは「全部消す」
+                  state.spent = true
+                  caretTail = 0
+                  target()?.client.type('')
+                } else {
+                  state.armed = true
+                  setCursorMode(true)
+                }
+              },
+              key === 'BS' ? LONG_PRESS_MS : CURSOR_HOLD_MS,
+            ),
           }
-          slide.current = state
+          touches.current.set(e.pointerId, state)
         }}
         onPointerMove={(e) => {
-          const state = slide.current
-          if (!state || state.id !== e.pointerId) return
+          const state = touches.current.get(e.pointerId)
+          if (!state) return
+          if (state.key === 'BS') {
+            // 指が ⌫ から大きく外れたら、「全部消す」の長押しをやめる
+            if (!releasedOnKey(state.box, e.clientX, e.clientY)) window.clearTimeout(state.timer)
+            return
+          }
           if (!state.armed) {
-            // 長押しになる前に指が流れたら、カーソルは動かさない（速く打っていて指がすべったときに、打つ位置が変わらないように）
-            if (Math.abs(e.clientX - state.startX) > CURSOR_SLOP_PX) endSlide()
+            // 長押しになる前に指が流れたら、カーソルは動かさない（速く打っていて指がすべったときに、打つ位置が変わらないように）。押したキーは、離したときに打つ
+            if (Math.abs(e.clientX - state.startX) > CURSOR_SLOP_PX) window.clearTimeout(state.timer)
             else state.x = e.clientX
             return
           }
           const steps = Math.trunc((e.clientX - state.x) / CURSOR_STEP_PX)
           if (steps === 0) return
           state.x += steps * CURSOR_STEP_PX
-          if (!state.moved) {
-            state.moved = true
+          if (!state.spent) {
             // 動かしたら、指を離しても押したキーは打たない。指がキーの外へ出ても、なぞりを受けつづける
-            suppressClick.current = true
+            state.spent = true
             try {
               e.currentTarget.setPointerCapture(e.pointerId)
             } catch {
@@ -403,8 +466,16 @@ export function AmountKeypad() {
             notify()
           }
         }}
-        onPointerUp={endSlide}
-        onPointerCancel={endSlide}
+        onPointerUp={(e) => {
+          pointerAt.current = performance.now()
+          const t = touches.current.get(e.pointerId)
+          // 押したキーの上か、そのまわりで離したら打つ（少しすべっても打つ。大きくずらして離したら、取り消し）
+          finishTouch(e.pointerId, t !== undefined && releasedOnKey(t.box, e.clientX, e.clientY))
+        }}
+        onPointerCancel={(e) => {
+          pointerAt.current = performance.now()
+          finishTouch(e.pointerId, false)
+        }}
       >
         {KEYS.map(({ key, label, tone }) => (
           <button
@@ -412,32 +483,9 @@ export function AmountKeypad() {
             type="button"
             data-key={key}
             aria-label={key === 'BS' ? '1文字消す（長押しで全部消す）' : undefined}
-            onPointerDown={() => {
-              if (key !== 'BS') return
-              stopLongPress()
-              const state = {
-                fired: false,
-                timer: window.setTimeout(() => {
-                  state.fired = true
-                  caretTail = 0
-                  target()?.client.type('')
-                }, LONG_PRESS_MS),
-              }
-              longPress.current = state
-            }}
-            onPointerUp={stopLongPress}
-            onPointerLeave={stopLongPress}
-            onPointerCancel={stopLongPress}
             onClick={() => {
-              // カーソルを動かしたあとに指を離したときは、押したキーを打たない
-              if (suppressClick.current) {
-                suppressClick.current = false
-                return
-              }
-              if (key === 'BS' && longPress.current?.fired) {
-                longPress.current = null
-                return
-              }
+              // 指で押したときは、離した知らせ（上の onPointerUp）でもう受けている。ここで打つのは、指の知らせが来ない押し方（読み上げの操作など）だけ
+              if (performance.now() - pointerAt.current < CLICK_AFTER_POINTER_MS) return
               press(key)
             }}
             className={`h-11 rounded-lg font-bold tabular-nums active:scale-95 ${
