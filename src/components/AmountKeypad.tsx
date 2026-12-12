@@ -159,6 +159,8 @@ const CURSOR_STEP_PX = 12
 const SPACE_REM = 22
 /** 欄をこれより上（見出しの裏）に置かない（px） */
 const TOP_LIMIT = 120
+/** 問題文の帯（3行）が出ているときは、その下まで。帯を開いて全文を出しているときは、ここまでで止める（px） */
+const TOP_LIMIT_MAX = 200
 
 /** 押したときにキーで打つ欄（その時点のフォーカスで決める）。なければ null */
 function target(): { input: HTMLInputElement; client: KeypadClient } | null {
@@ -206,8 +208,11 @@ export function AmountKeypad() {
     const panel = panelRef.current.getBoundingClientRect()
     const rect = input.getBoundingClientRect()
     const below = rect.bottom - (panel.top - 8)
+    // 一問一答の問題文の帯（PlayScreen。出ていないときは高さ0）の裏にも置かない
+    const peekBottom = document.querySelector<HTMLElement>('[data-question-peek]')?.getBoundingClientRect().bottom ?? 0
+    const topLimit = Math.min(Math.max(TOP_LIMIT, peekBottom + 8), TOP_LIMIT_MAX)
     if (below > 0) window.scrollBy({ top: below })
-    else if (rect.top < TOP_LIMIT) window.scrollBy({ top: rect.top - TOP_LIMIT })
+    else if (rect.top < topLimit) window.scrollBy({ top: rect.top - topLimit })
   }, [input, barHeight])
 
   // 余白は、キーを閉じても画面を移るまで外さない（閉じたときに画面が跳んで、押す所がずれないように）

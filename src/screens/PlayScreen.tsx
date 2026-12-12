@@ -314,7 +314,7 @@ function StickyBar({ children, peek = null }: { children: React.ReactNode; peek?
 const PEEK_MIN_VISIBLE = 64
 
 /**
- * 問題文が上に流れて見えなくなったら、見出しのすぐ下に問題文を重ねて出す（2行。押すと全文）。
+ * 問題文が上に流れて見えなくなったら、見出しのすぐ下に問題文を重ねて出す（3行。押すと全文。2026-12-12 本人の希望で2行から。docs/plan.md 6章66）。
  * 2〜3行の仕訳を入れているあいだや、長い問題で答えの欄まで下りたときも、問題の条件を見直せるように（docs/plan.md 6章49）。
  * 見出しに重ねて出すので、下の問題文や入力欄は動かない。
  */
@@ -347,7 +347,8 @@ function QuestionPeek({ question, target }: { question: Question; target: React.
   }, [shown])
 
   return (
-    <div ref={self} className={`absolute inset-x-0 top-full ${shown ? '' : 'hidden'}`}>
+    // data-question-peek：スマホの金額のキーが、打つ欄をこの帯の裏に置かないように位置を測る（AmountKeypad）
+    <div ref={self} data-question-peek="" className={`absolute inset-x-0 top-full ${shown ? '' : 'hidden'}`}>
       <button
         type="button"
         onMouseDown={keepFocus}
@@ -355,7 +356,7 @@ function QuestionPeek({ question, target }: { question: Question; target: React.
         aria-expanded={open}
         className="flex w-full items-start gap-2 border-b border-slate-200 bg-white/95 px-4 py-1.5 text-left text-sm leading-snug text-slate-700 shadow-sm backdrop-blur"
       >
-        <span className={`min-w-0 flex-1 ${open ? 'max-h-[45vh] overflow-y-auto whitespace-pre-wrap' : 'line-clamp-2'}`}>
+        <span className={`min-w-0 flex-1 ${open ? 'max-h-[45vh] overflow-y-auto whitespace-pre-wrap' : 'line-clamp-3'}`}>
           {open && question.context && <span className="mb-2 block whitespace-pre-wrap rounded bg-slate-50 p-2">{question.context}</span>}
           {question.question}
         </span>
