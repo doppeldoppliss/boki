@@ -315,6 +315,8 @@ const PEEK_MIN_VISIBLE = 64
 
 /**
  * 問題文が上に流れて見えなくなったら、見出しのすぐ下に問題文を重ねて出す（3行。押すと全文。2026-12-12 本人の希望で2行から。docs/plan.md 6章66）。
+ * 3行のままでも、帯の中を指で送って続きを読める（2026-12-12 本人の希望。6章67）。前は3行で切って「…」を付けていた。
+ * 送れる箱をボタンの中に置くと端末によって送れないので、問題文の箱と「▼ 全文」のボタンを分けてある（問題文を押しても開く）。
  * 2〜3行の仕訳を入れているあいだや、長い問題で答えの欄まで下りたときも、問題の条件を見直せるように（docs/plan.md 6章49）。
  * 見出しに重ねて出すので、下の問題文や入力欄は動かない。
  */
@@ -345,23 +347,45 @@ function QuestionPeek({ question, target }: { question: Question; target: React.
   useEffect(() => {
     if (!shown) setOpen(false)
   }, [shown])
+  // 3行に収まらないときだけ、送れる印（↕）を出す。開け閉めしたら、先頭に戻す
+  const text = useRef<HTMLDivElement>(null)
+  const [overflows, setOverflows] = useState(false)
+  useEffect(() => {
+    const box = text.current
+    if (!box || !shown) return
+    box.scrollTop = 0
+    setOverflows(box.scrollHeight > box.clientHeight + 1)
+  }, [shown, open])
+  const toggle = () => setOpen(!open)
 
   return (
     // data-question-peek：スマホの金額のキーが、打つ欄をこの帯の裏に置かないように位置を測る（AmountKeypad）
     <div ref={self} data-question-peek="" className={`absolute inset-x-0 top-full ${shown ? '' : 'hidden'}`}>
-      <button
-        type="button"
-        onMouseDown={keepFocus}
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        className="flex w-full items-start gap-2 border-b border-slate-200 bg-white/95 px-4 py-1.5 text-left text-sm leading-snug text-slate-700 shadow-sm backdrop-blur"
-      >
-        <span className={`min-w-0 flex-1 ${open ? 'max-h-[45vh] overflow-y-auto whitespace-pre-wrap' : 'line-clamp-3'}`}>
+      <div className="flex w-full items-start gap-2 border-b border-slate-200 bg-white/95 px-4 py-1.5 text-left text-sm leading-snug text-slate-700 shadow-sm backdrop-blur">
+        {/* たたんでいるときは3行ぶんの高さ（行の高さ 1.375em × 3）。中は指・ホイールで送れる。端まで送っても、下のページは動かさない */}
+        <div
+          ref={text}
+          data-peek-text=""
+          onMouseDown={keepFocus}
+          onClick={toggle}
+          className={`min-w-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain ${open ? 'max-h-[45vh] whitespace-pre-wrap' : 'max-h-[calc(1.375em*3)]'}`}
+        >
           {open && question.context && <span className="mb-2 block whitespace-pre-wrap rounded bg-slate-50 p-2">{question.context}</span>}
           {question.question}
+          {/* たたんでいるときは、問題文を先に見せ、資料はその下に置く（送れば、開かなくても資料まで読める） */}
+          {!open && question.context && <span className="mt-2 block whitespace-pre-wrap rounded bg-slate-50 p-2">{question.context}</span>}
+        </div>
+        <span className="flex shrink-0 flex-col items-end gap-1">
+          <button type="button" onMouseDown={keepFocus} onClick={toggle} aria-expanded={open} className="-m-1 p-1 text-xs font-bold text-brand-700">
+            {open ? '▲ たたむ' : '▼ 全文'}
+          </button>
+          {overflows && (
+            <span aria-hidden="true" className="text-[10px] leading-none text-slate-400">
+              ↕ 送れます
+            </span>
+          )}
         </span>
-        <span className="shrink-0 text-xs font-bold text-brand-700">{open ? '▲ たたむ' : '▼ 全文'}</span>
-      </button>
+      </div>
     </div>
   )
 }
