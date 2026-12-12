@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { AccountKinds, CorrectAnswer, JournalTable, RevisionBadge } from '../components/AnswerView'
 import { CalculatorButton } from '../components/Calculator'
+import { releaseKeypadSpace } from '../components/AmountKeypad'
 import { ChoiceInput } from '../components/ChoiceInput'
 import { EMPTY_JOURNAL, JournalInput } from '../components/JournalInput'
 import { keepFocus } from '../components/keyLayers'
@@ -294,16 +295,25 @@ function EndlessHeader({
             範囲 {matched} 問{lap > 1 && `・${lap}周目`}
           </span>
         </p>
-        <CalculatorButton resetKey={String(session.index)} />
+        <div className="flex shrink-0 gap-2">
+          {/* スマホでは題名の帯（押すとホーム）を出さないので、ホームへの道をここに置く（docs/plan.md 6章69②。名前は下のタブと同じ） */}
+          <Link to="/" className="flex h-10 items-center rounded-lg border border-slate-300 bg-white px-3 text-brand-700 md:hidden">
+            ホーム
+          </Link>
+          <CalculatorButton resetKey={String(session.index)} />
+        </div>
       </div>
     </StickyBar>
   )
 }
 
-/** 解いているあいだ、上の帯の下に固定する見出し（どこまでスクロールしても、何問目か・電卓・中断が見える） */
+/**
+ * 解いているあいだ、上の帯の下に固定する見出し（どこまでスクロールしても、何問目か・電卓・中断が見える）。
+ * スマホ（幅768px未満）では、題名の帯を出さないので（Layout。docs/plan.md 6章69②）、画面のいちばん上に固定する
+ */
 function StickyBar({ children, peek = null }: { children: React.ReactNode; peek?: React.ReactNode }) {
   return (
-    <div className="sticky top-[calc(3rem+env(safe-area-inset-top))] z-10 -mx-4 -mt-4 border-b border-slate-200 bg-slate-50/95 px-4 py-2 backdrop-blur">
+    <div className="sticky top-[env(safe-area-inset-top)] z-10 -mx-4 -mt-4 border-b border-slate-200 bg-slate-50/95 px-4 py-2 backdrop-blur md:top-[calc(3rem+env(safe-area-inset-top))]">
       {children}
       {peek}
     </div>
@@ -494,7 +504,10 @@ function AnswerForm({
   const answered = outcome !== null
   useEffect(() => {
     // 採点したら、正誤の帯が画面の上に来るところまで動かす（問題文はもう読んだので上に流してよい。下に正解と解説が続く）
-    if (answered) card.current?.scrollIntoView({ block: 'start' })
+    if (!answered) return
+    // スマホの金額のキーのために付けた下の余白は、もういらないので先に外す（解説の下に空白を残さない。docs/plan.md 6章69①）
+    releaseKeypadSpace()
+    card.current?.scrollIntoView({ block: 'start' })
   }, [answered])
 
   // 採点した答え。「わからない」は採点していないので null（入力欄は出さない）
@@ -641,7 +654,7 @@ function AnswerForm({
         </div>
       )}
       {/* scroll-m：上の見出しと下の操作ボタンに隠れない位置で止める */}
-      <section ref={card} className="scroll-mt-28 scroll-mb-24 overflow-hidden rounded-xl bg-white shadow-sm">
+      <section ref={card} className="scroll-mt-16 scroll-mb-24 overflow-hidden rounded-xl bg-white shadow-sm md:scroll-mt-28">
         {banner && (
           <p className={`px-4 py-2 text-lg font-bold text-white ${banner.style}`} role="status">
             {banner.text}

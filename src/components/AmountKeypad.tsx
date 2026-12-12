@@ -77,11 +77,24 @@ function refresh(): void {
   }
 }
 
-/** 欄を登録する（描くたびに呼んで中身を新しくする） */
+/**
+ * 欄を登録する（描くたびに呼んで中身を新しくする）。
+ * 下の余白は、キーで打てる欄が画面に出たときから付けておく（2026-12-12。docs/plan.md 6章69③）。前はキーをはじめて出したときに付けていたので、
+ * 仕訳の1つ目の金額を打つところで、科目を選ぶ欄が閉じてページが短くなり、画面が上へ戻っていた（そのあと貸方の科目でまた下がる）
+ */
 export function registerKeypadInput(input: HTMLInputElement, client: KeypadClient): void {
   clients.set(input, client)
+  setBottomSpace('keypad', SPACE_REM)
   if (active === input) notify()
   else if (document.activeElement === input) refresh()
+}
+
+/**
+ * キーのための下の余白を外す。採点したとき、一問一答の画面が呼ぶ（2026-12-12。docs/plan.md 6章69①）。
+ * 前は画面を移るまで残していたので、解説の下に約350pxの空白が残っていた。キーを閉じただけでは外さない（画面が跳んで、押す所がずれるため。6章59③）
+ */
+export function releaseKeypadSpace(): void {
+  setBottomSpace('keypad', null)
 }
 
 /** 欄の登録を外す（欄が消えた・電卓を開いた・採点した） */
@@ -215,7 +228,7 @@ export function AmountKeypad() {
     else if (rect.top < topLimit) window.scrollBy({ top: rect.top - topLimit })
   }, [input, barHeight])
 
-  // 余白は、キーを閉じても画面を移るまで外さない（閉じたときに画面が跳んで、押す所がずれないように）
+  // 余白は、キーを閉じても画面を移るまで外さない（閉じたときに画面が跳んで、押す所がずれないように）。一問一答は、採点したときにも外す（releaseKeypadSpace）
   useEffect(() => () => setBottomSpace('keypad', null), [pathname])
 
   const text = current?.client.text ?? ''

@@ -15,7 +15,8 @@ export function Layout() {
   const pathname = useLocation().pathname
   // 模試・大問まるごとを解く画面は、資料と答案を横に並べられるよう広くする
   const exam = pathname === '/exam/play'
-  const playing = pathname === '/play' || exam
+  const play = pathname === '/play'
+  const playing = play || exam
   const updated = useAppUpdate(playing, pathname)
 
   return (
@@ -24,8 +25,10 @@ export function Layout() {
       <header className="sticky top-0 z-10 bg-brand-700 px-4 pt-[env(safe-area-inset-top)] text-white dark:bg-[#042f2e] dark:text-[#ccfbf1]">
         {/* 模試・大問まるごとを解く画面では、答案の高さを空けるため題名の帯を出さない（時計・提出の帯がその代わり） */}
         {/* 題名を押すと、どの画面からでもすぐホームへ（問題を解いている途中でも確かめない。解いた分は1問ごとに保存済み） */}
+        {/* 一問一答を解く画面も、スマホ（幅768px未満）では題名の帯を出さない（2026-12-12。docs/plan.md 6章69②）。金額のキーを出すと、
+            問題文と欄に使えるのが画面の半分を切っていたので、48pxを問題文に回す。ホームへは、何問目の帯の「ホーム」から */}
         {!exam && (
-          <h1 className="text-base font-bold">
+          <h1 className={`text-base font-bold ${play ? 'hidden md:block' : ''}`}>
             <Link to="/" className="inline-block py-3 pr-4">
               簿記2級 一問一答
             </Link>
