@@ -1,4 +1,5 @@
 // 5段階の復習箱（docs/spec.md「復習の仕組み」＋ docs/plan.md 2章D）。画面にも保存にも依存しない純粋関数。
+import { EXAM_DAY, GOAL_DAY } from './examDay'
 
 export type Box = 1 | 2 | 3 | 4 | 5
 
@@ -88,8 +89,35 @@ export function applyAnswer(prev: CardState | undefined, event: AnswerEvent): Ca
   return { ...base, box, dueDay: addDays(today, BOX_INTERVAL_DAYS[box]), mastered: false }
 }
 
-/** 今日の復習に出すか。問題が修正されていたら、習得済みでも出し直す */
+/** 直前の総ざらいを始める日：受験日のこの日数前から */
+export const SWEEP_DAYS = 14
+/** 直前の総ざらいで出す問題：受験日の前日の時点で、最後に解いてからこの日数より長くあいている習得済みの問題 */
+export const SWEEP_STALE_DAYS = 28
+
+/**
+ * 直前の総ざらい（2026-12-12 本人の判断。docs/plan.md 6章64）。習得した問題は二度と復習に出ないので、
+ * 12月〜1月に習得した問題は、1か月以上見ないまま受験日になる。受験日の14日前から、習得済みでしばらく解いていない問題を復習に出す。
+ *
+ * 返すのは「最後に解いた学習日がこの日以前の、習得済みの問題を復習に出す」という日。総ざらいの期間でなければ null。
+ * - 1日目にまとめて出ないよう、古い順に少しずつ出す：受験日の14日前は「受験日の47日前までに解いたきり」の問題だけ、
+ *   そこから1日に1.5日分ずつ新しいほうへ広げ、前日には「受験日の28日前までに解いたきり」の問題まで出す
+ * - 受験日とそのあと（受け直しまで。3月31日まで）は、今日から数えて28日以上解いていない問題を出す
+ * - 正解しても習得のまま（解いた日が新しくなるので、もう出ない）。まちがえたら箱1に戻り、翌日からふつうの復習に出る
+ */
+export function sweepStaleDay(today: string, examDay: string = EXAM_DAY, goalDay: string = GOAL_DAY): string | null {
+  const left = daysBetween(today, examDay)
+  if (left > SWEEP_DAYS || today > goalDay) return null
+  if (left <= 0) return addDays(today, -SWEEP_STALE_DAYS)
+  return addDays(examDay, -SWEEP_STALE_DAYS - Math.floor(((left - 1) * 3) / 2))
+}
+
+/**
+ * 今日の復習に出すか。問題が修正されていたら、習得済みでも出し直す。
+ * 習得済みの問題は、直前の総ざらいの期間に、しばらく解いていないものだけ出す（sweepStaleDay）
+ */
 export function isDue(card: CardState, today: string, currentRev: number): boolean {
   if (card.rev !== currentRev) return true
-  return !card.mastered && card.dueDay <= today
+  if (!card.mastered) return card.dueDay <= today
+  const stale = sweepStaleDay(today)
+  return stale !== null && studyDay(new Date(card.lastAnsweredAt)) <= stale
 }

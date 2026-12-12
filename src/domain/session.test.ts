@@ -507,3 +507,21 @@ describe('beginEndless / chooseNext（画面からの入口）', () => {
     expect(beginEndless({ pool, cards: new Map(), attempts, units: noUnits }, { topics: [], excludeRevised: false }, new Date())).toBeNull()
   })
 })
+
+describe('直前の総ざらい（docs/plan.md 6章64）', () => {
+  it('総ざらいの期間は、習得済みでしばらく解いていない問題も「今日の復習」に出る。期間の前は出ない', () => {
+    const pool = [makeQuestion('OLD'), makeQuestion('RECENT'), makeQuestion('DUE')]
+    const cards = new Map([
+      ['OLD', makeCard('OLD', { box: 5, mastered: true, dueDay: '2027-01-01', lastAnsweredAt: '2027-01-20T03:00:00.000Z' })],
+      ['RECENT', makeCard('RECENT', { box: 5, mastered: true, dueDay: '2027-01-01', lastAnsweredAt: '2027-02-20T03:00:00.000Z' })],
+      ['DUE', makeCard('DUE', { box: 1, dueDay: '2027-02-27', lastAnsweredAt: '2027-02-26T03:00:00.000Z' })],
+    ])
+    expect(dueQuestions(pool, cards, '2027-02-26').map((q) => q.id)).toEqual([])
+    expect(dueQuestions(pool, cards, '2027-02-27').map((q) => q.id)).toEqual(['OLD', 'DUE'])
+    expect(
+      pickForReview(pool, cards, '2027-02-27', () => 0.5)
+        .map((q) => q.id)
+        .sort(),
+    ).toEqual(['DUE', 'OLD'])
+  })
+})

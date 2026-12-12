@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { CardState } from '../domain/leitner'
 import type { RecordSet } from '../domain/records'
-import { isPacked } from '../domain/packed'
+import { isPacked, unpackText } from '../domain/packed'
 import { makeAttempt, makeCard } from '../domain/testing'
-import { NO_REMOVALS, SYNC_FILE, applyRemovals, buildSyncFile, createGistSync, mergeRemovals, parseSyncFile, sameRecords, syncWithGist } from './gistSync'
+import { NO_REMOVALS, SYNC_FILE, SYNC_PACK_FROM, applyRemovals, buildSyncFile, createGistSync, mergeRemovals, packsAt, parseSyncFile, sameRecords, syncWithGist } from './gistSync'
 import type { StudyRepo } from './repo'
 
 const TOKEN = 'test-token'
@@ -136,6 +136,13 @@ function memoryStorage(): Storage {
 
 const noLock = <T>(fn: () => Promise<T>) => fn()
 
+/** Gist に置かれた記録を読む（圧縮していても、していなくても。テストを走らせる日で、送る形が変わるため） */
+async function stored(gh: ReturnType<typeof fakeGitHub>, id: string): Promise<RecordSet> {
+  const parsed = parseSyncFile(await unpackText(gh.gists.get(id)![SYNC_FILE]!))
+  if (typeof parsed === 'string') throw new Error(parsed)
+  return parsed.records
+}
+
 describe('消した印', () => {
   it('消した日時より前に付けた疑義の印は取り除き、あとで付け直した印は残す', () => {
     const records = { ...empty(), flags: [flag('A', '2026-12-08T00:00:00.000Z'), flag('B', '2026-12-10T00:00:00.000Z')] }
@@ -219,8 +226,7 @@ describe('syncWithGist', () => {
     const second = await syncWithGist({ ...base, known: first.known, dirty: true })
     expect(second).toMatchObject({ read: false, pushed: true, known: { attempts: 2 } })
     expect(gh.reads()).toBe(reads)
-    const remote = parseSyncFile(gh.gists.get('g0')![SYNC_FILE]!)
-    expect(typeof remote !== 'string' && remote.records.attempts.map((a) => a.questionId).sort()).toEqual(['A', 'B'])
+    expect((await stored(gh, 'g0')).attempts.map((a) => a.questionId).sort()).toEqual(['A', 'B'])
   })
 
   it('ほかの端末が送っていれば（版が変わっていれば）、読んで合わせる', async () => {
@@ -267,6 +273,24 @@ describe('syncWithGist', () => {
     expect(sameRecords(pc.data, phone.data)).toBe(true)
   })
 
+  it('送る記録は、決めた日（学習日）から圧縮する。その前は圧縮しない（docs/plan.md 6章64）', async () => {
+    expect(SYNC_PACK_FROM).toBe('2026-12-14')
+    // 学習日は午前4時に変わる（端末の現地時間）
+    expect(packsAt(new Date(2026, 11, 14, 3, 59))).toBe(false)
+    expect(packsAt(new Date(2026, 11, 14, 4, 0))).toBe(true)
+
+    const gh = fakeGitHub()
+    gh.gists.set('g0', { [SYNC_FILE]: '' })
+    const pc = memoryRepo({ ...empty(), attempts: [makeAttempt('A', 'correct')], cards: [makeCard('A')] })
+    const sync = (now: Date) => syncWithGist({ fetch: gh.fetch, base: pc, lock: noLock, token: TOKEN, gistId: 'g0', removed: NO_REMOVALS, now: () => now })
+    await sync(new Date(2026, 11, 13, 12))
+    expect(isPacked(gh.gists.get('g0')![SYNC_FILE]!)).toBe(false)
+    await pc.recordAnswer(makeAttempt('B', 'wrong'), makeCard('B'))
+    await sync(new Date(2026, 11, 14, 12))
+    expect(isPacked(gh.gists.get('g0')![SYNC_FILE]!)).toBe(true)
+    expect((await stored(gh, 'g0')).attempts).toHaveLength(2)
+  })
+
   it('壊れた圧縮ファイルは、理由を言って止まる（端末の記録も Gist も変えない）', async () => {
     const gh = fakeGitHub()
     gh.gists.set('g0', { [SYNC_FILE]: '{"packed":"gzip-base64","data":"AAAA"}' })
@@ -290,8 +314,7 @@ describe('syncWithGist', () => {
     expect(gh.rawReads()).toBe(1)
     // 切れた頭だけを読んで「壊れている」としたり、記録を減らしたりしない
     expect(phone.data.attempts).toHaveLength(31)
-    const back = parseSyncFile(gh.gists.get('g0')![SYNC_FILE]!)
-    expect(typeof back === 'string' ? back : back.records.attempts.length).toBe(31)
+    expect((await stored(gh, 'g0')).attempts).toHaveLength(31)
   })
 
   it('鍵がちがえば、理由を言って止まる（端末の記録は変えない）', async () => {

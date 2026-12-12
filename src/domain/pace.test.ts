@@ -117,6 +117,15 @@ describe('progressAfter・dayMilestone（解く画面の今日の進み具合）
   const today = '2026-12-10'
   const start = { dueLeft: 1, done: 1, target: 2 }
 
+  it('直前の総ざらいで出た習得済みの問題を解くと、復習の残りが減る（docs/plan.md 6章64）', () => {
+    const day = '2027-02-27'
+    const stale = makeCard('A', { box: 5, mastered: true, dueDay: '2027-01-01', lastAnsweredAt: '2027-01-20T03:00:00.000Z' })
+    const solved = makeCard('A', { box: 5, mastered: true, dueDay: '2027-01-01', lastAnsweredAt: '2027-02-27T03:00:00.000Z' })
+    expect(progressAfter(start, stale, solved, day, 1, false)).toEqual({ ...start, dueLeft: 0 })
+    const missed = makeCard('A', { box: 1, mastered: false, dueDay: '2027-02-28', lastAnsweredAt: '2027-02-27T03:00:00.000Z' })
+    expect(progressAfter(start, stale, missed, day, 1, false)).toEqual({ ...start, dueLeft: 0 })
+  })
+
   it('期日の問題を解くと復習の残りが減り（まちがえても）、はじめて正解したら今日の正解が増える', () => {
     const due = makeCard('A', { dueDay: today, box: 2 })
     expect(progressAfter(start, due, makeCard('A', { dueDay: '2026-12-11', box: 1 }), today, 1, false)).toEqual({ ...start, dueLeft: 0 })

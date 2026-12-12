@@ -7,6 +7,7 @@
 // 消したもの（疑義の印・途中でやめた模試の記録）は、合わせると戻ってきてしまうので、「消した印」を一緒に置く。
 // Gist のファイルは書き出しファイルと同じ形（＋消した印）なので、手で落として「記録の読み込み」にも使える
 // （圧縮したファイルも、同期・「記録の読み込み」の両方で読める。domain/packed.ts。docs/plan.md 6章63）
+import { studyDay } from '../domain/leitner'
 import { packText, unpackText } from '../domain/packed'
 import { buildExport, mergeRecords, parseExport } from '../domain/records'
 import type { RecordSet } from '../domain/records'
@@ -28,11 +29,16 @@ const PUSH_INTERVAL_MS = 10 * 60_000
 /** 画面に戻ったとき、前回からこれだけたっていれば、そろえ直す（Gist が変わっていなければ、小さな問い合わせ1回ですむ） */
 const RESYNC_AFTER_MS = 60_000
 /**
- * Gist に送るとき、記録を圧縮するか（docs/plan.md 6章63）。
- * いまは false：まず「圧縮したファイルも読める」版を両方の端末に行きわたらせる。true にするのは、本人と決めてから
- * （前の版のままの端末は、圧縮したファイルを読めず、アプリを開き直して新しい版になるまで同期が止まるため）
+ * この学習日から、Gist に送る記録を圧縮する（2026-12-12 本人の判断。docs/plan.md 6章63②・64）。
+ * 日を置くのは、「圧縮したファイルも読める」版（2026-12-12 公開）が iPhone と PC の両方に行きわたってから切り替えるため
+ * （前の版のままの端末は圧縮したファイルを読めず、アプリを開き直して新しい版になるまで、その端末の同期が止まる。記録は消えない）
  */
-export const SYNC_PACK = false
+export const SYNC_PACK_FROM = '2026-12-14'
+
+/** いま送るなら、圧縮するか */
+export function packsAt(now: Date): boolean {
+  return studyDay(now) >= SYNC_PACK_FROM
+}
 
 /** 消した印。キーは疑義の印なら問題ID、模試・大問の記録なら uid。値は消した日時（ISO） */
 export interface Removals {
@@ -242,11 +248,11 @@ export async function syncWithGist(deps: {
   known?: KnownRemote | null
   /** 前にそろえてから、この端末で記録を書いたか */
   dirty?: boolean
-  /** Gist に送るとき、圧縮するか（なければ SYNC_PACK） */
+  /** Gist に送るとき、圧縮するか（なければ、日付で決める：packsAt） */
   pack?: boolean
 }): Promise<{ changedLocal: boolean; pushed: boolean; read: boolean; removed: Removals; known: KnownRemote | null }> {
   const known = deps.known ?? null
-  const pack = deps.pack ?? SYNC_PACK
+  const pack = deps.pack ?? packsAt(deps.now())
   if (known) {
     const version = await latestVersion(deps.fetch, deps.token, deps.gistId)
     if (version === known.version) {
@@ -323,7 +329,6 @@ export interface GistSync {
 
 export function createGistSync(base: StudyRepo, env: { storage: Storage | null; fetch: Fetch; autoStart: boolean; pack?: boolean }): GistSync {
   const { storage } = env
-  const pack = env.pack ?? SYNC_PACK
   const read = <T>(key: string): T | null => {
     try {
       const raw = storage?.getItem(key)
@@ -390,7 +395,7 @@ export function createGistSync(base: StudyRepo, env: { storage: Storage | null; 
         now: () => new Date(),
         known: config.known ?? null,
         dirty: wasDirty,
-        pack,
+        ...(env.pack === undefined ? {} : { pack: env.pack }),
       })
       // そろえている最中に消した印も残す
       write(REMOVED_KEY, mergeRemovals(removals(), result.removed))
@@ -479,7 +484,7 @@ export function createGistSync(base: StudyRepo, env: { storage: Storage | null; 
       if (trimmed === '') return '鍵（トークン）を貼ってください。'
       try {
         const local = await base.exportRecords()
-        const { gistId } = await findOrCreateGist(env.fetch, trimmed, await encodeSyncFile(buildSyncFile(local, removals(), new Date()), pack))
+        const { gistId } = await findOrCreateGist(env.fetch, trimmed, await encodeSyncFile(buildSyncFile(local, removals(), new Date()), env.pack ?? packsAt(new Date())))
         config = { token: trimmed, gistId }
         write(CONFIG_KEY, config)
         error = null

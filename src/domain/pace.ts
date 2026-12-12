@@ -1,5 +1,6 @@
 // 1日の目安（docs/plan.md 6章 #15）。受験日から逆算して、今日はじめて正解する問題数を出す。純粋関数。
 // 2026-12-09 から、「新しく見た問題」ではなく「一度でも正解した問題」で数える（まちがえた問題は、復習で正解したときに進む）
+import { EXAM_DAY, EXAM_DAY_TENTATIVE, GOAL_DAY } from './examDay'
 import { addDays, isDue, daysBetween } from './leitner'
 import type { CardState } from './leitner'
 import type { Attempt } from './records'
@@ -7,15 +8,8 @@ import { unitKey } from './sisters'
 import type { SisterUnits } from './sisters'
 import type { Question } from './types'
 
-/** 目標の期限：2027年3月中の合格（ネット試験は3月4日〜31日。4月からは出題区分表が変わる） */
-export const GOAL_DAY = '2027-03-31'
-/**
- * 1回目の受験日。3月8日〜13日に予約する（docs/plan.md 1章）。予約するまでは、その幅の最後の日を仮に置く。
- * 予約したら、その日に書きかえて EXAM_DAY_TENTATIVE を false にする
- */
-export const EXAM_DAY = '2027-03-13'
-/** EXAM_DAY がまだ仮の日（予約前）か */
-export const EXAM_DAY_TENTATIVE = true
+// 受験日・目標の期限は examDay.ts に置く（復習箱の「直前の総ざらい」も使うため）
+export { EXAM_DAY, EXAM_DAY_TENTATIVE, GOAL_DAY }
 /**
  * 全問を一度解き終える期限。2月は一問一答の復習を軽くして、大問まるごと・模試（2/7・2/21・3/1ごろ）に時間を回す
  * （docs/plan.md 6章 #15。2026-12-07 に2月14日から前倒し）

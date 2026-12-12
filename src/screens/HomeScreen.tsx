@@ -2,7 +2,7 @@ import { Link, useNavigate } from 'react-router'
 import { InstallHint } from '../components/InstallHint'
 import { allQuestions, questionById, sisterUnits, topicById } from '../data'
 import { EXAM_PARTS, normalizeParts, partNames } from '../domain/examPart'
-import { daysBetween, studyDay } from '../domain/leitner'
+import { daysBetween, studyDay, sweepStaleDay } from '../domain/leitner'
 import { CATCH_UP_DAY, EXAM_DAY, EXAM_DAY_TENTATIVE, GOAL_DAY, LAP_DAY, dailyPace, firstCorrectDays } from '../domain/pace'
 import type { SessionState, SetupOptions } from '../domain/records'
 import { REVIEW_LIMIT, beginEndless, initialSetup, matchSetup, nextNewTopic, pickForReview, playable } from '../domain/session'
@@ -155,6 +155,8 @@ export function HomeScreen() {
             {/* 「すぐ始める」は範囲の中からランダムに出す。期日の来た問題をまとめて出すのは「今日の復習だけ」（方針書6章40） */}
             {boxes.due > 0 && '期日の来た復習は「今日の復習だけ」で出ます。'}
             {boxes.due > REVIEW_LIMIT && `「今日の復習だけ」は1回${REVIEW_LIMIT}問までです。`}
+            {/* 直前の総ざらい（方針書6章64）：ふだんは出ない習得済みの問題が復習に入るので、わけを書く */}
+            {sweepStaleDay(today) !== null && '試験が近いので、習得済みでしばらく解いていない問題も、復習に少しずつ入ります。'}
           </p>
           <div className="grid grid-cols-2 gap-2 pt-1">
             <button
