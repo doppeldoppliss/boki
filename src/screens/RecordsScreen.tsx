@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { AccountKinds, CorrectAnswer } from '../components/AnswerView'
 import { GistSyncPanel } from '../components/GistSyncPanel'
+import { describeKeypadMiss } from '../components/keypadTaps'
 import { MasteryBar, MasteryLegend } from '../components/MasteryBar'
 import { AccuracySection, PartAccuracySection, ReviewBoxSection } from '../components/StudyStats'
 import { Sentences } from '../components/Sentences'
@@ -32,6 +33,7 @@ import { useStudyData } from '../hooks/useStudyData'
 import { unitAttempts, unitPool } from '../domain/sisters'
 import { repo } from '../storage'
 import { loadUiPref, saveUiPref } from '../storage/uiPrefs'
+import { KEYPAD_MISS_LIMIT, clearKeypadMisses, loadKeypadMisses } from '../storage/keypadLog'
 import { percent } from './HomeScreen'
 
 /** まちがいノート・くり返しまちがえる問題の1行。押すと、正解と解説を読み直せる */
@@ -379,9 +381,57 @@ export function RecordsScreen() {
         </label>
         {/* ホームの「778問」は姉妹問題の組を1問と数えた数。ここは問題データの数そのまま */}
         <p className="mt-1 text-xs text-slate-500">
+          版：{__BUILD_STAMP__}
+        </p>
+        <p className="mt-1 text-xs text-slate-500">
           収録問題：出題可能 {allQuestions.filter((q) => q.status === 'verified').length}問 ／ 検証待ち {allQuestions.filter((q) => q.status === 'draft').length}問 ／ 論点 {topics.length}（姉妹問題の組を1問と数えると {unitPool(playable(allQuestions, false), sisterUnits).length}問）
         </p>
+        <KeypadMissLog />
       </section>
     </div>
+  )
+}
+
+/**
+ * スマホの金額のキーで、押したのに打たなかった押しの一覧（不具合の調べ用。docs/plan.md 6章79）。
+ * iPhone の実機でしか起きない取りこぼしの理由を、本人の端末で見る
+ */
+function KeypadMissLog() {
+  const [misses, setMisses] = useState(() => loadKeypadMisses().reverse())
+  const time = (at: number) => {
+    const d = new Date(at)
+    const two = (n: number) => String(n).padStart(2, '0')
+    return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${two(d.getMinutes())}:${two(d.getSeconds())}`
+  }
+  return (
+    <details className="mt-2 text-xs text-slate-600">
+      <summary className="flex min-h-11 cursor-pointer items-center">金額のキーで、押したのに打たなかった押し（{misses.length}件）</summary>
+      <p className="mb-1 text-slate-500">
+        この端末の、新しいものから{KEYPAD_MISS_LIMIT}件まで。キーを押したのに入らなかったときに、ここを見ると理由が分かります（不具合の調べ用）。
+      </p>
+      {misses.length === 0 ? (
+        <p>まだありません。</p>
+      ) : (
+        <>
+          <ul className="space-y-1">
+            {misses.map((m, i) => (
+              <li key={`${m.at}-${i}`} className="tabular-nums">
+                {time(m.at)}　{describeKeypadMiss(m)}
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={() => {
+              clearKeypadMisses()
+              setMisses([])
+            }}
+            className="mt-2 h-11 rounded-lg border border-slate-300 px-3 text-sm"
+          >
+            一覧を消す
+          </button>
+        </>
+      )}
+    </details>
   )
 }

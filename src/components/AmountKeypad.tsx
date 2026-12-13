@@ -23,7 +23,8 @@ import { createPortal, flushSync } from 'react-dom'
 import { useLocation } from 'react-router'
 import { type KeypadKey, caretIndex, moveCaret, typeKeypadKeyAt } from '../domain/amount'
 import { setBottomSpace } from './bottomSpace'
-import { type Box, isSlipAfterKey, isStrayTouch, nearestKey, releasedOnKey } from './keypadTaps'
+import { logKeypadMiss } from '../storage/keypadLog'
+import { type Box, type KeypadMissReason, isSlipAfterKey, isStrayTouch, nearestKey, releasedOnKey } from './keypadTaps'
 
 /** キーで打てる欄（AmountInput が、描くたびに新しい中身で登録する） */
 export interface KeypadClient {
@@ -138,6 +139,22 @@ export function keypadKeepsFocus(input: HTMLInputElement, related: EventTarget |
   })
 }
 
+/** 押したのに打たなかった押しを、端末に残す（不具合の調べ用。記録の画面で見る。docs/plan.md 6章79） */
+function miss(reason: KeypadMissReason, key: string, holdMs = 0, dx = 0, dy = 0): void {
+  logKeypadMiss({ at: Date.now(), reason, key, holdMs: Math.round(holdMs), dx: Math.round(dx), dy: Math.round(dy) })
+}
+
+/** キーの外（板の文字、下の帯の余白など）を押したら、残す。キーの並びの中と、押せるボタンは数えない */
+function noteOutsideTouch(target: Element | null, x: number, y: number): void {
+  if (active === null || target === null) return
+  const panel = document.querySelector('[data-keypad-panel]')
+  const grid = panel?.querySelector('[data-keypad-grid]')
+  if (!panel || !grid || grid.contains(target) || target.closest(CONTROL)) return
+  if (y < panel.getBoundingClientRect().top) return
+  const box = grid.getBoundingClientRect()
+  miss('outside', '', 0, x - box.left, y - box.top)
+}
+
 /** キーの側から、わざと欄を離れる（「閉じる」「＋行」、最後の欄の「入力」）。押しそこないとして欄へ戻さないように、触った所の覚えを消してから離れる */
 function leave(input: HTMLInputElement): void {
   lastTouch = null
@@ -151,6 +168,7 @@ if (typeof document !== 'undefined') {
     'pointerdown',
     (e) => {
       lastTouch = { y: e.clientY, at: performance.now(), target: e.target instanceof Element ? e.target : null, key: null }
+      noteOutsideTouch(lastTouch.target, e.clientX, e.clientY)
     },
     true,
   )
@@ -206,6 +224,9 @@ interface KeyTouch {
   key: PadKey
   /** 押したキーの位置（指を離した所がここから遠ければ、打たない） */
   box: Box
+  /** 押した時刻と所（打たなかったときの記録に使う） */
+  startAt: number
+  startY: number
   startX: number
   x: number
   /** 長押しを待つタイマー（⌫：全部消す。ほか：カーソルを動かせるようにする） */
@@ -345,6 +366,7 @@ export function AmountKeypad() {
     const t = target()
     if (!t) {
       // 打つ欄にフォーカスがない（ロックから戻った直後など）：前の欄に打たず、キーを閉じる
+      miss('no-focus', key)
       refresh()
       return
     }
@@ -379,7 +401,10 @@ export function AmountKeypad() {
    */
   const addLine = () => {
     // 続けて打っている途中で、÷ や ⌫ の上にずれて当たっただけなら、足さない
-    if (isSlipAfterKey(performance.now(), typedAt.current)) return
+    if (isSlipAfterKey(performance.now(), typedAt.current)) {
+      miss('guard', '＋行', performance.now() - typedAt.current)
+      return
+    }
     const t = target()
     if (!t) {
       refresh()
@@ -403,7 +428,9 @@ export function AmountKeypad() {
         barHeight > 0 ? '' : 'pb-[calc(0.625rem+env(safe-area-inset-bottom))]'
       }`}
     >
-      <div className="mb-1.5 flex min-h-9 items-center gap-2">
+      {/* 文字の所とボタンのあいだは押しても何も起きないので、指を素通しにする（いちばん上の段のキーを、上に20pxずれて押しても打てるように。
+          下の当たり判定の板が受ける。2026-12-14。docs/plan.md 6章79）。「C」「＋行」「閉じる」は今までどおり、ボタンが受ける（pointer-events-auto） */}
+      <div className="pointer-events-none mb-1.5 flex min-h-9 items-center gap-2">
         <p className="min-w-0 flex-1 leading-tight" role="status" aria-live="polite">
           {/* 打っている数・式もここに出す（問題文の帯を開いたときなど、欄が隠れても見えるように）。カーソル（打つ位置）もここに出す */}
           <span className="flex items-baseline text-xs text-slate-500">
@@ -441,7 +468,10 @@ export function AmountKeypad() {
         <button
           type="button"
           onClick={() => {
-            if (isSlipAfterKey(performance.now(), typedAt.current)) return
+            if (isSlipAfterKey(performance.now(), typedAt.current)) {
+              miss('guard', 'C', performance.now() - typedAt.current)
+              return
+            }
             const t = target()
             if (!t) {
               refresh()
@@ -452,12 +482,12 @@ export function AmountKeypad() {
           }}
           disabled={text === ''}
           aria-label="全部消す"
-          className="h-8 w-10 shrink-0 rounded-lg bg-slate-100 text-sm font-bold text-slate-700 disabled:text-slate-300"
+          className="pointer-events-auto h-8 w-10 shrink-0 rounded-lg bg-slate-100 text-sm font-bold text-slate-700 disabled:text-slate-300"
         >
           C
         </button>
         {current.client.addLine && (
-          <button type="button" onClick={addLine} aria-label="行を追加" className="h-8 shrink-0 rounded-lg border border-brand-700 px-2.5 text-sm font-bold text-brand-700">
+          <button type="button" onClick={addLine} aria-label="行を追加" className="pointer-events-auto h-8 shrink-0 rounded-lg border border-brand-700 px-2.5 text-sm font-bold text-brand-700">
             ＋行
           </button>
         )}
@@ -465,17 +495,21 @@ export function AmountKeypad() {
           type="button"
           onClick={() => {
             // 続けて打っている途中で、⌫ の上にずれて当たっただけなら、閉じない
-            if (isSlipAfterKey(performance.now(), typedAt.current)) return
+            if (isSlipAfterKey(performance.now(), typedAt.current)) {
+              miss('guard', '閉じる', performance.now() - typedAt.current)
+              return
+            }
             const t = target()
             if (t) leave(t.input)
           }}
-          className="h-8 shrink-0 rounded-lg bg-slate-100 px-3 text-sm"
+          className="pointer-events-auto h-8 shrink-0 rounded-lg bg-slate-100 px-3 text-sm"
         >
           閉じる
         </button>
       </div>
       <div
         // 数字や記号のキーを長押しして、そのまま左右になぞると、カーソルが動く。なぞっているあいだ、ページが動かないように touch-none
+        data-keypad-grid=""
         className={`relative grid touch-none grid-cols-5 gap-1.5 [-webkit-touch-callout:none] ${cursorMode ? '[&>button]:opacity-40' : ''}`}
         onPointerDown={(e) => {
           pointerAt.current = performance.now()
@@ -491,6 +525,7 @@ export function AmountKeypad() {
           if (lastTouch) lastTouch.key = key
           if (!target()) {
             // 打つ欄にフォーカスがない（ロックから戻った直後など）：キーを閉じる
+            miss('no-focus', key)
             refresh()
             return
           }
@@ -505,6 +540,8 @@ export function AmountKeypad() {
           const state: KeyTouch = {
             key,
             box: boxes.find((b) => b.key === key)!.box,
+            startAt: performance.now(),
+            startY: e.clientY,
             startX: e.clientX,
             x: e.clientX,
             armed: false,
@@ -565,16 +602,23 @@ export function AmountKeypad() {
           pointerAt.current = performance.now()
           const t = touches.current.get(e.pointerId)
           // 押したキーの上か、そのまわりで離したら打つ（少しすべっても打つ。大きくずらして離したら、取り消し）
-          finishTouch(e.pointerId, t !== undefined && releasedOnKey(t.box, e.clientX, e.clientY))
+          const on = t !== undefined && releasedOnKey(t.box, e.clientX, e.clientY)
+          // 打たなかった押しを残す（⌫ の長押しで全部消したあとは、打たなくて正しいので残さない）
+          if (t && t.key !== 'BS' && (t.spent || !on)) {
+            miss(t.spent ? 'cursor' : 'far', t.key, performance.now() - t.startAt, e.clientX - t.startX, e.clientY - t.startY)
+          }
+          finishTouch(e.pointerId, on)
         }}
         onPointerCancel={(e) => {
           pointerAt.current = performance.now()
+          const t = touches.current.get(e.pointerId)
+          if (t && !t.spent) miss('cancel', t.key, performance.now() - t.startAt, e.clientX - t.startX, e.clientY - t.startY)
           finishTouch(e.pointerId, false)
         }}
       >
         {/* キーのまわり（左右の余白、上のすき間、いちばん下の段と下の帯のボタンとのあいだ）も、キーを押したものとして受ける。
             前は、いちばん下の段を11px下にずれて押すと、キーの板の外（下の帯）に当たって欄からフォーカスが外れ、キーが閉じていた（docs/plan.md 6章74） */}
-        <div aria-hidden="true" className="absolute -inset-x-3 -top-1.5 -bottom-[19px] -z-10" />
+        <div aria-hidden="true" className="absolute -inset-x-3 -top-5 -bottom-[19px] -z-10" />
         {KEYS.map(({ key, label, tone }) => (
           <button
             key={key}

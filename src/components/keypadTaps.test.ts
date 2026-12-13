@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { AFTER_KEY_GUARD_MS, KEY_REACH_PX, RELEASE_REACH_PX, distanceToBox, isSlipAfterKey, isStrayTouch, nearestKey, releasedOnKey } from './keypadTaps'
+import {
+  AFTER_KEY_GUARD_MS,
+  KEY_REACH_PX,
+  type KeypadMiss,
+  RELEASE_REACH_PX,
+  describeKeypadMiss,
+  distanceToBox,
+  isSlipAfterKey,
+  isStrayTouch,
+  nearestKey,
+  parseKeypadMisses,
+  releasedOnKey,
+} from './keypadTaps'
 
 // 幅60・高さ44のキーを、6pxのすき間で横に2つ、その下に1つ
 const seven = { key: '7', box: { left: 0, top: 0, right: 60, bottom: 44 } }
@@ -105,5 +117,29 @@ describe('isSlipAfterKey（「閉じる」「＋行」を、キーを打った�
 
   it('まだ何も打っていなければ、わざと押した', () => {
     expect(isSlipAfterKey(100, -Infinity)).toBe(false)
+  })
+})
+
+describe('打たなかった押しの記録（docs/plan.md 6章79）', () => {
+  const base: KeypadMiss = { at: 1, reason: 'far', key: '7', holdMs: 200, dx: -30, dy: 2 }
+
+  it('理由ごとに、読める文にする', () => {
+    expect(describeKeypadMiss(base)).toBe('「7」：押したキーから離れた所で指を離した（0.20秒、左へ30px・下へ2px）')
+    expect(describeKeypadMiss({ ...base, reason: 'cursor', holdMs: 550, dx: 14, dy: 0 })).toBe(
+      '「7」：長押しのあと左右に動いたので、カーソル移動として受けた（0.55秒、右へ14px）',
+    )
+    expect(describeKeypadMiss({ ...base, reason: 'cancel', key: 'BS', holdMs: 120, dx: 0, dy: 0 })).toBe('「⌫」：端末が押しを取り消した（0.12秒、動かず）')
+    expect(describeKeypadMiss({ ...base, reason: 'no-focus', key: 'ENTER' })).toBe('「入力」：打つ欄が選ばれていなかった')
+    expect(describeKeypadMiss({ ...base, reason: 'guard', key: 'C', holdMs: 150 })).toBe('「C」：キーを打った直後だったので受けなかった（0.15秒あと）')
+    expect(describeKeypadMiss({ ...base, reason: 'outside', key: '', holdMs: 0, dx: 40, dy: -25 })).toBe(
+      'キーの外を押した（キーの並びの左上から、右へ40px・上へ25pxの所）',
+    )
+  })
+
+  it('端末に残した記録を読む。形のちがうもの・こわれた文字は捨てる', () => {
+    expect(parseKeypadMisses(null)).toEqual([])
+    expect(parseKeypadMisses('こわれている')).toEqual([])
+    expect(parseKeypadMisses('{"at":1}')).toEqual([])
+    expect(parseKeypadMisses(JSON.stringify([base, { ...base, reason: 'unknown' }, { at: 'x' }, null]))).toEqual([base])
   })
 })

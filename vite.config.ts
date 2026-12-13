@@ -3,6 +3,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { execSync } from 'node:child_process'
 
 // アプリを置く場所。GitHub Pages では https://<ユーザー名>.github.io/<リポジトリ名>/ のサブフォルダになるので、
 // 公開時のビルドで BASE_PATH（例：/boki）を渡す。指定がなければURL直下（/）。
@@ -13,8 +14,24 @@ function basePath(value: string | undefined): string {
 
 const base = basePath(process.env.BASE_PATH)
 
+// いま入っている版が分かるように、ビルドした日時（日本時間）とコミットの番号を画面（記録の「開発用」）に出す。
+// 不具合の報告を受けたとき、端末に入っている版に直しが届いているかを確かめる（docs/plan.md 6章79）
+function buildStamp(): string {
+  const at = new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  let commit = (process.env.GITHUB_SHA ?? '').slice(0, 7)
+  if (commit === '') {
+    try {
+      commit = execSync('git rev-parse --short=7 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
+    } catch {
+      // git がない場所では、日時だけ出す
+    }
+  }
+  return commit === '' ? at : `${at}（${commit}）`
+}
+
 export default defineConfig({
   base,
+  define: { __BUILD_STAMP__: JSON.stringify(buildStamp()) },
   plugins: [
     react(),
     tailwindcss(),

@@ -79,3 +79,81 @@ export function isSlipAfterKey(now: number, keyAt: number, guard = AFTER_KEY_GUA
 export function releasedOnKey(box: Box, x: number, y: number, reach = RELEASE_REACH_PX): boolean {
   return distanceToBox(box, x, y) <= reach
 }
+
+/**
+ * 押したのに打たなかった押し（不具合の調べ用。2026-12-14 本人の報告「電卓状のキーで、時折入力が受け付けられない」。docs/plan.md 6章79）。
+ * iPhone の実機でしか起きず、開発用の画面では再現できないので、端末に残して記録の画面で見る
+ * - cancel：端末が押しを取り消した（ページの動きやシステムの操作に取られた）
+ * - far：押したキーから RELEASE_REACH_PX より離れて指を離した
+ * - cursor：長押しのあと左右に動いたので、カーソル移動として受けた
+ * - no-focus：打つ欄にフォーカスがなかった
+ * - guard：キーを打った直後の「C」「＋行」「閉じる」
+ * - outside：キーの外（キーの上の文字の所、下の帯の余白など）を押した
+ */
+export type KeypadMissReason = 'cancel' | 'far' | 'cursor' | 'no-focus' | 'guard' | 'outside'
+
+export interface KeypadMiss {
+  /** 起きた時刻（Date.now()） */
+  at: number
+  reason: KeypadMissReason
+  /** 押したキー（outside は空） */
+  key: string
+  /** 押していた時間（ms）。分からないときは 0 */
+  holdMs: number
+  /** 押した所から離した所まで（px）。outside は、キーの並びの左上から見た押した所（上・左はマイナス） */
+  dx: number
+  dy: number
+}
+
+const MISS_REASONS: readonly KeypadMissReason[] = ['cancel', 'far', 'cursor', 'no-focus', 'guard', 'outside']
+
+/** 端末に残した記録を読む（形のちがうものは捨てる） */
+export function parseKeypadMisses(raw: string | null): KeypadMiss[] {
+  if (raw === null) return []
+  try {
+    const list: unknown = JSON.parse(raw)
+    if (!Array.isArray(list)) return []
+    return list.filter((m): m is KeypadMiss => {
+      if (typeof m !== 'object' || m === null) return false
+      const o = m as Record<string, unknown>
+      return (
+        typeof o.at === 'number' &&
+        MISS_REASONS.includes(o.reason as KeypadMissReason) &&
+        typeof o.key === 'string' &&
+        typeof o.holdMs === 'number' &&
+        typeof o.dx === 'number' &&
+        typeof o.dy === 'number'
+      )
+    })
+  } catch {
+    return []
+  }
+}
+
+/** 動いた向きと幅（「右へ14px・上へ2px」。動いていなければ「動かず」） */
+function moved(dx: number, dy: number): string {
+  const parts: string[] = []
+  if (Math.round(dx) !== 0) parts.push(`${dx > 0 ? '右' : '左'}へ${Math.abs(Math.round(dx))}px`)
+  if (Math.round(dy) !== 0) parts.push(`${dy > 0 ? '下' : '上'}へ${Math.abs(Math.round(dy))}px`)
+  return parts.length === 0 ? '動かず' : parts.join('・')
+}
+
+/** 打たなかった押しを、読める文にする（記録の画面） */
+export function describeKeypadMiss(miss: KeypadMiss): string {
+  const key = miss.key === 'BS' ? '⌫' : miss.key === 'ENTER' ? '入力' : miss.key
+  const held = `${(miss.holdMs / 1000).toFixed(2)}秒`
+  switch (miss.reason) {
+    case 'cancel':
+      return `「${key}」：端末が押しを取り消した（${held}、${moved(miss.dx, miss.dy)}）`
+    case 'far':
+      return `「${key}」：押したキーから離れた所で指を離した（${held}、${moved(miss.dx, miss.dy)}）`
+    case 'cursor':
+      return `「${key}」：長押しのあと左右に動いたので、カーソル移動として受けた（${held}、${moved(miss.dx, miss.dy)}）`
+    case 'no-focus':
+      return `「${key}」：打つ欄が選ばれていなかった`
+    case 'guard':
+      return `「${key}」：キーを打った直後だったので受けなかった（${held}あと）`
+    case 'outside':
+      return `キーの外を押した（キーの並びの左上から、${moved(miss.dx, miss.dy)}の所）`
+  }
+}
