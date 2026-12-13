@@ -431,11 +431,31 @@ export function AmountKeypad() {
               {current.client.status.text}
             </b>
           ) : text === '' ? (
-            <span className="block truncate text-xs text-slate-400">＋−×÷ で式も打てます（⌫ 長押しで全部消す）</span>
+            <span className="block truncate text-xs text-slate-400">＋−×÷ で式も打てます</span>
           ) : (
             <span className="block truncate text-xs text-slate-400">キーを長押し→左右になぞると、カーソルが動きます</span>
           )}
         </p>
+        {/* 「C」：欄を全部消す（2026-12-13 本人の希望。docs/plan.md 6章76）。⌫ の長押しでも消せるが、気づきにくい。
+            「閉じる」「＋行」と同じく、キーを打った直後（続けて打っている途中で、上にずれて当たったとき）は受けない */}
+        <button
+          type="button"
+          onClick={() => {
+            if (isSlipAfterKey(performance.now(), typedAt.current)) return
+            const t = target()
+            if (!t) {
+              refresh()
+              return
+            }
+            caretTail = 0
+            flushSync(() => t.client.type('', 0))
+          }}
+          disabled={text === ''}
+          aria-label="全部消す"
+          className="h-8 w-10 shrink-0 rounded-lg bg-slate-100 text-sm font-bold text-slate-700 disabled:text-slate-300"
+        >
+          C
+        </button>
         {current.client.addLine && (
           <button type="button" onClick={addLine} aria-label="行を追加" className="h-8 shrink-0 rounded-lg border border-brand-700 px-2.5 text-sm font-bold text-brand-700">
             ＋行
