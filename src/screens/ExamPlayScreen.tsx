@@ -4,7 +4,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { CalculatorButton } from '../components/Calculator'
 import { OPEN_INPUT_SELECTOR, usesKeyboard } from '../components/device'
 import { SetAnswer, SetExplanation } from '../components/exam/SetAnswer'
 import { SetMaterials } from '../components/exam/SetMaterials'
@@ -21,7 +20,6 @@ import { beginEndless, playable } from '../domain/session'
 import type { ExamSet } from '../domain/types'
 import { loadStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
-import { loadUiPref, saveUiPref } from '../storage/uiPrefs'
 import { closeLayer, isTopLayer, openLayer } from '../components/keyLayers'
 import { afterSettling, settleActiveFormula } from '../components/settleFormula'
 
@@ -218,7 +216,6 @@ function Intro({
           <li>答えは自動で保存します。途中でやめても、続きから解けます。</li>
         </ul>
       </section>
-      {mock && <MockCalculatorOption />}
       <div className="space-y-2">
         {unfinished && (
           <button
@@ -249,28 +246,6 @@ function Intro({
         </Link>
       </div>
     </div>
-  )
-}
-
-/** 模試で画面の電卓を出すかどうか（はじめは出さない。本番と同じく手元の電卓で解く練習のため） */
-function MockCalculatorOption() {
-  const [on, setOn] = useState(() => loadUiPref('mockCalculator'))
-  return (
-    <label className="flex items-start gap-3 rounded-xl bg-white p-4 text-sm shadow-sm">
-      <input
-        type="checkbox"
-        checked={on}
-        onChange={(e) => {
-          setOn(e.target.checked)
-          saveUiPref('mockCalculator', e.target.checked)
-        }}
-        className="mt-0.5 h-5 w-5 shrink-0 accent-brand-700"
-      />
-      <span>
-        画面の電卓を出す
-        <span className="block text-xs text-slate-500">本番では使えないので、はじめは出していません。手元に電卓がないときだけ使いましょう。</span>
-      </span>
-    </label>
   )
 }
 
@@ -325,9 +300,6 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
   const [limitNotice, setLimitNotice] = useState(false)
   // スマホの答案タブで、資料を上に重ねて開く
   const [materialsOpen, setMaterialsOpen] = useState(false)
-  // 模試では、画面の電卓ははじめは出さない（設定で出せる）
-  const showCalculator = target.kind !== 'mock' || loadUiPref('mockCalculator')
-  const usedCalculator = useRef(initial.usedCalculator ?? false)
   // 大問ごとの時間：いまの大問を開いてからの時間を、切り替えたときに足し込む
   const partMs = useRef<Record<string, number>>({ ...(initial.partMs ?? {}) })
   const partStart = useRef(initial.elapsedMs)
@@ -383,7 +355,6 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
         pauses: t.pauses,
         updatedAt: new Date().toISOString(),
         partMs: currentPartMs(elapsed),
-        ...(usedCalculator.current ? { usedCalculator: true } : {}),
         ...extra,
       }
       if (atLimitRef.current) base.atLimit = atLimitRef.current
@@ -577,7 +548,6 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
               </span>
             )}
           </div>
-          {showCalculator && <CalculatorButton onOpen={() => (usedCalculator.current = true)} />}
           <button
             type="button"
             // 打ちかけの式は、答えにしてから確認を開く（docs/plan.md 6章60）

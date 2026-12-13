@@ -21,7 +21,7 @@ export function isTopLayer(token: symbol): boolean {
   return stack[stack.length - 1] === token
 }
 
-/** 手前の層が1つでも開いているか（電卓の Esc は、そのあいだは受けない） */
+/** 手前の層が1つでも開いているか */
 export function anyLayerOpen(): boolean {
   return stack.length > 0
 }

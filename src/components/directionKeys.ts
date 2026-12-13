@@ -4,8 +4,7 @@ import type { Direction } from '../domain/types'
 /**
  * 向き（借方/貸方、益/損）のボタンのキー操作（PCでキーボードだけで解けるように。2026-12-09 本人の希望。docs/plan.md 6章53）。
  * 1・2：左・右の向きを選んで、そのまま次の欄へ進む（confirm。最後の欄なら解答する）。科目・選択肢を数字キーで選ぶのと同じ形。
- * 向きのボタンにいるあいだは、電卓は 1・2 を取らない（Calculator.tsx）。← → と Enter でも選べる（はじめはこれだけだったが、
- * 選ぶ・進むで2回押すのが煩雑だったので、数字キーを足した。2026-12-09 本人の希望）。
+ * ← → と Enter でも選べる（はじめはこれだけだったが、選ぶ・進むで2回押すのが煩雑だったので、数字キーを足した。2026-12-09 本人の希望）。
  * ← →：左・右の向きを選んで、そのボタンに移る。Enter：いまのボタンの向きを選んで、次の欄へ進む（confirm）。
  */
 export function onDirectionKey(
@@ -15,7 +14,7 @@ export function onDirectionKey(
   select: (direction: Direction) => void,
   confirm?: () => void,
 ): void {
-  // 電卓が受けたキー（計算の途中の Enter など）はさわらない
+  // ほかで受けたキーはさわらない
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
   if (e.key === '1' || e.key === '2') {
     e.preventDefault()

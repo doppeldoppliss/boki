@@ -47,7 +47,7 @@ export const KEYPAD_ENTER_LABEL = '入力'
 /** アプリのキーを使うか（止めるときは false にする。スマホは端末の数字のキーボードに戻る） */
 export const APP_KEYPAD_ENABLED = true
 
-/** キーで打てる欄（スマホで、電卓を開いていないとき） */
+/** キーで打てる欄（スマホ） */
 const clients = new Map<HTMLInputElement, KeypadClient>()
 /** いまキーで打っている欄（フォーカスのある、登録された欄） */
 let active: HTMLInputElement | null = null
@@ -102,7 +102,7 @@ export function releaseKeypadSpace(): void {
   setBottomSpace('keypad', null)
 }
 
-/** 欄の登録を外す（欄が消えた・電卓を開いた・採点した） */
+/** 欄の登録を外す（欄が消えた・採点した） */
 export function unregisterKeypadInput(input: HTMLInputElement): void {
   if (!clients.delete(input)) return
   if (active === input) {
@@ -216,7 +216,7 @@ interface KeyTouch {
   spent: boolean
 }
 
-/** キーの並び（5列×4段）。電卓（スマホ）と同じ大きさ */
+/** キーの並び（5列×4段） */
 const KEYS: { key: PadKey; label: string; tone?: 'op' | 'sub' | 'enter' }[] = [
   { key: '7', label: '7' },
   { key: '8', label: '8' },
@@ -284,7 +284,7 @@ export function AmountKeypad() {
   const { pathname } = useLocation()
   const open = current !== null
   const input = current?.input ?? null
-  // 下の「解答する」などの帯の上に出す（帯が隠れないように。電卓と同じ）
+  // 下の「解答する」などの帯の上に出す（帯が隠れないように）
   const barHeight = open ? (document.querySelector<HTMLElement>('[data-action-bar]')?.offsetHeight ?? 0) : 0
 
   useEffect(() => {

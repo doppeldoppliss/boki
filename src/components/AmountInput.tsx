@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { type FormulaResult, caretIndex, evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, parseAmount, readDigits, readTyped } from '../domain/amount'
 import type { Mark } from '../domain/scoring'
 import { APP_KEYPAD_ENABLED, KEYPAD_ENTER_LABEL, keypadKeepsFocus, refreshKeypad, registerKeypadInput, unregisterKeypadInput } from './AmountKeypad'
-import { useCalculatorKeypad } from './Calculator'
 import { useTouchScreen, useWideScreen } from './device'
 import { SETTLE_EVENT, type SettleDetail } from './settleFormula'
 
@@ -50,12 +49,10 @@ export function AmountInput({
 }: Props) {
   const wrong = mark === 'wrong'
   const ok = mark === 'ok'
-  // スマホで電卓を開いているあいだは、欄を押してもキーボードを出さない（電卓で打って「欄に入れる」。docs/plan.md 6章45）
-  const keypad = useCalculatorKeypad()
-  // スマホで電卓を開いていないときは、アプリのキーで打つ（docs/plan.md 6章59。指で操作する端末だけ：6章60）
+  // スマホは、アプリのキーで打つ（docs/plan.md 6章59。指で操作する端末だけ：6章60。電卓は 2026-12-13 に外した：6章77）
   const wide = useWideScreen()
   const touch = useTouchScreen()
-  const appKeys = APP_KEYPAD_ENABLED && !wide && touch && !keypad && !readOnly
+  const appKeys = APP_KEYPAD_ENABLED && !wide && touch && !readOnly
   const inputRef = useRef<HTMLInputElement>(null)
   // 式の答えを入れたあとに次の欄へ進むとき、入れた答えを知っている新しい onEnter を呼ぶため
   const onEnterRef = useRef(onEnter)
@@ -80,7 +77,7 @@ export function AmountInput({
   // 直している途中だけ欄に出す文字（先頭の0を落とさない数。「1,000」の 1 を消したあとの「000」など。domain/amount.ts の readDigits。
   // docs/plan.md 6章70）。欄を離れたら消して、ふつうの3桁区切りに戻す
   const [draft, setDraft] = useState<string | null>(null)
-  // 外から値が変わったら（電卓の「欄に入れる」など）、古い途中の文字を捨てる
+  // 外から値が変わったら（行を消した・答えを読み込んだなど）、古い途中の文字を捨てる
   useEffect(() => {
     if (draft !== null && parseAmount(draft) !== value) setDraft(null)
   }, [draft, value])
@@ -196,7 +193,7 @@ export function AmountInput({
     if (!appKeys || !input) return
     registerKeypadInput(input, { label, text, status, type: accept, enter: () => pressEnter(false), ...(onAddLine ? { addLine: pressAddLine } : {}) })
   })
-  // 外すのは、キーで打たなくなったとき（電卓を開いた・採点した）と、欄が消えたとき。消えたあとは ref が空なので、つけたときの欄を覚えておく
+  // 外すのは、キーで打たなくなったとき（採点した）と、欄が消えたとき。消えたあとは ref が空なので、つけたときの欄を覚えておく
   useLayoutEffect(() => {
     const input = inputRef.current
     if (!appKeys || !input) return
@@ -207,11 +204,11 @@ export function AmountInput({
       <input
         ref={inputRef}
         type="text"
-        inputMode={keypad || appKeys ? 'none' : 'numeric'}
+        inputMode={appKeys ? 'none' : 'numeric'}
         // スマホでアプリのキーを使うときは、端末に「打てる欄」と思わせない（iPhone がキーボードの分だけ画面を動かし、
         // 下に固定したキーの見た目と押せる所がずれるのを防ぐ。2026-12-11。docs/plan.md 6章59）。フォーカスはこれまでどおり受ける
         readOnly={readOnly || appKeys}
-        // 「アプリのキーで打つ欄」の印。readonly でも、答えを入れる欄として数える（電卓の入れ先、大問の次の欄など）
+        // 「アプリのキーで打つ欄」の印。readonly でも、答えを入れる欄として数える（大問の次の欄など）
         data-keypad={appKeys ? '' : undefined}
         // readonly の欄を押してもフォーカスが入らない端末があっても、キーが出るように（念のため）
         onClick={

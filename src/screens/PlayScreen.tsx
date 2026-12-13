@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { AccountKinds, CorrectAnswer, JournalTable, RevisionBadge } from '../components/AnswerView'
-import { CalculatorButton } from '../components/Calculator'
 import { releaseKeypadSpace } from '../components/AmountKeypad'
 import { ChoiceInput } from '../components/ChoiceInput'
 import { EMPTY_JOURNAL, JournalInput } from '../components/JournalInput'
@@ -227,7 +226,6 @@ export function PlayScreen() {
               {MODE_NAMES[session.mode]}　<b className="text-base text-slate-800 tabular-nums">{session.index + 1}</b> / {total}
             </span>
             <div className="flex gap-2">
-              <CalculatorButton resetKey={String(session.index)} />
               <Link to="/" className="flex h-10 shrink-0 items-center rounded-lg border border-slate-300 bg-white px-4 text-brand-700">
                 中断する
               </Link>
@@ -300,7 +298,6 @@ function EndlessHeader({
           <Link to="/" className="flex h-10 items-center rounded-lg border border-slate-300 bg-white px-3 text-brand-700 md:hidden">
             ホーム
           </Link>
-          <CalculatorButton resetKey={String(session.index)} />
         </div>
       </div>
     </StickyBar>
@@ -308,7 +305,7 @@ function EndlessHeader({
 }
 
 /**
- * 解いているあいだ、上の帯の下に固定する見出し（どこまでスクロールしても、何問目か・電卓・中断が見える）。
+ * 解いているあいだ、上の帯の下に固定する見出し（どこまでスクロールしても、何問目か・中断が見える）。
  * スマホ（幅768px未満）では、題名の帯を出さないので（Layout。docs/plan.md 6章69②）、画面のいちばん上に固定する
  */
 function StickyBar({ children, peek = null }: { children: React.ReactNode; peek?: React.ReactNode }) {

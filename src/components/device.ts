@@ -22,7 +22,7 @@ function useMediaQuery(query: string): boolean {
   return matches
 }
 
-/** 幅768px以上（PC・タブレット）かどうか。電卓を、動かせる・大きさを変えられる窓にする */
+/** 幅768px以上（PC・タブレット）かどうか。狭い画面だけ、金額の欄にアプリのキーを出す */
 export function useWideScreen(): boolean {
   return useMediaQuery(WIDE_QUERY)
 }

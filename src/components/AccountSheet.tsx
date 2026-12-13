@@ -33,7 +33,7 @@ export function AccountSheet({ title, choices, selected, onSelect, onClose, scro
       // Esc は、金額の欄に入力中でも閉じる
       if (e.key !== 'Escape' && target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
       if (e.key === 'Escape') {
-        // いちばん手前のこの欄だけを閉じる（電卓などは閉じない）
+        // いちばん手前のこの欄だけを閉じる
         e.preventDefault()
         e.stopPropagation()
         latest.current.onClose()
@@ -47,7 +47,7 @@ export function AccountSheet({ title, choices, selected, onSelect, onClose, scro
         latest.current.onSelect(account)
       }
     }
-    // 電卓や画面のショートカットより先に受ける
+    // 画面のショートカットより先に受ける
     window.addEventListener('keydown', onKey, true)
     return () => {
       window.removeEventListener('keydown', onKey, true)
