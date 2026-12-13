@@ -23,7 +23,7 @@ import { createPortal, flushSync } from 'react-dom'
 import { useLocation } from 'react-router'
 import { type KeypadKey, caretIndex, moveCaret, typeKeypadKeyAt } from '../domain/amount'
 import { setBottomSpace } from './bottomSpace'
-import { type Box, isStrayTouch, nearestKey, releasedOnKey } from './keypadTaps'
+import { type Box, isSlipAfterKey, isStrayTouch, nearestKey, releasedOnKey } from './keypadTaps'
 
 /** キーで打てる欄（AmountInput が、描くたびに新しい中身で登録する） */
 export interface KeypadClient {
@@ -136,6 +136,12 @@ export function keypadKeepsFocus(input: HTMLInputElement, related: EventTarget |
     key: lastTouch.key,
     onControl: lastTouch.key === null && lastTouch.target?.closest(CONTROL) != null,
   })
+}
+
+/** キーの側から、わざと欄を離れる（「閉じる」「＋行」、最後の欄の「入力」）。押しそこないとして欄へ戻さないように、触った所の覚えを消してから離れる */
+function leave(input: HTMLInputElement): void {
+  lastTouch = null
+  input.blur()
 }
 
 if (typeof document !== 'undefined') {
@@ -269,6 +275,8 @@ export function AmountKeypad() {
   const touches = useRef(new Map<number, KeyTouch>())
   // 指の知らせを最後に受けた時刻（直後に届くクリックを、もう一度打たないため）
   const pointerAt = useRef(-Infinity)
+  /** 最後にキー（「入力」のほか）を打った時刻。直後の「閉じる」「＋行」は、押しそこないとして受けない（docs/plan.md 6章75） */
+  const typedAt = useRef(-Infinity)
   const [cursorMode, setCursorMode] = useState(false)
   const textRef = useRef<HTMLElement>(null)
   const caretRef = useRef<HTMLSpanElement>(null)
@@ -343,12 +351,13 @@ export function AmountKeypad() {
     if (key === 'ENTER') {
       // 答えを入れたあとの欄・次の欄では、右端から打つ
       caretTail = 0
-      if (!t.client.enter()) t.input.blur()
+      if (!t.client.enter()) leave(t.input)
       // 次の欄へ移ったことを、フォーカスの知らせが来なくても拾う（式の答えを入れてから進むときは、少し遅れて移る）
       window.setTimeout(refresh, 0)
       window.setTimeout(refresh, 50)
       return
     }
+    typedAt.current = performance.now()
     // 覚えていた位置が文字数を超えていたら、いまの文字数に合わせ直す（合わせずに打つと、打った数字の左にカーソルが残る。docs/plan.md 6章70）
     caretTail = moveCaret(t.client.text, caretTail, 0)
     // 打った結果を、その場で画面に入れる（次のキーが、打つ前の文字をもとにして、いま打った字を消さないように）
@@ -369,6 +378,8 @@ export function AmountKeypad() {
    * 閉じるのは、足した結果が画面に入ってから（同じ処理の中で欄を離れると、打ちかけの式の答えを入れ直して、足した行を消してしまう）
    */
   const addLine = () => {
+    // 続けて打っている途中で、÷ や ⌫ の上にずれて当たっただけなら、足さない
+    if (isSlipAfterKey(performance.now(), typedAt.current)) return
     const t = target()
     if (!t) {
       refresh()
@@ -376,7 +387,7 @@ export function AmountKeypad() {
     }
     if (!t.client.addLine?.()) return
     caretTail = 0
-    window.setTimeout(() => t.input.blur(), 0)
+    window.setTimeout(() => leave(t.input), 0)
   }
   return createPortal(
     <div
@@ -430,7 +441,16 @@ export function AmountKeypad() {
             ＋行
           </button>
         )}
-        <button type="button" onClick={() => target()?.input.blur()} className="h-8 shrink-0 rounded-lg bg-slate-100 px-3 text-sm">
+        <button
+          type="button"
+          onClick={() => {
+            // 続けて打っている途中で、⌫ の上にずれて当たっただけなら、閉じない
+            if (isSlipAfterKey(performance.now(), typedAt.current)) return
+            const t = target()
+            if (t) leave(t.input)
+          }}
+          className="h-8 shrink-0 rounded-lg bg-slate-100 px-3 text-sm"
+        >
           閉じる
         </button>
       </div>

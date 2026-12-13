@@ -63,6 +63,18 @@ export function isStrayTouch(touch: BlurTouch): boolean {
   return touch.y >= touch.panelTop
 }
 
+/**
+ * キーを打ってからこの時間のうちは、キーの板の「閉じる」「＋行」を受けない（ms）。docs/plan.md 6章75。
+ * 2つとも、いちばん上の段（÷・⌫）のすぐ上（すき間8px）にあり、続けて打っている途中で上にずれて当たると、キーが閉じる・行が足される。
+ * わざと押すときは、打ち終えてから指を運ぶので、これより間があく（受けなかったときは、もう一度押せば受ける）
+ */
+export const AFTER_KEY_GUARD_MS = 400
+
+/** 「閉じる」「＋行」を押したのが、キーを打った直後（続けて打っている途中の押しそこない）か */
+export function isSlipAfterKey(now: number, keyAt: number, guard = AFTER_KEY_GUARD_MS): boolean {
+  return now - keyAt < guard
+}
+
 /** 指を離した点が、押したキーの上か、そのまわり（reach まで）か。そうなら打つ */
 export function releasedOnKey(box: Box, x: number, y: number, reach = RELEASE_REACH_PX): boolean {
   return distanceToBox(box, x, y) <= reach

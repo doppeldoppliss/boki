@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { KEY_REACH_PX, RELEASE_REACH_PX, distanceToBox, isStrayTouch, nearestKey, releasedOnKey } from './keypadTaps'
+import { AFTER_KEY_GUARD_MS, KEY_REACH_PX, RELEASE_REACH_PX, distanceToBox, isSlipAfterKey, isStrayTouch, nearestKey, releasedOnKey } from './keypadTaps'
 
 // 幅60・高さ44のキーを、6pxのすき間で横に2つ、その下に1つ
 const seven = { key: '7', box: { left: 0, top: 0, right: 60, bottom: 44 } }
@@ -89,5 +89,21 @@ describe('isStrayTouch（欄からフォーカスが外れたのが、押しそ�
   it('板より上（問題文など）を押したなら、閉じるために押した', () => {
     expect(isStrayTouch({ y: 489, panelTop, key: null, onControl: false })).toBe(false)
     expect(isStrayTouch({ y: 200, panelTop, key: null, onControl: false })).toBe(false)
+  })
+})
+
+describe('isSlipAfterKey（「閉じる」「＋行」を、キーを打った直後は受けない。docs/plan.md 6章75）', () => {
+  it('キーを打った直後（続けて打っている途中）なら、押しそこない', () => {
+    expect(isSlipAfterKey(1000, 1000)).toBe(true)
+    expect(isSlipAfterKey(1000 + AFTER_KEY_GUARD_MS - 1, 1000)).toBe(true)
+  })
+
+  it('間があけば、わざと押した', () => {
+    expect(isSlipAfterKey(1000 + AFTER_KEY_GUARD_MS, 1000)).toBe(false)
+    expect(isSlipAfterKey(5000, 1000)).toBe(false)
+  })
+
+  it('まだ何も打っていなければ、わざと押した', () => {
+    expect(isSlipAfterKey(100, -Infinity)).toBe(false)
   })
 })
