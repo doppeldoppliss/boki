@@ -5,7 +5,7 @@ import { directionText } from '../domain/direction'
 import { DIRECTION_PAIRS } from '../domain/types'
 import type { Direction, NumericValue } from '../domain/types'
 import { AmountInput } from './AmountInput'
-import { usesKeyboard } from './device'
+import { TAP_TO_INPUT_CLASS, tapToInput, usesKeyboard } from './device'
 import { DIRECTION_HINT_CLASS, DIRECTION_HINT_TEXT, DIRECTION_KEY_CLASS, focusDirection, onDirectionKey } from './directionKeys'
 import { DirectionLabel } from './DirectionLabel'
 
@@ -76,7 +76,8 @@ export function NumericInput({ asks, value, onChange, marks, onComplete, autoFoc
         const mark = marks?.[index]
         const directionWrong = mark?.direction === 'wrong'
         return (
-          <li key={ask.label}>
+          // 見出し・単位・行の余白を押しても、数値の欄に入る（docs/plan.md 6章78）
+          <li key={ask.label} className={TAP_TO_INPUT_CLASS} {...tapToInput}>
             <p className="mb-1 text-sm font-bold">{ask.label}</p>
             <div className="flex flex-wrap items-center gap-2">
               <AmountInput
@@ -96,7 +97,8 @@ export function NumericInput({ asks, value, onChange, marks, onComplete, autoFoc
                 （押し下げた瞬間にフォーカスが入って案内が出る）ボタンがずれて、離した所がボタンの外になり、1回では選べなかった
               */}
               {ask.direction && (
-                <div className="relative ml-auto">
+                // 向きのボタンのまわり（案内の文字など）を押しても、数値の欄には入らない
+                <div className="relative ml-auto" data-own-tap="">
                   <div
                     className={`peer group flex overflow-hidden rounded-lg ${directionWrong ? 'border-2 border-rose-500' : 'border border-slate-300'}`}
                     role="group"

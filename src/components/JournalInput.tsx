@@ -6,7 +6,7 @@ import { NO_ENTRY, journalTotals } from '../domain/scoring'
 import type { JournalCorrections, JournalLineInput, JournalMarks, JournalResponse, LineCorrection } from '../domain/scoring'
 import { AccountSheet } from './AccountSheet'
 import { AmountInput } from './AmountInput'
-import { usesKeyboard } from './device'
+import { TAP_TO_INPUT_CLASS, tapToInput, usesKeyboard } from './device'
 import { keepFocus } from './keyLayers'
 
 type Side = 'debit' | 'credit'
@@ -207,7 +207,8 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
                           {line.account ?? (marked ? '未選択' : '＋ 科目を選ぶ')}
                         </span>
                       </button>
-                      <div className="flex items-center gap-2">
+                      {/* 行の余白や、出していない「×」の場所を押しても、金額の欄に入る（docs/plan.md 6章78） */}
+                      <div className={`flex items-center gap-2 ${TAP_TO_INPUT_CLASS}`} {...tapToInput}>
                         {line.account === NO_ENTRY ? (
                           // 「仕訳なし」は科目だけで答える（金額の欄の代わりに、入れなくてよいことを出す。docs/plan.md 6章58）
                           <span className="flex h-12 w-0 flex-1 items-center px-2 text-xs text-slate-500 @2xl:w-28 @2xl:flex-none">金額は入れない</span>
@@ -228,16 +229,20 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
                         )}
                         {/* 採点後も幅を変えないよう、消すボタンの場所は空けたままにする。
                             金額の欄と押しまちがえないよう、間をあけて枠を付ける。Tab では飛ばす（答えの欄だけを順にたどれるように） */}
-                        <button
-                          type="button"
-                          onClick={() => cross(side, index)}
-                          disabled={!removable}
-                          tabIndex={-1}
-                          aria-label={`${SIDE_NAMES[side]}${index + 1}行目${line.account !== null && line.amount !== null ? 'の金額' : ''}を消す`}
-                          className={`h-10 w-9 shrink-0 rounded-lg border border-slate-300 bg-white/70 text-lg text-slate-500 ${removable ? '' : 'invisible'}`}
-                        >
-                          ×
-                        </button>
+                        {removable ? (
+                          <button
+                            type="button"
+                            onClick={() => cross(side, index)}
+                            tabIndex={-1}
+                            aria-label={`${SIDE_NAMES[side]}${index + 1}行目${line.account !== null && line.amount !== null ? 'の金額' : ''}を消す`}
+                            className="h-10 w-9 shrink-0 rounded-lg border border-slate-300 bg-white/70 text-lg text-slate-500"
+                          >
+                            ×
+                          </button>
+                        ) : (
+                          // 消せない行：場所だけ空ける（押せないボタンにすると、ここを押しても何も起きない。金額の欄に入るように、ただの余白にする）
+                          <span aria-hidden="true" className="h-10 w-9 shrink-0" />
+                        )}
                       </div>
                     </div>
                     {fix && <p className="mt-1 px-1 text-sm font-bold text-emerald-800">{correctionText(fix)}</p>}
