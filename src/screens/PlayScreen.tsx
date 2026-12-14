@@ -7,7 +7,7 @@ import { EMPTY_JOURNAL, JournalInput } from '../components/JournalInput'
 import { keepFocus } from '../components/keyLayers'
 import { NumericInput } from '../components/NumericInput'
 import { afterSettling } from '../components/settleFormula'
-import { Sentences } from '../components/Sentences'
+import { Explanation } from '../components/Explanation'
 import { FIELD_NAMES, allQuestions, questionById, sisterUnits, topicById } from '../data'
 import { applyAnswer, daysBetween, studyDay } from '../domain/leitner'
 import type { CardState } from '../domain/leitner'
@@ -851,7 +851,7 @@ function ResultPanel({
           )}
           <div>
             <h3 className="mb-1 text-xs font-bold text-slate-500">解説</h3>
-            <Sentences text={question.explanation} />
+            <Explanation question={question} />
             <AccountKinds question={question} />
           </div>
           {question.note && (
@@ -992,7 +992,7 @@ function Summary({
                       </div>
                       <div>
                         <h3 className="mb-1 text-xs font-bold text-slate-500">解説</h3>
-                        <Sentences text={q.explanation} className="text-sm" />
+                        <Explanation question={q} className="text-sm" />
                       </div>
                     </div>
                   )}

@@ -5,7 +5,7 @@ import { GistSyncPanel } from '../components/GistSyncPanel'
 import { describeKeypadMiss } from '../components/keypadTaps'
 import { MasteryBar, MasteryLegend } from '../components/MasteryBar'
 import { AccuracySection, PartAccuracySection, ReviewBoxSection } from '../components/StudyStats'
-import { Sentences } from '../components/Sentences'
+import { Explanation } from '../components/Explanation'
 import { allQuestions, questionById, sisterUnits, topicById, topics } from '../data'
 import type { ExamPart } from '../domain/examPart'
 import type { Question } from '../domain/types'
@@ -62,7 +62,7 @@ function NoteRow({ question: q, mark, markClass, markLabel, day }: { question: Q
           </div>
           <div>
             <h3 className="mb-1 text-xs font-bold text-slate-500">解説</h3>
-            <Sentences text={q.explanation} className="text-sm" />
+            <Explanation question={q} className="text-sm" />
             <AccountKinds question={q} />
           </div>
         </div>
