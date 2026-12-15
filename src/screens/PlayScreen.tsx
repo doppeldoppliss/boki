@@ -11,7 +11,7 @@ import { Explanation } from '../components/Explanation'
 import { FIELD_NAMES, allQuestions, questionById, sisterUnits, topicById } from '../data'
 import { applyAnswer, daysBetween, studyDay } from '../domain/leitner'
 import type { CardState } from '../domain/leitner'
-import { dailyPace, dayMilestone, firstSolveDay, progressAfter } from '../domain/pace'
+import { dailyPace, dayMilestone, firstSolveDay, progressAfter, progressLine } from '../domain/pace'
 import type { DayProgress } from '../domain/pace'
 import type { Attempt, AttemptResult, SessionState, StudySettings } from '../domain/records'
 import { attemptOutcome, hasDuplicatedAccount, hasInput, isSwapped, journalCorrections, markJournal, markNumeric, matchesWhenMerged, submitBlockReason, withoutBlankLines } from '../domain/scoring'
@@ -60,17 +60,16 @@ export function PlayScreen() {
       .then(([loadedSession, loadedSettings, cards, attempts]) => {
         const pool = playable(allQuestions, loadedSettings.includeDraft)
         const today = studyDay(new Date())
-        // 復習の残りは、出題の範囲の中で数える（「すぐ始める」は範囲の外の問題を出さないため）
-        const scope = loadedSession?.setup ? matchSetup(pool, loadedSession.setup) : pool
-        // 姉妹問題の組は1問と数える
-        const pace = dailyPace(unitPool(pool, sisterUnits), unitAttempts(attempts, pool, sisterUnits), today)
+        // 姉妹問題の組は1問と数える。復習の残りは、範囲をしぼっていてもホームの数と合うよう全体で数える（docs/plan.md 6章81）
+        const units = unitPool(pool, sisterUnits)
+        const pace = dailyPace(units, unitAttempts(attempts, pool, sisterUnits), today)
         const byQuestion = new Map<string, Attempt[]>()
         for (const a of attempts) {
           const key = unitKey(sisterUnits, a.questionId)
           byQuestion.set(key, [...(byQuestion.get(key) ?? []), a])
         }
         history.current = byQuestion
-        setProgress({ dueLeft: summarizeBoxes(unitPool(scope, sisterUnits), cards, today).due, done: pace?.done ?? 0, target: pace?.target ?? 0 })
+        setProgress({ dueLeft: summarizeBoxes(units, cards, today).due, done: pace?.done ?? 0, target: pace?.target ?? 0 })
         setSettings(loadedSettings)
         setSession(loadedSession)
       })
@@ -217,14 +216,18 @@ export function PlayScreen() {
           session={session}
           current={current}
           matched={unitPool(matchSetup(playable(allQuestions, settings.includeDraft), session.setup), sisterUnits).length}
+          progress={progress}
           peek={peek}
         />
       ) : (
         <StickyBar peek={peek}>
           <div className="flex items-center justify-between gap-2 text-sm text-slate-600">
-            <span className="min-w-0 truncate">
-              {MODE_NAMES[session.mode]}　<b className="text-base text-slate-800 tabular-nums">{session.index + 1}</b> / {total}
-            </span>
+            <p className="min-w-0 leading-tight">
+              <span className="block truncate">
+                {MODE_NAMES[session.mode]}　<b className="text-base text-slate-800 tabular-nums">{session.index + 1}</b> / {total}
+              </span>
+              <TodayLine progress={progress} />
+            </p>
             <div className="flex gap-2">
               <Link to="/" className="flex h-10 shrink-0 items-center rounded-lg border border-slate-300 bg-white px-4 text-brand-700">
                 中断する
@@ -263,11 +266,23 @@ export function PlayScreen() {
   )
 }
 
-/** 問数を決めない出題の見出し：何問目か、ここまでの正解数と正答率 */
+/** 見出しの2行目：今日の目安に対する進み具合。採点するとすぐ動く（docs/plan.md 6章81） */
+function TodayLine({ progress, children }: { progress: DayProgress | null; children?: React.ReactNode }) {
+  const line = progress && progressLine(progress)
+  return (
+    <span className="block truncate text-xs text-slate-500 tabular-nums">
+      {line && <span className={line.done ? 'text-emerald-700' : ''}>{line.text}</span>}
+      {children}
+    </span>
+  )
+}
+
+/** 問数を決めない出題の見出し：何問目か、ここまでの正解数と正答率、今日の進み具合 */
 function EndlessHeader({
   session,
   current,
   matched,
+  progress,
   peek,
 }: {
   /** いま表示している問題の位置を持つ状態 */
@@ -275,6 +290,7 @@ function EndlessHeader({
   /** 成績を数える状態（解説を見ているあいだは、その問題も含む） */
   current: SessionState
   matched: number
+  progress: DayProgress | null
   peek: React.ReactNode
 }) {
   const answered = current.results.length
@@ -288,10 +304,12 @@ function EndlessHeader({
           <span className="ml-1 text-xs">
             正解 {correct}/{answered}
             {answered > 0 && `（${Math.round((correct / answered) * 100)}％）`}
+            {lap > 1 && `・${lap}周目`}
           </span>
-          <span className="block text-xs text-slate-500">
-            範囲 {matched} 問{lap > 1 && `・${lap}周目`}
-          </span>
+          <TodayLine progress={progress}>
+            {/* 範囲の問題数は、幅に余裕のある画面だけ */}
+            <span className="hidden md:inline">・範囲 {matched} 問</span>
+          </TodayLine>
         </p>
         <div className="flex shrink-0 gap-2">
           {/* スマホでは題名の帯（押すとホーム）を出さないので、ホームへの道をここに置く（docs/plan.md 6章69②。名前は下のタブと同じ） */}

@@ -101,7 +101,7 @@ export function dailyPace(pool: readonly Question[], attempts: readonly Attempt[
 
 /** 解く画面に出す、今日の分の進み具合 */
 export interface DayProgress {
-  /** 期日の来た復習の残り（出題の範囲の中で数える） */
+  /** 期日の来た復習の残り（ホームの「今日の目安」と同じく、出題の範囲にかかわらず全体で数える） */
   dueLeft: number
   /** 今日はじめて正解した問題の数 */
   done: number
@@ -128,12 +128,24 @@ export function progressAfter(
   return { ...progress, done, dueLeft }
 }
 
+/** 今日の分が済んだか（復習が残っていなくて、新しく正解した数も目安に届いた） */
+const dayDone = (p: DayProgress) => p.dueLeft === 0 && p.done >= p.target
+
 /** その1問で、今日の区切りに届いたか：review＝復習が終わった、goal＝復習も新しい問題の目安も終わった */
 export function dayMilestone(before: DayProgress, after: DayProgress): 'review' | 'goal' | null {
-  const done = (p: DayProgress) => p.dueLeft === 0 && p.done >= p.target
-  if (!done(before) && done(after)) return 'goal'
+  if (!dayDone(before) && dayDone(after)) return 'goal'
   if (before.dueLeft > 0 && after.dueLeft === 0) return 'review'
   return null
+}
+
+/**
+ * 解く画面の見出しに出す、今日の進み具合の1行（docs/plan.md 6章81）。done なら済んだ色で出す。
+ * スマホの見出しで折り返さない長さにする。新しく正解する問題がないとき（全問を一度は正解した・期限を過ぎた）は、復習の残りだけを出す
+ */
+export function progressLine(p: DayProgress): { text: string; done: boolean } {
+  if (p.target === 0) return p.dueLeft > 0 ? { text: `今日の復習 残り${p.dueLeft}問`, done: false } : { text: '今日の復習は済みました', done: true }
+  if (dayDone(p)) return { text: `今日の目安は済みました（${p.done}／${p.target}問）`, done: true }
+  return { text: `今日 新しく正解 ${p.done}／${p.target}問${p.dueLeft > 0 ? `・復習 残り${p.dueLeft}問` : ''}`, done: false }
 }
 
 /** 見込みに使う日数：きのうまでの7日（今日は解いている途中なので入れない） */

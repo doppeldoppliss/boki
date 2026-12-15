@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CATCH_UP_DAY, EXAM_DAY, GOAL_DAY, LAP_DAY, dailyPace, dayMilestone, firstCorrectDays, firstSolveDay, paceDeadline, paceForecast, progressAfter, solvedUnitKeys } from './pace'
+import { CATCH_UP_DAY, EXAM_DAY, GOAL_DAY, LAP_DAY, dailyPace, dayMilestone, firstCorrectDays, firstSolveDay, paceDeadline, paceForecast, progressAfter, progressLine, solvedUnitKeys } from './pace'
 import { makeAttempt, makeCard, makeQuestion } from './testing'
 
 const pool = Array.from({ length: 10 }, (_, i) => makeQuestion(`Q${i}`))
@@ -146,6 +146,27 @@ describe('progressAfter・dayMilestone（解く画面の今日の進み具合）
     expect(dayMilestone({ ...start, dueLeft: 0 }, { ...start, dueLeft: 0, done: 2 })).toBe('goal')
     expect(dayMilestone({ ...start, done: 2 }, { ...start, done: 2, dueLeft: 0 })).toBe('goal')
     expect(dayMilestone({ ...start, dueLeft: 0, done: 2 }, { ...start, dueLeft: 0, done: 3 })).toBeNull()
+  })
+})
+
+describe('progressLine（解く画面の見出しの1行。docs/plan.md 6章81）', () => {
+  it('解いている途中は、新しく正解した数と目安、復習の残りを出す。復習が残っていなければ、復習は出さない', () => {
+    expect(progressLine({ dueLeft: 5, done: 12, target: 16 })).toEqual({ text: '今日 新しく正解 12／16問・復習 残り5問', done: false })
+    expect(progressLine({ dueLeft: 0, done: 12, target: 16 })).toEqual({ text: '今日 新しく正解 12／16問', done: false })
+  })
+
+  it('新しく正解した数が目安に届いても、復習が残っていれば済んだことにしない', () => {
+    expect(progressLine({ dueLeft: 5, done: 17, target: 16 })).toEqual({ text: '今日 新しく正解 17／16問・復習 残り5問', done: false })
+  })
+
+  it('復習も目安も済んだら、済んだと出す。そのあとも数は増える', () => {
+    expect(progressLine({ dueLeft: 0, done: 16, target: 16 })).toEqual({ text: '今日の目安は済みました（16／16問）', done: true })
+    expect(progressLine({ dueLeft: 0, done: 18, target: 16 }).text).toBe('今日の目安は済みました（18／16問）')
+  })
+
+  it('全問を一度は正解したあとは、復習の残りだけを出す', () => {
+    expect(progressLine({ dueLeft: 3, done: 0, target: 0 })).toEqual({ text: '今日の復習 残り3問', done: false })
+    expect(progressLine({ dueLeft: 0, done: 0, target: 0 })).toEqual({ text: '今日の復習は済みました', done: true })
   })
 })
 
