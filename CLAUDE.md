@@ -20,6 +20,7 @@
 - **2027年改定ラベル（`removed2027` / `changed2027`）を該当問題に必ず付ける。** 判断基準は方針書「2027年改定ラベルの判断基準」。紙の手形・小切手 → `removed2027`、リース・支払家賃/支払地代 → `changed2027`。
 - 学習記録の保存処理は `src/storage/` に1か所にまとめる（後でクラウド同期に差し替えるため）。画面から Dexie を直接触らない。
 - 採点・復習箱のロジックは `src/domain/` に画面から独立した純粋関数で書き、必ず Vitest のテストを付ける。
+- 金額・数値の欄（`AmountInput`）とスマホのキー（`AmountKeypad`）を直すときは、動きを固定するテスト（`src/components/AmountInput.test.tsx`・`AmountKeypad.test.tsx`。方針書6章87）を通す。動きを変えたときは、テストもその動きに合わせて直し、足した動きにはテストを足す。欄の中の計算と数値入力の一体化は標準で、外さない（方針書6章86）。
 - 画面から出題を選ぶときは `session.ts` の `beginEndless` / `chooseNext` を使う（`startEndless` / `pickNext` を直接呼ぶと、姉妹の組・正解済みの問題の渡し忘れに気づけない。テストが確かめる）。
 - 「PCかスマホか」「答えを入れられる欄か」の見分けは `src/components/device.ts` の1か所に書く（画面ごとに `matchMedia` や `input:not([readonly])` を直接書かない）。
 - 提案や修正の前に、方針書6章の先頭の索引で関わる番号を見つけて、その行を読む。
@@ -82,7 +83,7 @@
 - `src/data/`：問題データの読み込み口
 - `src/storage/`：学習記録の保存。画面は `repo`（`StudyRepo` インターフェース）だけを使う。実装は `dexieRepo.ts`。画面の設定は `uiPrefs.ts`、保存が消えにくくする処理は `protection.ts`。`gistSync.ts` は iPhone と PC の記録をそろえる仮の同期（本公開で外す。方針書6章50）。`keypadLog.ts` は、スマホの金額のキーで打たなかった押しの記録（不具合の調べ用。記録の画面の「開発用」で見る。方針書6章79）
 - `src/hooks/`：記録をまとめて読み込むフック
-- `src/screens/`、`src/components/`：画面（端末と欄の見分けは `components/device.ts`）
+- `src/screens/`、`src/components/`：画面（端末と欄の見分けは `components/device.ts`）。`components/testing/` は、画面を出さずに欄とキーを試すテストの土台（テスト専用。アプリには入らない）
 - `scripts/`：validate・blind-export・blind-compare（中身のロジックは `scripts/lib/` の純粋関数＋テスト）
 - `.github/workflows/deploy.yml`：main への push で GitHub Pages へ自動公開（テスト → build → 公開）
 
