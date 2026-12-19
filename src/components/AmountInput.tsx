@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { type FormulaResult, caretIndex, evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, parseAmount, readDigits, readTyped, typeOnReentry } from '../domain/amount'
 import type { Mark } from '../domain/scoring'
-import { APP_KEYPAD_ENABLED, KEYPAD_ENTER_LABEL, keypadKeepsFocus, refreshKeypad, registerKeypadInput, unregisterKeypadInput, useKeypadReentry } from './AmountKeypad'
+import { APP_KEYPAD_ENABLED, KEYPAD_ENTER_LABEL, isKeypadActive, keypadKeepsFocus, refreshKeypad, registerKeypadInput, setKeypadCaret, unregisterKeypadInput, useKeypadField } from './AmountKeypad'
+import { caretTailAtPoint, drawFieldCaret } from './fieldCaret'
+import { FIELD_DRAG_SLOP_PX } from './keypadTaps'
 import { useTouchScreen, useWideScreen } from './device'
 import { SETTLE_EVENT, type SettleDetail } from './settleFormula'
 
@@ -91,7 +93,10 @@ export function AmountInput({
   const awayRef = useRef(true)
   const reentryRef = useRef(false)
   // スマホのキーで、入り直してまだ何も打っていない欄（キーのほうが決める。欄に色を付けて、打つと置きかわることを見せる）
-  const keypadReentry = useKeypadReentry(inputRef)
+  const keypad = useKeypadField(inputRef)
+  const keypadReentry = keypad.reentry
+  // スマホで、もう打っている欄の数字を押している指（押した所・なぞった所にカーソルを置く。docs/plan.md 6章85）
+  const fieldTouch = useRef<{ id: number; x: number; moved: boolean } | null>(null)
   // 値が変わらないとき（数字でない文字を打ったなど）も描き直して、カーソルを戻す
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   /** 打った文字を読む（数字・式・小数点など）。tail：カーソルより右にある文字の数（右端で打っているときは 0） */
@@ -200,6 +205,16 @@ export function AmountInput({
     : result && showResult
       ? statusOf(result, appKeys ? `「${KEYPAD_ENTER_LABEL}」` : 'Enter ')
       : null
+  // スマホ：打っている欄の中にも、カーソルの線を出す（前はキーの上の行にだけ出ていた。欄を押して位置を決められるように。docs/plan.md 6章85）
+  useLayoutEffect(() => {
+    const input = inputRef.current
+    if (input) drawFieldCaret(input, text, appKeys ? keypad.tail : null)
+  })
+  /** スマホ：欄の、押した・なぞった所にカーソルを置く */
+  const placeCaret = (input: HTMLInputElement, clientX: number) => {
+    const tail = caretTailAtPoint(input, text, clientX)
+    if (tail !== null) setKeypadCaret(input, tail)
+  }
   // アプリのキーで打てる欄として登録する（描くたびに新しい中身で）。どの欄に打つかは、キーのほうがフォーカスで決める
   useLayoutEffect(() => {
     const input = inputRef.current
@@ -245,6 +260,48 @@ export function AmountInput({
           e.preventDefault()
           input.focus()
         }}
+        // スマホ：もう打っている欄の数字を押す・左右になぞると、そこにカーソルが入る（docs/plan.md 6章85）。
+        // まだ打っていない欄を押したときは、欄に入るだけ（値が入っていれば全体を選ぶ：6章84。もう一度押すと、押した所に入る）
+        onPointerDown={
+          appKeys
+            ? (e) => {
+                if (!isKeypadActive(e.currentTarget)) {
+                  fieldTouch.current = null
+                  return
+                }
+                fieldTouch.current = { id: e.pointerId, x: e.clientX, moved: false }
+                try {
+                  // 指が欄の外へ出ても、なぞりを受けつづける
+                  e.currentTarget.setPointerCapture(e.pointerId)
+                } catch {
+                  // 受けつづけられなくても、欄の上をなぞるあいだは動く
+                }
+              }
+            : undefined
+        }
+        onPointerMove={
+          appKeys
+            ? (e) => {
+                const t = fieldTouch.current
+                if (!t || t.id !== e.pointerId) return
+                if (!t.moved && Math.abs(e.clientX - t.x) < FIELD_DRAG_SLOP_PX) return
+                t.moved = true
+                placeCaret(e.currentTarget, e.clientX)
+              }
+            : undefined
+        }
+        onPointerUp={
+          appKeys
+            ? (e) => {
+                const t = fieldTouch.current
+                if (!t || t.id !== e.pointerId) return
+                fieldTouch.current = null
+                placeCaret(e.currentTarget, e.clientX)
+              }
+            : undefined
+        }
+        // 画面を縦に送る動きになったら（指が上下に動いた）、カーソルは動かさない
+        onPointerCancel={appKeys ? () => (fieldTouch.current = null) : undefined}
         onClick={
           appKeys
             ? (e) => {
@@ -332,7 +389,7 @@ export function AmountInput({
             : ok
               ? 'border-2 border-emerald-500 bg-emerald-50 text-emerald-900'
               : `border border-slate-300 ${keypadReentry ? 'bg-brand-100' : 'bg-white'}`
-        } ${readOnly ? '' : 'focus:border-brand-600 focus:ring-2 focus:ring-brand-600/30'} ${className}`}
+        } ${readOnly ? '' : 'focus:border-brand-600 focus:ring-2 focus:ring-brand-600/30'} ${appKeys ? 'touch-pan-y' : ''} ${className}`}
       />
       {/* スマホでアプリのキーを出しているときは、答え・知らせはキーの上の行に出す */}
       {status && !appKeys && (

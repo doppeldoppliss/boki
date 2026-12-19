@@ -18,6 +18,9 @@
 // 入り直し（2026-12-19 本人の提案。docs/plan.md 6章84）：値の入った欄を一度離れて、もう一度入ったら、最初に打った数字で前の値を置きかえる
 // （前は右端に足されて、「8,000」が「80,005」になった）。⌫・カーソル移動・演算のキーは、前の値を消さずに、今までどおり働く
 //
+// 欄の数字を押してカーソルを置く（2026-12-19 本人の要望。docs/plan.md 6章85）：もう打っている欄の数字を押す・左右になぞると、そこにカーソルが入る
+// （欄の側は AmountInput。カーソルの線は欄の中にも出す）。長押し→なぞる動きも残す
+//
 // 押したのに打てないことがある（2026-12-13 本人の報告。docs/plan.md 6章73）：キーを、ボタンの「クリック」の知らせではなく、
 // 指が着いた・離れたという知らせ（ポインター）で受ける。iPhone は、前の指を離す前に次の指が着いたとき・押しているあいだに指がすべったとき・
 // キーのすき間を押したときに、クリックを知らせない。どのキーか・打つかどうかの決め方は keypadTaps.ts
@@ -102,16 +105,40 @@ function endReentry(): void {
   notify()
 }
 
-/** この欄が、スマホのキーで「入り直して、まだ何も打っていない」か（欄に色を付けるのに使う） */
-export function useKeypadReentry(ref: { readonly current: HTMLInputElement | null }): boolean {
-  return useSyncExternalStore(
+/**
+ * 欄の側から見た、スマホのキーの様子。reentry：入り直して、まだ何も打っていない（欄に色を付ける。6章84）。
+ * tail：この欄に打っているときの、カーソルの位置（カーソルより右にある文字の数。欄の中に線を引く。6章85）。打っていない・入り直したところなら null
+ */
+export function useKeypadField(ref: { readonly current: HTMLInputElement | null }): { reentry: boolean; tail: number | null } {
+  // 数1つにまとめて持つ（−1：この欄に打っていない、−2：入り直したところ、0以上：カーソルの位置）
+  const code = useSyncExternalStore(
     (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    () => reentry && active !== null && active === ref.current,
-    () => false,
+    () => (active === null || active !== ref.current ? -1 : reentry ? -2 : caretTail),
+    () => -1,
   )
+  return { reentry: code === -2, tail: code >= 0 ? code : null }
+}
+
+/** いま、この欄にキーで打っているか */
+export function isKeypadActive(input: HTMLInputElement): boolean {
+  return active === input
+}
+
+/**
+ * 欄の数字を押した・なぞった所へ、カーソルを動かす（docs/plan.md 6章85）。この欄に打っていないときは何もしない。
+ * 入り直したところ（6章84）で動かしたら、置きかえはやめて、今までどおり途中を直す
+ */
+export function setKeypadCaret(input: HTMLInputElement, tail: number): void {
+  const client = clients.get(input)
+  if (active !== input || !client) return
+  const next = moveCaret(client.text, tail, 0)
+  if (next === caretTail && !reentry) return
+  caretTail = next
+  reentry = false
+  notify()
 }
 
 /**
@@ -514,10 +541,31 @@ export function AmountKeypad() {
           ) : reentry ? (
             <span className="block truncate text-xs text-slate-500">打つと置きかわります（⌫ は1字消す）</span>
           ) : (
-            <span className="block truncate text-xs text-slate-400">キーを長押し→左右になぞると、カーソルが動きます</span>
+            <span className="block truncate text-xs text-slate-400">欄の数字を押すと、そこにカーソルが入ります</span>
           )}
         </p>
+        {current.client.addLine && (
+          <button type="button" onClick={addLine} aria-label="行を追加" className="pointer-events-auto h-8 shrink-0 rounded-lg border border-brand-700 px-2.5 text-sm font-bold text-brand-700">
+            ＋行
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            // 続けて打っている途中で、⌫ の上にずれて当たっただけなら、閉じない
+            if (isSlipAfterKey(performance.now(), typedAt.current)) {
+              miss('guard', '閉じる', performance.now() - typedAt.current)
+              return
+            }
+            const t = target()
+            if (t) leave(t.input)
+          }}
+          className="pointer-events-auto h-8 shrink-0 rounded-lg bg-slate-100 px-3 text-sm"
+        >
+          閉じる
+        </button>
         {/* 「C」：欄を全部消す（2026-12-13 本人の希望。docs/plan.md 6章76）。⌫ の長押しでも消せるが、気づきにくい。
+            並びは左から「＋行」「閉じる」「C」（2026-12-19 本人の希望で、C を「閉じる」の右へ。いつも右端で、⌫ の真上。6章85）。
             「閉じる」「＋行」と同じく、キーを打った直後（続けて打っている途中で、上にずれて当たったとき）は受けない */}
         <button
           type="button"
@@ -540,26 +588,6 @@ export function AmountKeypad() {
           className="pointer-events-auto h-8 w-10 shrink-0 rounded-lg bg-slate-100 text-sm font-bold text-slate-700 disabled:text-slate-300"
         >
           C
-        </button>
-        {current.client.addLine && (
-          <button type="button" onClick={addLine} aria-label="行を追加" className="pointer-events-auto h-8 shrink-0 rounded-lg border border-brand-700 px-2.5 text-sm font-bold text-brand-700">
-            ＋行
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            // 続けて打っている途中で、⌫ の上にずれて当たっただけなら、閉じない
-            if (isSlipAfterKey(performance.now(), typedAt.current)) {
-              miss('guard', '閉じる', performance.now() - typedAt.current)
-              return
-            }
-            const t = target()
-            if (t) leave(t.input)
-          }}
-          className="pointer-events-auto h-8 shrink-0 rounded-lg bg-slate-100 px-3 text-sm"
-        >
-          閉じる
         </button>
       </div>
       <div

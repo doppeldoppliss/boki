@@ -157,3 +157,20 @@ export function describeKeypadMiss(miss: KeypadMiss): string {
       return `キーの外を押した（キーの並びの左上から、${moved(miss.dx, miss.dy)}の所）`
   }
 }
+
+/**
+ * 欄の数字を押した所の、カーソルの位置（docs/plan.md 6章85）。
+ * widths[tail]：カーソルより右に tail 文字あるときの、カーソルの右にある文字の幅（px。tail = 0 は 0。右の文字が増えるほど大きい）。
+ * fromRight：文字の右端から、押した所までの幅（px。左へ行くほど大きい。文字の右端より右を押したら負）。
+ * いちばん近い位置の tail を返す（文字の左端より左を押したら、いちばん左。右端より右なら、いちばん右）
+ */
+export function nearestCaretTail(widths: readonly number[], fromRight: number): number {
+  let best = 0
+  for (let tail = 1; tail < widths.length; tail++) {
+    if (Math.abs(widths[tail]! - fromRight) < Math.abs(widths[best]! - fromRight)) best = tail
+  }
+  return best
+}
+
+/** 欄の上で指をこれより左右に動かしたら、なぞってカーソルを動かしているとみる（px。押しただけのときの指のゆれは数えない） */
+export const FIELD_DRAG_SLOP_PX = 6

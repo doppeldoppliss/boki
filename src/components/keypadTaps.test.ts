@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   AFTER_KEY_GUARD_MS,
+  FIELD_DRAG_SLOP_PX,
   KEY_REACH_PX,
   type KeypadMiss,
   RELEASE_REACH_PX,
@@ -8,6 +9,7 @@ import {
   distanceToBox,
   isSlipAfterKey,
   isStrayTouch,
+  nearestCaretTail,
   nearestKey,
   parseKeypadMisses,
   releasedOnKey,
@@ -141,5 +143,33 @@ describe('打たなかった押しの記録（docs/plan.md 6章79）', () => {
     expect(parseKeypadMisses('こわれている')).toEqual([])
     expect(parseKeypadMisses('{"at":1}')).toEqual([])
     expect(parseKeypadMisses(JSON.stringify([base, { ...base, reason: 'unknown' }, { at: 'x' }, null]))).toEqual([base])
+  })
+})
+
+describe('nearestCaretTail（欄の数字を押した所の、カーソルの位置。docs/plan.md 6章85）', () => {
+  // 「8,000」：数字1つ9px、カンマ4px。カーソルの右にある文字の幅（右から 0・0・0・,8 の順に増える）
+  const widths = [0, 9, 18, 27, 40]
+
+  it('押した所にいちばん近い位置を返す', () => {
+    expect(nearestCaretTail(widths, 0)).toBe(0)
+    expect(nearestCaretTail(widths, 4)).toBe(0)
+    expect(nearestCaretTail(widths, 5)).toBe(1)
+    expect(nearestCaretTail(widths, 9)).toBe(1)
+    expect(nearestCaretTail(widths, 20)).toBe(2)
+    expect(nearestCaretTail(widths, 24)).toBe(3)
+    expect(nearestCaretTail(widths, 35)).toBe(4)
+  })
+
+  it('文字の右端より右を押したらいちばん右、左端より左を押したらいちばん左', () => {
+    expect(nearestCaretTail(widths, -30)).toBe(0)
+    expect(nearestCaretTail(widths, 120)).toBe(4)
+  })
+
+  it('空の欄は、いつもいちばん右', () => {
+    expect(nearestCaretTail([0], 50)).toBe(0)
+  })
+
+  it('なぞりとみる幅は、1字の幅（約9px）より小さい', () => {
+    expect(FIELD_DRAG_SLOP_PX).toBeLessThan(9)
   })
 })
