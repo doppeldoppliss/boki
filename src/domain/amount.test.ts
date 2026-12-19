@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { caretIndex, evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, moveCaret, parseAmount, readDigits, readTyped, typeKeypadKey, typeKeypadKeyAt } from './amount'
+import { caretIndex, evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, moveCaret, parseAmount, readDigits, readTyped, typeKeypadKey, typeKeypadKeyAt, typeKeypadKeyOnReentry, typeOnReentry } from './amount'
 
 describe('hasNonIntegerMark（小数点・マイナスの記号）', () => {
   it('小数点とマイナスの記号（半角・全角・△▲）を見つける', () => {
@@ -281,5 +281,50 @@ describe('数字の途中を直す（docs/plan.md 6章70）', () => {
     // 式は、カンマ以外の文字を数える
     expect(readTyped('600*', '600*2', 5, null)).toEqual({ text: '600*2', tail: 0 })
     expect(readTyped('600*2', '6000*2', 4, null)).toEqual({ text: '6000*2', tail: 2 })
+  })
+})
+
+describe('入り直した欄は、最初の1打で前の値と置きかわる（docs/plan.md 6章84）', () => {
+  it('スマホのキー：数字・00・小数点・開きかっこは、前の値を消してから打つ', () => {
+    expect(typeKeypadKeyOnReentry('8,000', '5')).toBe('5')
+    expect(typeKeypadKeyOnReentry('8,000', '00')).toBe('00')
+    expect(typeKeypadKeyOnReentry('8,000', '.')).toBe('.')
+    expect(typeKeypadKeyOnReentry('8,000', '(')).toBe('(')
+    // 置きかえたあとは、ふつうの打ち方に戻る
+    expect(typeKeypadKey(typeKeypadKeyOnReentry('8,000', '5'), '0')).toBe('50')
+  })
+
+  it('スマホのキー：演算と閉じかっこは前の値に続け、⌫ は右端の1文字だけ消す', () => {
+    expect(typeKeypadKeyOnReentry('8,000', '＋')).toBe('8,000＋')
+    expect(typeKeypadKeyOnReentry('8,000', '−')).toBe('8,000−')
+    expect(typeKeypadKeyOnReentry('8,000', '×')).toBe('8,000×')
+    expect(typeKeypadKeyOnReentry('8,000', '÷')).toBe('8,000÷')
+    expect(typeKeypadKeyOnReentry('8,000', ')')).toBe('8,000)')
+    expect(typeKeypadKeyOnReentry('8,000', 'BS')).toBe('8,00')
+    expect(readDigits(typeKeypadKeyOnReentry('8,000', 'BS'), 0).value).toBe(800)
+    // 続けた式は、そのまま計算できる
+    expect(evaluateFormula(typeKeypadKey(typeKeypadKeyOnReentry('8,000', '＋'), '5'))).toEqual({ value: 8005 })
+  })
+
+  it('PC：演算の記号を1つだけ打ったときは前の値に続け、ほかは打った文字に置きかわる', () => {
+    expect(typeOnReentry('8,000', '+')).toBe('8,000+')
+    expect(typeOnReentry('8,000', '＋')).toBe('8,000＋')
+    expect(typeOnReentry('8,000', '*')).toBe('8,000*')
+    expect(typeOnReentry('8,000', '×')).toBe('8,000×')
+    expect(typeOnReentry('8,000', '/')).toBe('8,000/')
+    expect(typeOnReentry('8,000', '-')).toBe('8,000-')
+    expect(isFormula(typeOnReentry('8,000', '+'))).toBe(true)
+    expect(evaluateFormula(`${typeOnReentry('8,000', '-')}500`)).toEqual({ value: 7500 })
+    expect(typeOnReentry('8,000', '5')).toBe('5')
+    expect(typeOnReentry('8,000', '５')).toBe('５')
+    expect(typeOnReentry('8,000', '')).toBe('')
+    // 貼りつけた数・式は、そのまま置きかわる
+    expect(typeOnReentry('8,000', '1,200')).toBe('1,200')
+    expect(typeOnReentry('8,000', '600*2')).toBe('600*2')
+    expect(typeOnReentry('8,000', '(')).toBe('(')
+  })
+
+  it('PC：前の値がないときは、続けない', () => {
+    expect(typeOnReentry('', '+')).toBe('+')
   })
 })

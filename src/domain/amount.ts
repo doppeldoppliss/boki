@@ -263,3 +263,25 @@ export function typeKeypadKeyAt(text: string, tail: number, key: KeypadKey): str
 export function typeKeypadKey(text: string, key: KeypadKey): string {
   return typeKeypadKeyAt(text, 0, key)
 }
+
+/** 式の演算の記号（半角・全角。x は掛け算として読む） */
+const OPERATOR_CHARS = /^[+＋*＊×xX/／÷\-−－]$/
+
+/**
+ * 値の入った欄を一度離れて、入り直したあとの最初の1打（PC。docs/plan.md 6章84）。入り直した欄は値の全体が選ばれているので、
+ * 打った文字は前の値と置きかわる。typed は置きかわったあとの欄の文字。
+ * 演算の記号を1つだけ打ったときは、前の値（prev）を消さずに続ける（「8,000」で ＋ →「8,000+」。電卓と同じ）。ほかは打ったまま
+ */
+export function typeOnReentry(prev: string, typed: string): string {
+  return prev !== '' && OPERATOR_CHARS.test(typed) ? prev + typed : typed
+}
+
+/**
+ * 値の入った欄を一度離れて、入り直したあとの最初の1打（スマホのキー。docs/plan.md 6章84）。
+ * 数字・00・小数点・開きかっこは、前の値を消してから打つ。演算（＋−×÷）と閉じかっこは前の値に続け、⌫ は右端の1文字を消す
+ * （1字だけ直したいときに、全部打ち直さなくてよいように）
+ */
+export function typeKeypadKeyOnReentry(text: string, key: KeypadKey): string {
+  const keeps = key === 'BS' || key === ')' || (KEYPAD_OPS as readonly string[]).includes(key)
+  return typeKeypadKeyAt(keeps ? text : '', 0, key)
+}

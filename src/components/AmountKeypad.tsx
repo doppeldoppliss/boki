@@ -15,13 +15,16 @@
 // （iPhone のスペースキーの長押しと同じ感じ）。長い式の途中を、全部消さずに直せる。カーソルはキーの上の行に出す
 // （欄は端末に「打てない欄」と思わせているので、欄の中にはカーソルが出ない）
 //
+// 入り直し（2026-12-19 本人の提案。docs/plan.md 6章84）：値の入った欄を一度離れて、もう一度入ったら、最初に打った数字で前の値を置きかえる
+// （前は右端に足されて、「8,000」が「80,005」になった）。⌫・カーソル移動・演算のキーは、前の値を消さずに、今までどおり働く
+//
 // 押したのに打てないことがある（2026-12-13 本人の報告。docs/plan.md 6章73）：キーを、ボタンの「クリック」の知らせではなく、
 // 指が着いた・離れたという知らせ（ポインター）で受ける。iPhone は、前の指を離す前に次の指が着いたとき・押しているあいだに指がすべったとき・
 // キーのすき間を押したときに、クリックを知らせない。どのキーか・打つかどうかの決め方は keypadTaps.ts
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { useLocation } from 'react-router'
-import { type KeypadKey, caretIndex, moveCaret, typeKeypadKeyAt } from '../domain/amount'
+import { type KeypadKey, caretIndex, moveCaret, typeKeypadKeyAt, typeKeypadKeyOnReentry } from '../domain/amount'
 import { setBottomSpace } from './bottomSpace'
 import { logKeypadMiss } from '../storage/keypadLog'
 import { type Box, type KeypadMissReason, isSlipAfterKey, isStrayTouch, nearestKey, releasedOnKey } from './keypadTaps'
@@ -54,6 +57,13 @@ const clients = new Map<HTMLInputElement, KeypadClient>()
 let active: HTMLInputElement | null = null
 /** カーソルの位置：カーソルより右にある文字の数（カンマは数えない。0＝いちばん右。domain/amount.ts の moveCaret）。欄を移ったら右端に戻す */
 let caretTail = 0
+/**
+ * 入り直して、まだ何も打っていない（docs/plan.md 6章84）。値の入った欄に入ったときに立て、キーを打つ・カーソルを動かす・全部消す・「入力」で下ろす。
+ * キーのまわりに触って一瞬外れただけ（6章74）・ほかのアプリから戻っただけのときは、打つ欄（active）が変わらないので、立たない
+ */
+let reentry = false
+/** 押しそこないで外れて、すぐ戻すところの欄（戻すまでのあいだに打つ欄を決め直すと、入り直しと取りちがえるので、決め直さない） */
+let comingBack: HTMLInputElement | null = null
 const listeners = new Set<() => void>()
 /** 変わるたびに増やす（打った文字が変わったときも、キーを描き直すため） */
 let version = 0
@@ -76,11 +86,32 @@ export function refreshKeypad(): void {
 
 function refresh(): void {
   const next = registered(document.activeElement)
+  if (next === null && comingBack !== null) return
   if (next !== active) {
     active = next
     caretTail = 0
+    reentry = next !== null && (clients.get(next)?.text ?? '') !== ''
     notify()
   }
+}
+
+/** 入り直しの印を下ろす（下ろしたら、キーと欄を描き直す） */
+function endReentry(): void {
+  if (!reentry) return
+  reentry = false
+  notify()
+}
+
+/** この欄が、スマホのキーで「入り直して、まだ何も打っていない」か（欄に色を付けるのに使う） */
+export function useKeypadReentry(ref: { readonly current: HTMLInputElement | null }): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    () => reentry && active !== null && active === ref.current,
+    () => false,
+  )
 }
 
 /**
@@ -109,6 +140,7 @@ export function unregisterKeypadInput(input: HTMLInputElement): void {
   if (active === input) {
     active = null
     caretTail = 0
+    reentry = false
     notify()
   }
 }
@@ -187,7 +219,9 @@ if (typeof document !== 'undefined') {
     const input = registered(e.target instanceof Element ? e.target : null)
     // 押しそこないで外れたら、キーを閉じずに欄へ戻す
     const back = input !== null && keypadKeepsFocus(input, e.relatedTarget) ? input : null
+    if (back) comingBack = back
     window.setTimeout(() => {
+      if (back && comingBack === back) comingBack = null
       if (back && clients.has(back) && back.isConnected && registered(document.activeElement) === null) back.focus({ preventScroll: true })
       refresh()
     }, 0)
@@ -373,6 +407,7 @@ export function AmountKeypad() {
     if (key === 'ENTER') {
       // 答えを入れたあとの欄・次の欄では、右端から打つ
       caretTail = 0
+      endReentry()
       if (!t.client.enter()) leave(t.input)
       // 次の欄へ移ったことを、フォーカスの知らせが来なくても拾う（式の答えを入れてから進むときは、少し遅れて移る）
       window.setTimeout(refresh, 0)
@@ -383,6 +418,15 @@ export function AmountKeypad() {
     // 覚えていた位置が文字数を超えていたら、いまの文字数に合わせ直す（合わせずに打つと、打った数字の左にカーソルが残る。docs/plan.md 6章70）
     caretTail = moveCaret(t.client.text, caretTail, 0)
     // 打った結果を、その場で画面に入れる（次のキーが、打つ前の文字をもとにして、いま打った字を消さないように）
+    if (reentry) {
+      // 入り直して最初の1打：数字は前の値と置きかえる（演算は前の値に続け、⌫ は右端の1文字を消す）
+      reentry = false
+      caretTail = 0
+      flushSync(() => t.client.type(typeKeypadKeyOnReentry(t.client.text, key), 0))
+      // 打った文字が前と同じで欄が描き直されなくても（空にならない ⌫ はない。受けなかった演算など）、色を外す
+      notify()
+      return
+    }
     flushSync(() => t.client.type(typeKeypadKeyAt(t.client.text, caretTail, key), caretTail))
   }
   /** 1本の指を終える。type：押したキーを打つか（カーソルを動かした・全部消したあとは、打たない） */
@@ -412,6 +456,7 @@ export function AmountKeypad() {
     }
     if (!t.client.addLine?.()) return
     caretTail = 0
+    endReentry()
     window.setTimeout(() => leave(t.input), 0)
   }
   return createPortal(
@@ -438,7 +483,14 @@ export function AmountKeypad() {
               {current.client.label}
               {text !== '' && '：'}
             </span>
-            {text !== '' && (
+            {text !== '' && reentry ? (
+              // 入り直したところ：値の全体を選んだ見た目にする（数字を打つと置きかわる）
+              <b ref={textRef} className="relative min-w-0 flex-1 overflow-hidden whitespace-nowrap text-sm text-slate-800 tabular-nums">
+                <span data-reentry="" className="rounded bg-brand-100 px-1 py-0.5">
+                  {text}
+                </span>
+              </b>
+            ) : text !== '' ? (
               <b ref={textRef} className="relative min-w-0 flex-1 overflow-hidden whitespace-nowrap text-sm text-slate-800 tabular-nums">
                 {text.slice(0, caretAt)}
                 <span
@@ -449,7 +501,7 @@ export function AmountKeypad() {
                 />
                 {text.slice(caretAt)}
               </b>
-            )}
+            ) : null}
           </span>
           {cursorMode ? (
             <b className="block truncate text-sm text-brand-800">◀ ▶ 左右になぞると、カーソルが動きます</b>
@@ -459,6 +511,8 @@ export function AmountKeypad() {
             </b>
           ) : text === '' ? (
             <span className="block truncate text-xs text-slate-400">＋−×÷ で式も打てます</span>
+          ) : reentry ? (
+            <span className="block truncate text-xs text-slate-500">打つと置きかわります（⌫ は1字消す）</span>
           ) : (
             <span className="block truncate text-xs text-slate-400">キーを長押し→左右になぞると、カーソルが動きます</span>
           )}
@@ -478,6 +532,7 @@ export function AmountKeypad() {
               return
             }
             caretTail = 0
+            reentry = false
             flushSync(() => t.client.type('', 0))
           }}
           disabled={text === ''}
@@ -552,6 +607,7 @@ export function AmountKeypad() {
                   // ⌫ の長押しは「全部消す」
                   state.spent = true
                   caretTail = 0
+                  reentry = false
                   target()?.client.type('')
                 } else {
                   state.armed = true
@@ -592,9 +648,11 @@ export function AmountKeypad() {
           const t = target()
           if (!t) return
           // 右へなぞると右へ（右にある文字が減る）
+          // カーソルを動かしたら、入り直しの「置きかえ」はやめて、今までどおり途中を直す
           const next = moveCaret(t.client.text, caretTail, -steps)
-          if (next !== caretTail) {
+          if (next !== caretTail || reentry) {
             caretTail = next
+            reentry = false
             notify()
           }
         }}

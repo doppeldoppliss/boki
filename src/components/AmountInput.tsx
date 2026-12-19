@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
-import { type FormulaResult, caretIndex, evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, parseAmount, readDigits, readTyped } from '../domain/amount'
+import { type FormulaResult, caretIndex, evaluateFormula, formatAmount, hasNonIntegerMark, isFormula, parseAmount, readDigits, readTyped, typeOnReentry } from '../domain/amount'
 import type { Mark } from '../domain/scoring'
-import { APP_KEYPAD_ENABLED, KEYPAD_ENTER_LABEL, keypadKeepsFocus, refreshKeypad, registerKeypadInput, unregisterKeypadInput } from './AmountKeypad'
+import { APP_KEYPAD_ENABLED, KEYPAD_ENTER_LABEL, keypadKeepsFocus, refreshKeypad, registerKeypadInput, unregisterKeypadInput, useKeypadReentry } from './AmountKeypad'
 import { useTouchScreen, useWideScreen } from './device'
 import { SETTLE_EVENT, type SettleDetail } from './settleFormula'
 
@@ -33,7 +33,8 @@ interface Props {
  * 金額の入力欄。数字キーボードを出し、3桁区切りで表示する。
  * 「600*0.2」のように式を打つと、計算した答えを下に出し、Enter（または欄を離れる）でその答えを入れる
  * （PCで電卓の窓と欄を行き来しなくてよいように。2026-12-08 本人の希望。docs/plan.md 6章44）。
- * スマホ（幅768px未満）では、端末のキーボードのかわりにアプリのキー（AmountKeypad）を出し、同じように式を打てる（6章59）
+ * スマホ（幅768px未満）では、端末のキーボードのかわりにアプリのキー（AmountKeypad）を出し、同じように式を打てる（6章59）。
+ * 値の入った欄を一度離れて入り直したら、値の全体を選んだ状態にして、最初に打った数字で置きかえる（2026-12-19 本人の提案。6章84）
  */
 export function AmountInput({
   value,
@@ -84,6 +85,13 @@ export function AmountInput({
   // PCで打ったあとに戻すカーソルの位置（カーソルより右にある文字の数。readTyped）。読み直して3桁区切りのカンマが付けかわると、
   // ブラウザがカーソルを右端へ飛ばすので、描き直したあとに同じ数字の左へ戻す（docs/plan.md 6章70）
   const pendingTail = useRef<number | null>(null)
+  // 入り直し（docs/plan.md 6章84）：値の入った欄を一度離れて、もう一度入ったら、値の全体を選ぶ。最初に数字を打つと、前の値と置きかわる
+  // （前は、前の値に足されて「8,000」が「80,005」になった）。Backspace・矢印・もう一度押す、のどれかで、今までどおり途中を直せる。
+  // away：欄を離れている（ほかのタブ・アプリへ切りかえただけのときは、離れたことにしない）。reentry：入り直して、まだ何もしていない
+  const awayRef = useRef(true)
+  const reentryRef = useRef(false)
+  // スマホのキーで、入り直してまだ何も打っていない欄（キーのほうが決める。欄に色を付けて、打つと置きかわることを見せる）
+  const keypadReentry = useKeypadReentry(inputRef)
   // 値が変わらないとき（数字でない文字を打ったなど）も描き直して、カーソルを戻す
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   /** 打った文字を読む（数字・式・小数点など）。tail：カーソルより右にある文字の数（右端で打っているときは 0） */
@@ -105,7 +113,12 @@ export function AmountInput({
   }
   /** PCの欄に打った・消した文字を読む。deleting：Backspace・Delete で消したとき */
   const acceptTyped = (input: HTMLInputElement, deleting: 'backward' | 'forward' | null) => {
-    const typed = readTyped(text, input.value, input.selectionStart ?? input.value.length, formula === null ? deleting : null)
+    // 入り直して最初の1打：演算の記号だけなら、前の値を消さずに続ける（「8,000」で ＋ →「8,000+」）
+    const reentry = reentryRef.current && formula === null && value !== null
+    reentryRef.current = false
+    const joined = reentry ? typeOnReentry(formatAmount(value), input.value) : input.value
+    const caret = joined === input.value ? (input.selectionStart ?? input.value.length) : joined.length
+    const typed = readTyped(text, joined, caret, formula === null ? deleting : null)
     pendingTail.current = typed.tail
     redraw()
     accept(typed.text, typed.tail)
@@ -211,6 +224,27 @@ export function AmountInput({
         // 「アプリのキーで打つ欄」の印。readonly でも、答えを入れる欄として数える（大問の次の欄など）
         data-keypad={appKeys ? '' : undefined}
         // readonly の欄を押してもフォーカスが入らない端末があっても、キーが出るように（念のため）
+        onFocus={(e) => {
+          const reentered = awayRef.current
+          awayRef.current = false
+          // スマホのキーで打つ欄は、キーのほうで受ける（欄は端末に「打てない欄」と思わせているので、選ばない）
+          if (!reentered || readOnly || appKeys || value === null || formula !== null) return
+          reentryRef.current = true
+          e.currentTarget.select()
+        }}
+        onMouseDown={(e) => {
+          if (readOnly || appKeys || e.button !== 0) return
+          const input = e.currentTarget
+          if (document.activeElement === input) {
+            // もう入っている欄をもう一度押した：押した所にカーソルを置いて、途中を直す
+            reentryRef.current = false
+            return
+          }
+          // 入り直しの1回目の押しは、カーソルを置かずに全体を選ぶ（ブラウザにまかせると、押した所にカーソルが入って選んだものが外れる）
+          if (!awayRef.current || value === null || formula !== null) return
+          e.preventDefault()
+          input.focus()
+        }}
         onClick={
           appKeys
             ? (e) => {
@@ -247,6 +281,9 @@ export function AmountInput({
         onBlur={(e) => {
           // スマホで、キーを打つつもりでまわりに触って外れただけなら、何もしない（キーは閉じず、すぐ欄に戻る。docs/plan.md 6章74）
           if (appKeys && keypadKeepsFocus(e.currentTarget, e.relatedTarget)) return
+          // ほかのタブ・アプリへ切りかえただけのときは、この欄がページの中ではフォーカスを持ったまま。離れたことにしない
+          awayRef.current = document.activeElement !== e.currentTarget
+          reentryRef.current = false
           // 直している途中の先頭の0は、欄を離れたら落とす（「0,500」→「500」）
           setDraft(null)
           // 計算できない式のまま離れたら、式を消して前の値にもどす
@@ -259,6 +296,18 @@ export function AmountInput({
           }
           // 変換を確定する Enter は取らない（keyCode 229 は、確定の Enter が変換の終わりより後に届くブラウザ向け）
           if (readOnly || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+          if (reentryRef.current) {
+            const input = e.currentTarget
+            const all = input.value !== '' && input.selectionStart === 0 && input.selectionEnd === input.value.length
+            if (e.key === 'Backspace' && all && !e.ctrlKey && !e.altKey && !e.metaKey) {
+              // 入り直して最初の Backspace は、全部は消さずに、右端の1文字だけ消す（選んだものを外して右端にカーソルを置き、あとはブラウザにまかせる）
+              input.setSelectionRange(input.value.length, input.value.length)
+              reentryRef.current = false
+            } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+              // カーソルを動かした：今までどおり、途中を直す
+              reentryRef.current = false
+            }
+          }
           // Shift＋↓ または Ctrl＋↓：行を足す（打ちかけの式は答えを入れてから）。Enter とは別のキーにして、解答・「わからない」と取りちがえないように。
           // 画面が動かないよう、ブラウザの動き（文字の選択・スクロール）は止める（2026-12-09 本人の希望。docs/plan.md 6章53）
           if (e.key === 'ArrowDown' && (e.shiftKey || e.ctrlKey) && !e.altKey && !e.metaKey && onAddLine) {
@@ -282,7 +331,7 @@ export function AmountInput({
             ? 'border-2 border-rose-500 bg-rose-50 font-bold text-rose-800 placeholder:font-normal placeholder:text-rose-500'
             : ok
               ? 'border-2 border-emerald-500 bg-emerald-50 text-emerald-900'
-              : 'border border-slate-300 bg-white'
+              : `border border-slate-300 ${keypadReentry ? 'bg-brand-100' : 'bg-white'}`
         } ${readOnly ? '' : 'focus:border-brand-600 focus:ring-2 focus:ring-brand-600/30'} ${className}`}
       />
       {/* スマホでアプリのキーを出しているときは、答え・知らせはキーの上の行に出す */}
