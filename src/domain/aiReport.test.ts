@@ -123,6 +123,12 @@ describe('AI に読ませる記録のまとめ', () => {
     expect(report.text).toContain('- これまで：12/20× 12/21○')
     expect(report.text).toContain('- 復習箱：箱2（次は 12/24）')
     expect(report.text).toContain('- 解説：備品（資産）が600円ふえるので借方。')
+    // 補足も付ける（解説に書いていない前提が、補足にあることがあるため）。仕訳は、選べた科目も付ける
+    expect(report.text).toContain('- 補足：メモ')
+    expect(report.text).toContain('- 選べた科目：備品、現金、買掛金')
+    expect(report.text).toContain('| 大問 | 内容 | 通算 | 直近7日 |')
+    expect(report.text).toContain('- 学習した日の平均：1日 1回')
+    expect(report.text).toContain('- 1日の目安：まだ一度も正解していない問題が3問。1/31までに全部を一度は正解する計算で、1日に新しく1問を正解する（今日は2問）')
     expect(report.text).not.toContain('### C-FIXED-003')
     expect(report.text).not.toContain('### I-STD-001')
     // 全体の数字は、期間の外もふくめて数える
@@ -145,8 +151,10 @@ describe('AI に読ませる記録のまとめ', () => {
     expect(report.text).toContain('- 本人の答え（12/1 ？）：「わからない」')
     expect(report.text).toContain('- 選択肢：あ ／ い')
     expect(report.text).toContain('- 本人の答え（12/2 ×）（問題を直す前の版への答え）：い')
-    // 新しくまちがえたほうが先
-    expect(report.text.indexOf('### C-FIXED-003')).toBeLessThan(report.text.indexOf('### I-STD-001'))
+    // 全期間のときは、通算と同じ数字になる期間の行・列を出さない
+    expect(report.text).not.toContain('全期間の解答')
+    expect(report.text).toContain('| 大問 | 内容 | 通算 |\n|---|---|---|\n')
+    expect(report.text).toContain('| 分野 | 論点 | 通算 | 直近 | 初見 | 解いた問題 | 苦手 |')
   })
 
   it('くり返しまちがえている問題は、期間の外でも先に書く。本人の答えは新しいほうから決まった数まで', () => {
@@ -171,8 +179,39 @@ describe('AI に読ませる記録のまとめ', () => {
     const report = buildAiReport(input({ attempts }), { today: '2026-12-21', days: 7, maxDetails: 2 })
     expect(report.details).toBe(2)
     expect(report.omitted).toBe(1)
-    expect(report.text).toContain('長くなるので2問までにしました（ほかに1問あります）。')
+    // 固定資産は2問まちがえているが、1問ずつ順番に取るので、標準原価計算の1問が入り、固定資産の古いほうがはぶかれる
+    expect(report.text).toContain('長くなるので2問までにしました。どの論点からも入るように、論点ごとに1問ずつ順番に選んでいます。ほかに1問あります（固定資産 1問）。')
+    expect(report.text).toContain('### C-FIXED-003')
+    expect(report.text).toContain('### I-STD-001')
     expect(report.text).not.toContain('### C-FIXED-001')
+  })
+
+  it('論点ごとにまとめ、直近の正答率が低い論点から並べる（論点の中は新しい順）', () => {
+    const other = makeQuestion('C-FIXED-004')
+    const questions = [journal, noEntry, numeric, choice, other]
+    const attempts = [
+      // 固定資産：3回のうち1回正解。標準原価計算：1回で0回正解
+      makeAttempt(choice.id, 'wrong', on('2026-12-19')),
+      makeAttempt(other.id, 'wrong', on('2026-12-20')),
+      makeAttempt(noEntry.id, 'correct', on('2026-12-20', 1)),
+      makeAttempt(numeric.id, 'wrong', on('2026-12-18')),
+    ]
+    const text = buildAiReport(input({ attempts, questions, pool: questions }), { today: '2026-12-21', days: 7 }).text
+    const order = ['### I-STD-001', '### C-FIXED-004', '### C-FIXED-003'].map((h) => text.indexOf(h))
+    expect(order.every((i) => i >= 0)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+  })
+
+  it('「わからない」を押したときに入っていた答えは、そうと分かるように書く。記録がない節には「ない」と書く', () => {
+    const attempts = [makeAttempt(choice.id, 'unknown', { ...on('2026-12-21'), response: { type: 'choice', choice: 'あ' } })]
+    const text = buildAiReport(input({ attempts }), { today: '2026-12-21', days: 7 }).text
+    expect(text).toContain('- 本人の答え（12/21 ？）：「わからない」を押したときの入力：あ')
+    expect(text).toContain('印の付いた問題は、いまありません。')
+    expect(text).toContain('提出した記録は、まだありません。')
+    expect(text).toContain('はじめて解いて正解した問題は、箱3から始まります。')
+    expect(text).toContain('本人が受ける試験は改定の前なので、今の形のまま出題範囲に入ります')
+    expect(text).toContain('- かかった時間は記録していません')
+    expect(text).toContain('- アプリでできること：')
   })
 
   it('なくなった問題の記録は数えない。疑義の印は問題文と正解を付ける', () => {

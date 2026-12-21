@@ -6,8 +6,9 @@ import { EXAM_DAY, EXAM_DAY_TENTATIVE } from './examDay'
 import { finishedAttempts } from './examFlow'
 import { EXAM_PARTS } from './examPart'
 import { missedByTopic, partName, scoreSet } from './examScore'
-import { BOX_INTERVAL_DAYS, addDays, daysBetween, studyDay } from './leitner'
+import { BOX_INTERVAL_DAYS, FIRST_CORRECT_BOX, addDays, daysBetween, studyDay } from './leitner'
 import type { CardState } from './leitner'
+import { dailyPace } from './pace'
 import type { Attempt, ExamAttempt, Flag } from './records'
 import { NO_ENTRY } from './scoring'
 import type { JournalLineInput, QuestionResponse } from './scoring'
@@ -34,6 +35,9 @@ export const AI_REPORT_MAX_DETAILS = 80
 export const AI_REPORT_MAX_ANSWERS = 3
 /** 模試・大問まるごとの記録を並べる数（新しいほうから） */
 export const AI_REPORT_MAX_EXAMS = 20
+
+/** 出題範囲の改定の日（この日からの試験は、改定後の範囲） */
+const REVISION_DAY = '2027-04-01'
 
 /** まとめる期間の選択肢（days＝今日をふくむ日数。null＝全期間） */
 export const AI_REPORT_PERIODS: readonly { days: number | null; label: string }[] = [
@@ -177,10 +181,14 @@ export function buildAiReport(input: AiReportInput, options: AiReportOptions): A
     `日商簿記2級の演習アプリ（一問一答が中心）の、本人の解答の記録です。本人は簿記の知識がない所から始めて、${EXAM_DAY}${EXAM_DAY_TENTATIVE ? '（仮の日）' : ''}のネット試験を受けます（${left >= 0 ? `あと${left}日` : '受験日をすぎています'}）。`,
     '',
     '- ○＝正解、×＝まちがい、？＝「わからない」を押した（まちがいと同じ扱い）',
+    '- ？のときの「本人の答え」は、「わからない」を押した時点で欄に入っていたものです（途中まで入れた答えのことも、答えを入れたうえで自信がなくて押したこともあります）',
     '- 一問一答の金額は、暗算できる小さな数にしてあります（本試験は6〜8けた）',
-    `- 復習箱：正解すると箱が上がり、次に出るまでの日数がのびます（${([1, 2, 3, 4, 5] as const).map((b) => `箱${b}＝${BOX_INTERVAL_DAYS[b]}日後`).join('、')}。箱5で正解すると「習得」）。まちがえると箱1に戻ります`,
+    `- 復習箱：はじめて解いて正解した問題は、箱${FIRST_CORRECT_BOX}から始まります。次に出る日が来てから正解すると箱が1つ上がり、次に出るまでの日数がのびます（${([1, 2, 3, 4, 5] as const).map((b) => `箱${b}＝${BOX_INTERVAL_DAYS[b]}日後`).join('、')}。箱5で正解すると「習得」）。まちがえると箱1に戻ります。次に出る日より前に解いて正解しても、箱は上がりません`,
     '- 初見＝各問題をはじめて解いたときだけの成績（本番に近い数字）',
     '- 問題のIDは、C-＝商業簿記、I-＝工業簿記',
+    `- 「2027年度から範囲外」「2027年度から変更」の印：2027年4月からの出題範囲の改定で、外れる・変わる論点です。${EXAM_DAY < REVISION_DAY ? '本人が受ける試験は改定の前なので、今の形のまま出題範囲に入ります' : '本人が受ける試験は改定のあとです'}`,
+    '- かかった時間は記録していません（知らなくてまちがえたのか、急いでまちがえたのかは、この記録からは分かりません）',
+    '- アプリでできること：論点や大問をしぼって出題する、復習の対象だけを解く、論点ごとに解く、最近まちがえた問題・くり返しまちがえる問題だけを解き直す',
     '',
     '## お願い',
     '',
@@ -199,6 +207,11 @@ export function buildAiReport(input: AiReportInput, options: AiReportOptions): A
   const unitQuestions = unitPool(input.pool, input.units)
   const firsts = firstAttempts(unitAttempts(attempts, input.questions, input.units), questionById)
   const boxes = summarizeBoxes(unitQuestions, input.cards, today)
+  const pace = dailyPace(unitQuestions, unitAttempts(attempts, input.pool, input.units), today)
+  // 全期間を選んだときは、「通算」と同じ数字になるので、期間の列・行は出さない
+  const periodCell = (a: Accuracy | undefined) => (days === null ? '' : ` ${rateText(a)} |`)
+  const periodHead = days === null ? '' : ` ${periodLabel} |`
+  const periodRule = days === null ? '' : '---|'
   out.push('## 全体の数字', '')
   if (attempts.length === 0) {
     out.push('まだ解答の記録がありません。', '')
@@ -207,11 +220,13 @@ export function buildAiReport(input: AiReportInput, options: AiReportOptions): A
       `- 記録のある期間：${attempts[0]!.day}〜${attempts.at(-1)!.day}（学習した日 ${studyDays.size}日）`,
       `- 通算の解答：${marksText(attempts)}、正答率 ${rateText(accuracyOf(attempts))}`,
       `- 初見の成績：${rateText(accuracyOf(firsts))}`,
-      `- ${periodLabel}の解答：${marksText(inPeriod)}、正答率 ${rateText(accuracyOf(inPeriod))}`,
+      ...(days === null ? [] : [`- ${periodLabel}の解答：${marksText(inPeriod)}、正答率 ${rateText(accuracyOf(inPeriod))}`]),
+      `- 学習した日の平均：1日 ${Math.round(attempts.length / studyDays.size)}回`,
     )
     out.push(
       `- 問題の進み：全${unitQuestions.length}問のうち、解いた ${unitQuestions.length - boxes.unseen}問、習得 ${boxes.mastered}問（${boxes.boxes.map((n, i) => `箱${i + 1}：${n}`).join('、')}）`,
       `- 今日の復習の対象：${boxes.due}問`,
+      ...(pace === null ? [] : [`- 1日の目安：まだ一度も正解していない問題が${pace.unsolved}問。${md(pace.deadline)}までに全部を一度は正解する計算で、1日に新しく${pace.target}問を正解する（今日は${pace.done}問）`]),
       '',
     )
   }
@@ -220,8 +235,8 @@ export function buildAiReport(input: AiReportInput, options: AiReportOptions): A
   const byPart = accuracyByPart(attempts, questionById)
   const byPartPeriod = accuracyByPart(inPeriod, questionById)
   if (attempts.length > 0) {
-    out.push('## 大問ごとの正答率（その大問の練習になる一問一答）', '', `| 大問 | 内容 | 通算 | ${periodLabel} |`, '|---|---|---|---|')
-    for (const p of EXAM_PARTS) out.push(`| ${p.name} | ${p.summary} | ${rateText(byPart.get(p.id))} | ${rateText(byPartPeriod.get(p.id))} |`)
+    out.push('## 大問ごとの正答率（その大問の練習になる一問一答）', '', `| 大問 | 内容 | 通算 |${periodHead}`, `|---|---|---|${periodRule}`)
+    for (const p of EXAM_PARTS) out.push(`| ${p.name} | ${p.summary} | ${rateText(byPart.get(p.id))} |${periodCell(byPartPeriod.get(p.id))}`)
     out.push('')
   }
 
@@ -239,13 +254,13 @@ export function buildAiReport(input: AiReportInput, options: AiReportOptions): A
       '',
       `「直近」は、その論点の新しいほうから${TOPIC_RECENT_LIMIT}回まで（同じ日の解き直しは1回目だけ）。「苦手」は、直近の正答率が70％未満で5回以上解いた論点。`,
       '',
-      `| 分野 | 論点 | 通算 | 直近 | 初見 | 解いた問題 | ${periodLabel} | 苦手 |`,
-      '|---|---|---|---|---|---|---|---|',
+      `| 分野 | 論点 | 通算 | 直近 | 初見 | 解いた問題 |${periodHead} 苦手 |`,
+      `|---|---|---|---|---|---|${periodRule}---|`,
     )
     for (const t of touched) {
       const c = coverage.get(t.id)
       out.push(
-        `| ${FIELD_NAME[t.field]} | ${t.name} | ${rateText(byTopic.get(t.id))} | ${rateText(byTopicRecent.get(t.id))} | ${rateText(byTopicFirst.get(t.id))} | ${c ? `${c.solved}/${c.total}` : '—'} | ${rateText(byTopicPeriod.get(t.id))} | ${weak.has(t.id) ? '苦手' : ''} |`,
+        `| ${FIELD_NAME[t.field]} | ${t.name} | ${rateText(byTopic.get(t.id))} | ${rateText(byTopicRecent.get(t.id))} | ${rateText(byTopicFirst.get(t.id))} | ${c ? `${c.solved}/${c.total}` : '—'} |${periodCell(byTopicPeriod.get(t.id))} ${weak.has(t.id) ? '苦手' : ''} |`,
       )
     }
     out.push('')
@@ -270,19 +285,59 @@ export function buildAiReport(input: AiReportInput, options: AiReportOptions): A
   const repeatedDays = new Map(repeated.map((r) => [r.questionId, r.missDays]))
   const lastMiss = new Map<string, string>()
   for (const a of inPeriod) if (a.result !== 'correct') lastMiss.set(a.questionId, a.answeredAt)
-  const missedInPeriod = [...lastMiss.entries()].sort(([, x], [, y]) => (x < y ? 1 : x > y ? -1 : 0)).map(([id]) => id)
+  const newestFirst = (x: string, y: string) => {
+    const a = lastMiss.get(x) ?? ''
+    const b = lastMiss.get(y) ?? ''
+    return a < b ? 1 : a > b ? -1 : x.localeCompare(y)
+  }
   // くり返しまちがえている問題は、期間の外でも先に書く（いちばん手当てがいるため）
-  const wanted = [...repeated.map((r) => r.questionId), ...missedInPeriod.filter((id) => !repeatedDays.has(id))]
-  const detailed = wanted.slice(0, maxDetails)
-  const omitted = wanted.length - detailed.length
+  const repeatedIds = repeated.map((r) => r.questionId)
+  // ほかは論点ごとにまとめ、直近の正答率が低い論点から、1問ずつ順番に取る。
+  // 新しい順に上から取ると、数が多いときに直近の数日だけになり、弱い論点の中身が入らないため（2026-12-21。docs/plan.md 6章89）
+  const missedOf = new Map<string, string[]>()
+  for (const id of lastMiss.keys()) {
+    if (repeatedDays.has(id)) continue
+    const topic = questionById.get(id)!.topic
+    missedOf.set(topic, [...(missedOf.get(topic) ?? []), id])
+  }
+  for (const list of missedOf.values()) list.sort(newestFirst)
+  const topicIndex = new Map(input.topics.map((t, i) => [t.id, i]))
+  const recentRate = (topic: string) => {
+    const a = byTopicRecent.get(topic)
+    return a && a.attempts > 0 ? a.correct / a.attempts : 0
+  }
+  const topicOrder = [...missedOf.keys()].sort(
+    (x, y) => recentRate(x) - recentRate(y) || missedOf.get(y)!.length - missedOf.get(x)!.length || (topicIndex.get(x) ?? 0) - (topicIndex.get(y) ?? 0),
+  )
+  const room = Math.max(maxDetails - repeatedIds.length, 0)
+  const picked = new Set<string>()
+  for (let round = 0; picked.size < room; round++) {
+    const row = topicOrder.map((topic) => missedOf.get(topic)![round]).filter((id): id is string => id !== undefined)
+    if (row.length === 0) break
+    for (const id of row) if (picked.size < room) picked.add(id)
+  }
+  const detailed = [...repeatedIds.slice(0, maxDetails), ...topicOrder.flatMap((topic) => missedOf.get(topic)!.filter((id) => picked.has(id)))]
+  const rest = [...repeatedIds.slice(maxDetails), ...topicOrder.flatMap((topic) => missedOf.get(topic)!.filter((id) => !picked.has(id)))]
+  const omitted = rest.length
+  const leftByTopic = new Map<string, number>()
+  for (const id of rest) {
+    const topic = questionById.get(id)!.topic
+    leftByTopic.set(topic, (leftByTopic.get(topic) ?? 0) + 1)
+  }
+  const leftText = [...leftByTopic.entries()]
+    .sort(([, x], [, y]) => y - x)
+    .map(([topic, n]) => `${topicName(topic)} ${n}問`)
+    .join('、')
 
   out.push('## まちがえた問題', '')
   if (detailed.length === 0) {
     out.push(`${periodLabel}にまちがえた問題も、くり返しまちがえている問題もありません。`, '')
   } else {
     out.push(
-      `${periodLabel}に1回でもまちがえた（「わからない」をふくむ）問題と、くり返しまちがえている問題（まちがえた日が3日以上で、まだ解けるようになっていない問題。期間の外もふくむ）です。くり返しの問題が先、そのあとは最後にまちがえたのが新しい順。`,
-      omitted > 0 ? `長くなるので${detailed.length}問までにしました（ほかに${omitted}問あります）。` : `${detailed.length}問です。`,
+      `${periodLabel}に1回でもまちがえた（「わからない」をふくむ）問題と、くり返しまちがえている問題（まちがえた日が3日以上で、まだ解けるようになっていない問題。期間の外もふくむ）です。くり返しの問題が先。そのあとは論点ごとにまとめ、直近の正答率が低い論点から並べています（論点の中は、最後にまちがえたのが新しい順）。`,
+      omitted > 0
+        ? `長くなるので${detailed.length}問までにしました。どの論点からも入るように、論点ごとに1問ずつ順番に選んでいます。ほかに${omitted}問あります（${leftText}）。`
+        : `${detailed.length}問です。`,
       '',
     )
     for (const id of detailed) {
@@ -299,22 +354,28 @@ export function buildAiReport(input: AiReportInput, options: AiReportOptions): A
       if (q.context) out.push(`- 資料：${oneLine(q.context)}`)
       out.push(`- 問題：${oneLine(q.question)}`)
       if (q.type === 'choice') out.push(`- 選択肢：${q.choices.join(' ／ ')}`)
+      if (q.type === 'journal') out.push(`- 選べた科目：${q.choices.join('、')}`)
       out.push(`- 正解：${answerText(q)}`)
       const misses = own.filter((a) => a.result !== 'correct').slice(-AI_REPORT_MAX_ANSWERS)
       for (const a of misses) {
         const old = a.rev !== q.meta.rev ? '（問題を直す前の版への答え）' : ''
-        out.push(`- 本人の答え（${md(a.day)} ${MARK[a.result]}）${old}：${a.result === 'unknown' && !a.response ? '「わからない」' : responseText(q, a.response)}`)
+        const answer = a.result !== 'unknown' ? responseText(q, a.response) : a.response ? `「わからない」を押したときの入力：${responseText(q, a.response)}` : '「わからない」'
+        out.push(`- 本人の答え（${md(a.day)} ${MARK[a.result]}）${old}：${answer}`)
       }
       out.push(`- これまで：${own.slice(-10).map((a) => `${md(a.day)}${MARK[a.result]}`).join(' ')}${own.length > 10 ? `（新しい10回。全${own.length}回）` : ''}`)
       if (card) out.push(`- 復習箱：${card.mastered ? '習得' : `箱${card.box}`}（次は ${md(card.dueDay)}）`)
-      out.push(`- 解説：${oneLine(q.explanation)}`, '')
+      out.push(`- 解説：${oneLine(q.explanation)}`)
+      if (q.note.trim() !== '') out.push(`- 補足：${oneLine(q.note)}`)
+      out.push('')
     }
   }
 
   // ---- 疑義の印 ----
   const flags = [...input.flags].filter((f) => questionById.has(f.questionId)).sort((a, b) => b.flaggedAt.localeCompare(a.flaggedAt))
-  if (flags.length > 0) {
-    out.push('## 疑義の印（本人が「問題か正解がおかしいかもしれない」と印を付けた問題）', '')
+  out.push('## 疑義の印（本人が「問題か正解がおかしいかもしれない」と印を付けた問題）', '')
+  if (flags.length === 0) {
+    out.push('印の付いた問題は、いまありません。', '')
+  } else {
     for (const f of flags) {
       const q = questionById.get(f.questionId)!
       out.push(`- ${f.questionId}（${topicName(q.topic)}）：${oneLine(q.question)} ／ 正解：${answerText(q)}`)
@@ -328,10 +389,11 @@ export function buildAiReport(input: AiReportInput, options: AiReportOptions): A
   const exams = finishedAttempts(input.examAttempts)
     .sort((a, b) => (a.finishedAt! < b.finishedAt! ? 1 : -1))
     .slice(0, AI_REPORT_MAX_EXAMS)
-  if (exams.length > 0) {
+  out.push('## 大問まるごと・模試（本試験と同じ形・同じ大きさの数字。新しい順）', '')
+  if (exams.length === 0) {
+    out.push('提出した記録は、まだありません。', '')
+  } else {
     out.push(
-      '## 大問まるごと・模試（本試験と同じ形・同じ大きさの数字。新しい順）',
-      '',
       '点と時間、落とした欄の論点だけを書いています（問題文は長いので入れていません）。',
       '',
     )
