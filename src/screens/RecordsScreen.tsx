@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { AiReportPanel } from '../components/AiReportPanel'
 import { AccountKinds, CorrectAnswer } from '../components/AnswerView'
 import { GistSyncPanel } from '../components/GistSyncPanel'
 import { describeKeypadMiss } from '../components/keypadTaps'
@@ -319,7 +320,7 @@ export function RecordsScreen() {
                 )
               })}
             </ul>
-            <p className="mt-2 text-xs text-slate-500">記録を書き出して Claude に渡すと、印の付いた問題をまとめて見直せます。</p>
+            <p className="mt-2 text-xs text-slate-500">下の「AI に読ませる記録」を Claude に渡すと、印の付いた問題をまとめて見直せます。</p>
           </>
         )}
       </section>
@@ -365,6 +366,8 @@ export function RecordsScreen() {
           （ときどき書き出しておくと、端末をなくしたり記録が消えたりしても戻せます）
         </p>
       </section>
+
+      <AiReportPanel data={data} pool={pool} today={today} />
 
       <section className="rounded-xl bg-white p-4 shadow-sm">
         <h2 className="font-bold">開発用</h2>
