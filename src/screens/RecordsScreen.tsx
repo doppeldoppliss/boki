@@ -109,7 +109,8 @@ export function RecordsScreen() {
     link.href = url
     link.download = `boki2-records-${studyDay(now)}.json`
     link.click()
-    URL.revokeObjectURL(url)
+    // すぐ取り消すと、iPhone で保存する前にファイルが消えることがある（docs/plan.md 6章90）
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
     saveUiPref('lastExportDay', studyDay(now))
     setLastExportDay(studyDay(now))
     setMessage(`記録を書き出しました（解答 ${records.attempts.length}件、疑義 ${records.flags.length}件）。`)

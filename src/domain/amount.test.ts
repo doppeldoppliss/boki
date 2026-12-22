@@ -328,3 +328,12 @@ describe('入り直した欄は、最初の1打で前の値と置きかわる（
     expect(typeOnReentry('', '+')).toBe('+')
   })
 })
+
+describe('日本語入力のまま打った記号（docs/plan.md 6章90）', () => {
+  it('「ー」はマイナス、「・」は割り算、「。」は小数点として読む（捨てて別の数にしない）', () => {
+    expect(isFormula('8000ー200')).toBe(true)
+    expect(evaluateFormula('8000ー200')).toEqual({ value: 7800 })
+    expect(evaluateFormula('6000・5')).toEqual({ value: 1200 })
+    expect(evaluateFormula('200＊2。5')).toEqual({ value: 500 })
+  })
+})

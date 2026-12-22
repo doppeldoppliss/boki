@@ -223,7 +223,9 @@ function newerExam(e: ExamAttempt, current: ExamAttempt): boolean {
   const done = e.finishedAt !== undefined
   const currentDone = current.finishedAt !== undefined
   if (done !== currentDone) return done
-  return e.updatedAt > current.updatedAt
+  if (e.updatedAt !== current.updatedAt) return e.updatedAt > current.updatedAt
+  // 答えが同じで時計だけ進んだもの（ExamPlayScreen は答えを変えるまで updatedAt を変えない）は、時計の進んだほうを採る
+  return e.elapsedMs > current.elapsedMs
 }
 
 /**

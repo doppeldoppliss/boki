@@ -373,6 +373,11 @@ export function AmountInput({
             return
           }
           if (e.key !== 'Enter') return
+          // 押しっぱなしの Enter は受けない（空のまま次の欄へ進み、続けて打った数字がちがう欄に入る。docs/plan.md 6章90）
+          if (e.repeat) {
+            e.preventDefault()
+            return
+          }
           // Shift・Ctrl・Alt を押しながらの Enter は何もしない（押しまちがいで次の欄へ進んだり解答したりしないように。
           // 一問一答の Ctrl＋Enter＝「わからない」は、画面のほうで先に受ける）
           if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) {

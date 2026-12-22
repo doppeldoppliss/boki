@@ -6,6 +6,7 @@ import { EXAM_DAY, EXAM_DAY_TENTATIVE } from './examDay'
 import { finishedAttempts } from './examFlow'
 import { EXAM_PARTS } from './examPart'
 import { missedByTopic, partName, scoreSet } from './examScore'
+import { formatMinutes } from './examTimer'
 import { BOX_INTERVAL_DAYS, FIRST_CORRECT_BOX, addDays, daysBetween, studyDay } from './leitner'
 import type { CardState } from './leitner'
 import { dailyPace } from './pace'
@@ -33,7 +34,9 @@ import type { ExamSet, JournalLine, MockExam, Question, QuestionCore, Topic } fr
 export const AI_REPORT_MAX_DETAILS = 80
 /** 1問につき、本人の答えを並べるまちがいの回数（新しいほうから） */
 export const AI_REPORT_MAX_ANSWERS = 3
-/** 模試・大問まるごとの記録を並べる数（新しいほうから） */
+/** 日ごとの解答を並べる日数（新しいほうから） */
+export const AI_REPORT_MAX_DAYS = 31
+/** 大問まるごとの記録を並べる数（新しいほうから）。模試は少ないので全部並べる */
 export const AI_REPORT_MAX_EXAMS = 20
 
 /** 出題範囲の改定の日（この日からの試験は、改定後の範囲） */
@@ -89,7 +92,7 @@ const md = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10
 
 function rateText(a: Accuracy | undefined): string {
   if (!a || a.attempts === 0) return '—'
-  return `${a.correct}/${a.attempts}（${Math.round((100 * a.correct) / a.attempts)}％）`
+  return `${a.correct}/${a.attempts}（${Math.floor((100 * a.correct) / a.attempts)}％）`
 }
 
 function marksText(attempts: readonly Attempt[]): string {
@@ -178,7 +181,7 @@ export function buildAiReport(input: AiReportInput, options: AiReportOptions): A
     '',
     '## これは何か',
     '',
-    `日商簿記2級の演習アプリ（一問一答が中心）の、本人の解答の記録です。本人は簿記の知識がない所から始めて、${EXAM_DAY}${EXAM_DAY_TENTATIVE ? '（仮の日）' : ''}のネット試験を受けます（${left >= 0 ? `あと${left}日` : '受験日をすぎています'}）。`,
+    `日商簿記2級の演習アプリ（一問一答が中心）の、本人の解答の記録です。本人は簿記の知識がない所から始めて、${EXAM_DAY}${EXAM_DAY_TENTATIVE ? '（仮の日）' : ''}のネット試験を受けます（${left >= 0 ? `あと${left}日` : 'この日はすぎています。3月31日までに受け直す場合があります'}）。`,
     '',
     '- ○＝正解、×＝まちがい、？＝「わからない」を押した（まちがいと同じ扱い）',
     '- ？のときの「本人の答え」は、「わからない」を押した時点で欄に入っていたものです（途中まで入れた答えのことも、答えを入れたうえで自信がなくて押したこともあります）',
@@ -226,7 +229,11 @@ export function buildAiReport(input: AiReportInput, options: AiReportOptions): A
     out.push(
       `- 問題の進み：全${unitQuestions.length}問のうち、解いた ${unitQuestions.length - boxes.unseen}問、習得 ${boxes.mastered}問（${boxes.boxes.map((n, i) => `箱${i + 1}：${n}`).join('、')}）`,
       `- 今日の復習の対象：${boxes.due}問`,
-      ...(pace === null ? [] : [`- 1日の目安：まだ一度も正解していない問題が${pace.unsolved}問。${md(pace.deadline)}までに全部を一度は正解する計算で、1日に新しく${pace.target}問を正解する（今日は${pace.done}問）`]),
+      ...(pace === null ? [] : [
+            pace.unsolved === 0
+              ? '- 1日の目安：全部の問題を、一度は正解しました（ここからは復習と大問が中心）'
+              : `- 1日の目安：まだ一度も正解していない問題が${pace.unsolved}問。${md(pace.deadline)}までに全部を一度は正解する計算で、1日に新しく${pace.target}問を正解する（今日は${pace.done}問）`,
+          ]),
       '',
     )
   }
@@ -271,9 +278,9 @@ export function buildAiReport(input: AiReportInput, options: AiReportOptions): A
   // ---- 日ごと ----
   const byDay = new Map<string, Attempt[]>()
   for (const a of inPeriod) byDay.set(a.day, [...(byDay.get(a.day) ?? []), a])
-  const dayRows = [...byDay.entries()].sort(([x], [y]) => (x < y ? 1 : -1)).slice(0, 31)
+  const dayRows = [...byDay.entries()].sort(([x], [y]) => (x < y ? 1 : -1)).slice(0, AI_REPORT_MAX_DAYS)
   if (dayRows.length > 0) {
-    out.push(`## 日ごとの解答（${periodLabel}。新しい順）`, '')
+    out.push(`## 日ごとの解答（${periodLabel}。新しい順${byDay.size > dayRows.length ? `。学習した${byDay.size}日のうち、新しい${dayRows.length}日だけ` : ''}）`, '')
     for (const [day, list] of dayRows) out.push(`- ${md(day)}：${marksText(list)}`)
     out.push('')
   }
@@ -363,7 +370,7 @@ export function buildAiReport(input: AiReportInput, options: AiReportOptions): A
         out.push(`- 本人の答え（${md(a.day)} ${MARK[a.result]}）${old}：${answer}`)
       }
       out.push(`- これまで：${own.slice(-10).map((a) => `${md(a.day)}${MARK[a.result]}`).join(' ')}${own.length > 10 ? `（新しい10回。全${own.length}回）` : ''}`)
-      if (card) out.push(`- 復習箱：${card.mastered ? '習得' : `箱${card.box}`}（次は ${md(card.dueDay)}）`)
+      if (card) out.push(`- 復習箱：${card.mastered ? '習得' : `箱${card.box}（次は ${md(card.dueDay)}）`}`)
       out.push(`- 解説：${oneLine(q.explanation)}`)
       if (q.note.trim() !== '') out.push(`- 補足：${oneLine(q.note)}`)
       out.push('')
@@ -386,15 +393,16 @@ export function buildAiReport(input: AiReportInput, options: AiReportOptions): A
   // ---- 大問まるごと・模試 ----
   const setById = new Map(input.sets.map((s) => [s.id, s]))
   const mockById = new Map(input.mocks.map((m) => [m.id, m]))
-  const exams = finishedAttempts(input.examAttempts)
-    .sort((a, b) => (a.finishedAt! < b.finishedAt! ? 1 : -1))
-    .slice(0, AI_REPORT_MAX_EXAMS)
+  const finished = finishedAttempts(input.examAttempts).sort((a, b) => (a.finishedAt! < b.finishedAt! ? 1 : -1))
+  const drills = finished.filter((e) => e.kind === 'drill')
+  const shownDrills = new Set(drills.slice(0, AI_REPORT_MAX_EXAMS))
+  const exams = finished.filter((e) => e.kind === 'mock' || shownDrills.has(e))
   out.push('## 大問まるごと・模試（本試験と同じ形・同じ大きさの数字。新しい順）', '')
   if (exams.length === 0) {
     out.push('提出した記録は、まだありません。', '')
   } else {
     out.push(
-      '点と時間、落とした欄の論点だけを書いています（問題文は長いので入れていません）。',
+      `点と時間、落とした欄の論点だけを書いています（問題文は長いので入れていません）。${drills.length > shownDrills.size ? `大問まるごとは${drills.length}回のうち、新しい${shownDrills.size}回だけです。` : ''}`,
       '',
     )
     for (const e of exams) {
@@ -405,13 +413,15 @@ export function buildAiReport(input: AiReportInput, options: AiReportOptions): A
       const scores = sets.map((s) => scoreSet(s, responses))
       const points = scores.reduce((sum, s) => sum + s.points, 0)
       const max = scores.reduce((sum, s) => sum + s.maxPoints, 0)
-      const minutes = Math.round(e.elapsedMs / 60000)
+      const minutes = formatMinutes(e.elapsedMs)
+      // 解いたあとに問題が直されていたら、点が解いたときとちがうことがある
+      const revised = sets.some((s) => (e.revs[s.id] ?? s.meta.rev) !== s.meta.rev)
       const target = (s: ExamSet) => EXAM_PARTS.find((p) => p.id === s.part)?.targetMinutes
       // 模試は、大問ごとの点と時間も書く
       const parts = scores
         .map((s, i) => {
           const ms = e.partMs?.[s.setId]
-          return `${partName(s.part)} ${s.points}/${s.maxPoints}点${ms === undefined ? '' : `・${Math.round(ms / 60000)}分`}（目安${target(sets[i]!)}分）`
+          return `${partName(s.part)} ${s.points}/${s.maxPoints}点${ms === undefined ? '' : `・${formatMinutes(ms)}`}（目安${target(sets[i]!)}分）`
         })
         .join('、')
       const missed = missedByTopic(sets, scores)
@@ -419,9 +429,9 @@ export function buildAiReport(input: AiReportInput, options: AiReportOptions): A
         .join('、')
       const day = md(studyDay(new Date(e.finishedAt!)))
       const name = e.kind === 'mock' ? `模試 ${e.targetId}（${e.attemptNo}回目）` : `大問まるごと ${e.targetId}（${partName(sets[0]!.part)}、${e.attemptNo}回目）`
-      const time = e.kind === 'mock' ? `${minutes}分。${parts}` : `${minutes}分（目安${target(sets[0]!)}分）`
+      const time = e.kind === 'mock' ? `${minutes}。${parts}` : `${minutes}（目安${target(sets[0]!)}分）`
       out.push(
-        `- ${day} ${name}：${points}/${max}点、${time}${e.atLimit ? '（制限時間のあとも続けた。点は制限時間のときの答え）' : ''}。落とした欄：${missed === '' ? 'なし' : missed}`,
+        `- ${day} ${name}：${points}/${max}点、${time}${e.atLimit ? '（制限時間のあとも続けた。点は制限時間のときの答え）' : ''}${revised ? '（解いたあとに問題が直された。点は今の問題で付け直したもの）' : ''}。落とした欄：${missed === '' ? 'なし' : missed}`,
       )
     }
     out.push('')

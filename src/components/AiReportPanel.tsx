@@ -49,7 +49,8 @@ export function AiReportPanel({ data, pool, today }: { data: StudyData; pool: re
     link.href = url
     link.download = `boki2-ai-${today}.md`
     link.click()
-    URL.revokeObjectURL(url)
+    // すぐ取り消すと、iPhone で保存する前にファイルが消えることがある（docs/plan.md 6章90）
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
     setMessage(`書き出しました（${summary(report)}）。ファイルを AI に渡してください。`)
   }
 

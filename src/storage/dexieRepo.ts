@@ -85,10 +85,17 @@ export function createDexieRepo(): StudyRepo {
     getExamAttempts: () => db.examAttempts.toArray(),
     async saveExamAttempt(attempt) {
       requestPersist()
-      await db.examAttempts.put(attempt)
+      await db.transaction('rw', db.examAttempts, async () => {
+        // 提出した記録を、途中の記録で上書きしない（もう一方の端末で提出したものが、解いている最中に同期で入ったとき。docs/plan.md 6章90）
+        if (attempt.finishedAt === undefined && (await db.examAttempts.get(attempt.uid))?.finishedAt !== undefined) return
+        await db.examAttempts.put(attempt)
+      })
     },
     async removeExamAttempt(uid) {
-      await db.examAttempts.delete(uid)
+      await db.transaction('rw', db.examAttempts, async () => {
+        // 消すのは途中の記録だけ。提出した記録は残す（6章90）
+        if ((await db.examAttempts.get(uid))?.finishedAt === undefined) await db.examAttempts.delete(uid)
+      })
     },
 
     async getSettings() {
@@ -108,6 +115,7 @@ export function createDexieRepo(): StudyRepo {
       ])
       return { attempts, cards, flags, examAttempts }
     },
+    atomically: (fn) => db.transaction('rw', [db.attempts, db.cards, db.flags, db.examAttempts], fn),
     async replaceRecords(records) {
       await db.transaction('rw', [db.attempts, db.cards, db.flags, db.examAttempts], async () => {
         await Promise.all([db.attempts.clear(), db.cards.clear(), db.flags.clear(), db.examAttempts.clear()])

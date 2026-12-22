@@ -262,9 +262,10 @@ export function dueForecast(pool: readonly Question[], cards: ReadonlyMap<string
   for (const q of pool) {
     const card = cards.get(q.id)
     // 今日の復習に入る問題（修正された問題も）は数えない
-    if (!card || isDue(card, today, q.meta.rev) || card.mastered) continue
-    if (card.dueDay === tomorrow) result.tomorrow++
-    if (card.dueDay <= weekEnd) result.week++
+    if (!card || isDue(card, today, q.meta.rev)) continue
+    // 習得済みの問題も、直前の総ざらいの期間には復習に入る（docs/plan.md 6章64）ので、その日に出るかを isDue で見る
+    if (isDue(card, tomorrow, q.meta.rev)) result.tomorrow++
+    if (isDue(card, weekEnd, q.meta.rev)) result.week++
   }
   return result
 }

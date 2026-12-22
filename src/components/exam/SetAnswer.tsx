@@ -56,7 +56,10 @@ function focusNextField(root: HTMLElement | null, from: Element | null): void {
   next.closest('[data-unit]')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   if (next instanceof HTMLInputElement) next.focus({ preventScroll: true })
   else if (next.hasAttribute('data-direction')) focusDirection(next)
-  else next.click()
+  else if (next.getAttribute('aria-expanded') === 'true') {
+    // 選ぶ欄がもう開いている（前の問いに戻って直したあと）：押すと閉じてしまうので、開いている欄の科目へ移る（docs/plan.md 6章90）
+    next.closest('[data-unit]')?.querySelector<HTMLElement>('[data-account-picker] li button')?.focus({ preventScroll: true })
+  } else next.click()
 }
 
 function numericValues(response: QuestionResponse | undefined, count: number): NumericInputValue[] {

@@ -71,10 +71,11 @@ export function readTyped(prev: string, next: string, caret: number, deleting: '
 
 /**
  * 答えの欄に打った式か（数字のほかに ＋ − × ÷ ・かっこ・小数点が入っている）。
- * 式なら、欄の中で計算してから入れる（PCで電卓の窓と欄を行き来しなくてよいように。2026-12-08 本人の希望。docs/plan.md 6章44）
+ * 式なら、欄の中で計算してから入れる（PCで電卓の窓と欄を行き来しなくてよいように。2026-12-08 本人の希望。docs/plan.md 6章44）。
+ * 日本語入力がオンのまま - / . を打つと「ー」「・」「。」になることがある。捨てて「8000ー200」を 8,000,200 と読まないように、記号として読む（6章90）
  */
 export function isFormula(text: string): boolean {
-  return /[+＋*＊×xX/／÷()（）.．\-−－]/.test(text)
+  return /[+＋*＊×xX/／÷・()（）.．。\-−－ー‐–—―]/.test(text)
 }
 
 /**
@@ -103,12 +104,12 @@ function normalizeFormula(text: string): string {
     .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
     .replace(/[，,\s円]/g, '')
     .replace(/[＋]/g, '+')
-    .replace(/[−－]/g, '-')
+    .replace(/[−－ー‐–—―]/g, '-')
     .replace(/[＊×xX]/g, '*')
-    .replace(/[／÷]/g, '/')
+    .replace(/[／÷・]/g, '/')
     .replace(/（/g, '(')
     .replace(/）/g, ')')
-    .replace(/．/g, '.')
+    .replace(/[．。]/g, '.')
 }
 
 /**

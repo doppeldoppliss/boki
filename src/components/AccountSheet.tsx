@@ -9,6 +9,8 @@ interface Props {
   onClose: () => void
   /** 開いたとき、欄が見えるところまでスクロールする（問題を出したときに自動で開いた欄ではしない） */
   scroll?: boolean
+  /** 開くたびに変わる印。同じ行の欄をもう一度開いたとき（前の金額に戻って直してから Enter）も、カーソルを科目に移すため */
+  opened?: unknown
 }
 
 /** 自動で開いた欄を見せるために動かす量の上限（px）。問題カードの上の余白と「商業簿記・論点・ID」の行ぶん */
@@ -19,7 +21,7 @@ const AUTO_SCROLL_MAX = 48
  * 開いたら、画面の外にはみ出さないところまでスクロールする。
  * PCでは数字キー（1〜9）でも選べる（本試験のプルダウン＋キーボードの入力に近い速さで練習できるように）。
  */
-export function AccountSheet({ title, choices, selected, onSelect, onClose, scroll = true }: Props) {
+export function AccountSheet({ title, choices, selected, onSelect, onClose, scroll = true, opened }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const latest = useRef({ choices, onSelect, onClose })
   latest.current = { choices, onSelect, onClose }
@@ -29,6 +31,11 @@ export function AccountSheet({ title, choices, selected, onSelect, onClose, scro
     const layer = openLayer()
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || !isTopLayer(layer)) return
+      // Enter の押しっぱなしで、並びの先頭の科目を勝手に選ばない（docs/plan.md 6章90）
+      if (e.key === 'Enter' && e.repeat) {
+        e.preventDefault()
+        return
+      }
       const target = e.target as HTMLElement | null
       // Esc は、金額の欄に入力中でも閉じる
       if (e.key !== 'Escape' && target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
@@ -69,7 +76,7 @@ export function AccountSheet({ title, choices, selected, onSelect, onClose, scro
       if (over > 0) window.scrollBy({ top: Math.min(over, AUTO_SCROLL_MAX) })
     }
     el.querySelector<HTMLButtonElement>('li button')?.focus({ preventScroll: true })
-  }, [title])
+  }, [title, opened])
 
   return (
     <div

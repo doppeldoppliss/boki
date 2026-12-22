@@ -30,9 +30,9 @@ function monthDay(day: string): string {
   return `${Number(day.slice(5, 7))}月${Number(day.slice(8, 10))}日`
 }
 
-/** 切り捨てで出す（69.6％を「70％」と出すと、70％未満の色と食い違うため） */
+/** 切り捨てで出す（69.6％を「70％」と出すと、70％未満の色と食い違うため）。小さな数を足すのは、29／100 が 28.99… になって 28％ と出るのを防ぐため */
 export function percent(value: number | null): string {
-  return value === null ? '—' : `${Math.floor(value * 100)}％`
+  return value === null ? '—' : `${Math.floor(value * 100 + 1e-9)}％`
 }
 
 /** 直近のペースの見込みを1〜2文で（docs/plan.md 6章71）。target は今日の目安 */

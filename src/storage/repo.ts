@@ -31,6 +31,8 @@ export interface StudyRepo {
 
   /** 書き出し用に、記録をすべて取り出す */
   exportRecords(): Promise<RecordSet>
+  /** fn の中の読み書き（記録の表だけ）を、ほかのタブの書き込みをはさまずに続けて行う（同期の「読む→合わせる→書き戻す」用） */
+  atomically<T>(fn: () => Promise<T>): Promise<T>
   /** 記録をすべて入れ替える（読み込みで、合わせた結果を書き戻すときに使う） */
   replaceRecords(records: RecordSet): Promise<void>
 }

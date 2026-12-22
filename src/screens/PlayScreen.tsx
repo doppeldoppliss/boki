@@ -2,11 +2,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { AccountKinds, CorrectAnswer, JournalTable, RevisionBadge } from '../components/AnswerView'
 import { releaseKeypadSpace } from '../components/AmountKeypad'
+import { OPEN_AMOUNT_SELECTOR, usesKeyboard } from '../components/device'
 import { ChoiceInput } from '../components/ChoiceInput'
 import { EMPTY_JOURNAL, JournalInput } from '../components/JournalInput'
-import { keepFocus } from '../components/keyLayers'
+import { anyLayerOpen, keepFocus } from '../components/keyLayers'
 import { NumericInput } from '../components/NumericInput'
-import { afterSettling } from '../components/settleFormula'
+import { afterSettling, settleActiveFormula } from '../components/settleFormula'
 import { Explanation } from '../components/Explanation'
 import { FIELD_NAMES, allQuestions, questionById, sisterUnits, topicById } from '../data'
 import { applyAnswer, daysBetween, studyDay } from '../domain/leitner'
@@ -39,6 +40,14 @@ interface Outcome {
   past: string
 }
 
+/** 今日の分の進み具合を、保存してある記録から数える */
+function countProgress(pool: readonly Question[], cards: ReadonlyMap<string, CardState>, attempts: readonly Attempt[], today: string): DayProgress {
+  // 姉妹問題の組は1問と数える。復習の残りは、範囲をしぼっていてもホームの数と合うよう全体で数える（docs/plan.md 6章81）
+  const units = unitPool(pool, sisterUnits)
+  const pace = dailyPace(units, unitAttempts(attempts, pool, sisterUnits), today)
+  return { dueLeft: summarizeBoxes(units, cards, today).due, done: pace?.done ?? 0, target: pace?.target ?? 0 }
+}
+
 export function PlayScreen() {
   const navigate = useNavigate()
   // undefined＝読み込み中、null＝解いている途中の出題がない
@@ -48,6 +57,29 @@ export function PlayScreen() {
   const [error, setError] = useState<string | null>(null)
   // 今日の分の進み具合（見出しに出し、復習が終わった・目安に届いたときに知らせる）
   const [progress, setProgress] = useState<DayProgress | null>(null)
+  const progressDay = useRef('')
+  /** 開いたまま日付（午前4時）をまたいでいたら、今日の分を数え直して返す。またいでいなければ null（docs/plan.md 6章90） */
+  const recountOnNewDay = async (now: Date): Promise<DayProgress | null> => {
+    const today = studyDay(now)
+    if (settings === null || progressDay.current === '' || progressDay.current === today) return null
+    progressDay.current = today
+    const counted = countProgress(playable(allQuestions, settings.includeDraft), await loadCards(), await repo.getAttempts(), today)
+    setProgress(counted)
+    return counted
+  }
+  const recount = useRef(recountOnNewDay)
+  recount.current = recountOnNewDay
+  useEffect(() => {
+    const onReturn = () => {
+      if (document.visibilityState === 'visible') void recount.current(new Date()).catch(() => undefined)
+    }
+    document.addEventListener('visibilitychange', onReturn)
+    window.addEventListener('focus', onReturn)
+    return () => {
+      document.removeEventListener('visibilitychange', onReturn)
+      window.removeEventListener('focus', onReturn)
+    }
+  }, [])
   // 解いている途中の答え（同じ問題を表示し直したとき、入れかけの答えと選択肢の並びを戻す）
   const draft = useRef<(Draft & { key: string }) | null>(null)
   // 問題ごとのこれまでの解答（採点のあとに、前の結果を1行出すため。解くたびに足していく）
@@ -60,16 +92,14 @@ export function PlayScreen() {
       .then(([loadedSession, loadedSettings, cards, attempts]) => {
         const pool = playable(allQuestions, loadedSettings.includeDraft)
         const today = studyDay(new Date())
-        // 姉妹問題の組は1問と数える。復習の残りは、範囲をしぼっていてもホームの数と合うよう全体で数える（docs/plan.md 6章81）
-        const units = unitPool(pool, sisterUnits)
-        const pace = dailyPace(units, unitAttempts(attempts, pool, sisterUnits), today)
         const byQuestion = new Map<string, Attempt[]>()
         for (const a of attempts) {
           const key = unitKey(sisterUnits, a.questionId)
           byQuestion.set(key, [...(byQuestion.get(key) ?? []), a])
         }
         history.current = byQuestion
-        setProgress({ dueLeft: summarizeBoxes(units, cards, today).due, done: pace?.done ?? 0, target: pace?.target ?? 0 })
+        progressDay.current = today
+        setProgress(countProgress(pool, cards, attempts, today))
         setSettings(loadedSettings)
         setSession(loadedSession)
       })
@@ -90,6 +120,8 @@ export function PlayScreen() {
   }
 
   const show = (next: SessionState) => {
+    // 1問だけの解き直しは、問題も位置も前と同じになる。前に入れた答えを残さない（docs/plan.md 6章90）
+    draft.current = null
     setOutcome(null)
     setSession(next)
     window.scrollTo(0, 0)
@@ -174,6 +206,7 @@ export function PlayScreen() {
     const now = new Date()
     const { result, score } = attemptOutcome(question, response, gaveUp)
     try {
+      const before = (await recountOnNewDay(now)) ?? progress
       // 姉妹問題は組で共有した復習箱から進める（記録は解いた問題のIDで残す）
       const prev = (await loadCards()).get(question.id)
       const card = applyAnswer(prev, { questionId: question.id, rev: question.meta.rev, correct: score.correct, now })
@@ -194,12 +227,12 @@ export function PlayScreen() {
       // 解答した時点で「次の問題から」に進めて保存する（解説を読んでいる途中で中断しても、同じ問題が二重に記録されない）
       const next = await advance(result, now)
       let milestone: Outcome['milestone'] = null
-      if (progress) {
+      if (before) {
         // はじめて正解したと数えるか（姉妹問題は組で1問。今日まちがえた・「わからない」にしたあとの正解は数えない）
         const firstSolve = firstSolveDay(pastAttempts) === null && firstSolveDay([...pastAttempts, attempt]) !== null
-        const after = progressAfter(progress, prev, card, studyDay(now), question.meta.rev, firstSolve)
+        const after = progressAfter(before, prev, card, studyDay(now), question.meta.rev, firstSolve)
         // まちがえた問題の解き直しでは知らせない（今日の分とは別の練習のため）
-        if (session.mode !== 'retry') milestone = dayMilestone(progress, after)
+        if (session.mode !== 'retry') milestone = dayMilestone(before, after)
         setProgress(after)
       }
       // 画面は動かさず、入力した答えをその場に残す（見える位置への調整は AnswerForm がする）
@@ -602,12 +635,20 @@ function AnswerForm({
 
   // 「わからない」は1回で正解を見る（2026-12-08 本人の希望。表示直後の押しまちがいは ActionBar の TAP_GUARD_MS で防ぐ）
   // 途中まで入れていたら、その答えも渡す（正解と見比べて、まちがいの欄・足りない欄を赤く出す。結果は「わからない」のまま）
-  const pressUnknown = () => {
-    if (busy) return
-    // 入れた答えは採点後も欄の形のまま残るので、欄からカーソルを外す（外さないと、解説の画面の Enter が欄に取られて次へ進めない）
-    ;(document.activeElement as HTMLElement | null)?.blur()
+  const sendUnknown = () => {
     if (question.type !== 'choice' && hasInput(response)) send(response, true)
     else send(null)
+  }
+  const sendUnknownRef = useRef(sendUnknown)
+  sendUnknownRef.current = sendUnknown
+  const pressUnknown = () => {
+    if (busy) return
+    // 打ちかけの式は、答えにしてから渡す（前は、式になる前の数が記録に残った。docs/plan.md 6章90）
+    const settled = settleActiveFormula()
+    // 入れた答えは採点後も欄の形のまま残るので、欄からカーソルを外す（外さないと、解説の画面の Enter が欄に取られて次へ進めない）
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    if (settled === 'committed') window.setTimeout(() => sendUnknownRef.current(), 0)
+    else sendUnknown()
   }
 
   // PCのキーボード：Enter＝解答する、1〜8＝選択肢を選ぶ、Ctrl＋Enter＝わからない
@@ -625,8 +666,17 @@ function AnswerForm({
     // 入力欄の Enter（次の欄へ・解答する）より先に受けて止める（Ctrl を押しながらの Enter で採点してしまわないように）。
     // 問題が出た直後は、前の問題の「次の問題へ」の押しまちがいとして受けない
     const onUnknownKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return
+      if (e.key !== 'Enter' || e.shiftKey || e.altKey) return
       if (e.isComposing || e.keyCode === 229) return
+      if (!(e.ctrlKey || e.metaKey)) {
+        // ふつうの Enter も、押しっぱなしと、問題が出た直後（「次の問題へ」の Enter の2回押し）は受けない。前は、空のまま次の欄や向きの
+        // ボタンへ進んだり、先頭の科目が勝手に選ばれたりして、続けて打った数字がちがう所に入った（2026-12-22。docs/plan.md 6章90）
+        if (e.repeat || performance.now() - shownAt < TAP_GUARD_MS) {
+          e.preventDefault()
+          e.stopPropagation()
+        }
+        return
+      }
       e.preventDefault()
       e.stopPropagation()
       if (e.repeat || performance.now() - shownAt < TAP_GUARD_MS) return
@@ -645,6 +695,15 @@ function AnswerForm({
         if (c === undefined) return
         e.preventDefault()
         keys.current.pick(c)
+        return
+      }
+      // どの欄にもカーソルがないときに数字を打ったら、最初の空の金額の欄に入れる（「2問目以降、数字が入力できない」の守り。docs/plan.md 6章90）。
+      // 科目を選ぶ欄が開いているとき・科目や向きのボタンの上では、これまでどおり
+      if (/^[0-9０-９]$/.test(e.key) && usesKeyboard() && !anyLayerOpen()) {
+        if (e.target instanceof Element && e.target.closest('[aria-expanded], [data-direction-buttons]')) return
+        const empty = [...(card.current?.querySelectorAll<HTMLInputElement>(OPEN_AMOUNT_SELECTOR) ?? [])].find((el) => el.value === '')
+        // 欄に移すだけで、打った数字はブラウザが欄に入れる
+        empty?.focus({ preventScroll: true })
       }
     }
     window.addEventListener('keydown', onKey)
@@ -734,7 +793,8 @@ function AnswerForm({
               // 打ちかけの式は、答えにしてから採点する（スマホでは押しても欄からフォーカスが外れないことがある。docs/plan.md 6章60）
               onClick={() => afterSettling(() => trySubmitRef.current())}
               // 理由があって押せないときは、灰色にして押すと理由を出す（disabled にすると押しても何も起きず、理由が分からない）
-              disabled={busy || !hasInput(response)}
+              // まだ何も入れていないときも disabled にはしない（disabled のボタンを押すと、入力欄からカーソルが外れるのを止められない。docs/plan.md 6章90）
+              disabled={busy}
               aria-disabled={!canSubmit || undefined}
               className={`h-12 flex-[2] rounded-lg font-bold text-white disabled:bg-slate-300 ${canSubmit ? 'bg-brand-700' : 'bg-slate-300'}`}
             >
@@ -764,6 +824,11 @@ function ActionBar({ children, note = null }: { children: React.ReactNode; note?
     <div
       data-action-bar
       className="fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white/95 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] backdrop-blur"
+      // PCで「次の問題へ」を2回押すと、2回目が次の問題の「解答する」に当たり、最初の欄に置いたカーソルが外れて数字が入らなかった
+      // （2026-12-22。docs/plan.md 6章90）
+      onMouseDown={(e) => {
+        if (usesKeyboard() && performance.now() - shownAt < TAP_GUARD_MS) keepFocus(e)
+      }}
       onClickCapture={(e) => {
         if (performance.now() - shownAt < TAP_GUARD_MS) {
           e.stopPropagation()

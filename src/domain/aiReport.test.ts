@@ -133,7 +133,7 @@ describe('AI に読ませる記録のまとめ', () => {
     expect(report.text).not.toContain('### I-STD-001')
     // 全体の数字は、期間の外もふくめて数える
     expect(report.text).toContain('- 通算の解答：4回（○2 ×2 ？0）、正答率 2/4（50％）')
-    expect(report.text).toContain('- 直近7日の解答：3回（○2 ×1 ？0）、正答率 2/3（67％）')
+    expect(report.text).toContain('- 直近7日の解答：3回（○2 ×1 ？0）、正答率 2/3（66％）')
     expect(report.text).toContain('| 工業簿記 | 標準原価計算 | 0/1（0％） |')
     expect(report.text).toContain('まだ1問も解いていない論点：CVP分析')
     expect(report.text).toContain('- 問題の進み：全5問のうち、解いた 1問、習得 0問（箱1：0、箱2：1、箱3：0、箱4：0、箱5：0）')
@@ -264,5 +264,36 @@ describe('AI に読ませる記録のまとめ', () => {
     })
     expect(report.text).toContain('- 12/20 大問まるごと S41-001（第4問(1)、2回目）：8/12点、7分（目安5分）。落とした欄：固定資産 1欄')
     expect(report.text).not.toContain('3回目')
+
+    // 大問は新しい20回まで。はぶいたら、そう書く。模試は古くても残す。時間は画面と同じ切り上げ、解いたあとに直された問題はその旨を書く
+    const many = Array.from({ length: 22 }, (_, i) => ({
+      ...attempt,
+      uid: `d${i}`,
+      attemptNo: 100 + i,
+      elapsedMs: 6 * 60000 + 1,
+      revs: { 'S41-001': i === 21 ? 0 : 1 },
+      finishedAt: `2027-01-${String(i + 1).padStart(2, '0')}T06:00:00.000Z`,
+    }))
+    const mock: ExamAttempt = { ...attempt, uid: 'm1', kind: 'mock', targetId: 'MOCK-01', attemptNo: 1, finishedAt: '2026-12-25T06:00:00.000Z' }
+    const text = buildAiReport(input({ sets: [set], mocks: [{ id: 'MOCK-01', title: '模試', minutes: 90, sets: ['S41-001'] }], examAttempts: [...many, mock] }), {
+      today: '2027-02-01',
+      days: null,
+    }).text
+    expect(text).toContain('大問まるごとは22回のうち、新しい20回だけです。')
+    expect(text).toContain('121回目）：8/12点、7分（目安5分）（解いたあとに問題が直された')
+    expect(text).toContain('102回目）')
+    expect(text).not.toContain('101回目）')
+    expect(text).toContain('模試 MOCK-01（1回目）')
+  })
+
+  it('学習した日が多いときは、日ごとの解答を新しい31日だけにして、そう書く。習得した問題に過ぎた期日を書かない', () => {
+    const day = (i: number) => new Date(Date.UTC(2026, 11, 1 + i)).toISOString().slice(0, 10)
+    const attempts = Array.from({ length: 34 }, (_, i) => makeAttempt(choice.id, i === 0 ? 'wrong' : 'correct', on(day(i))))
+    const cards = new Map([[choice.id, makeCard(choice.id, { box: 5, mastered: true, dueDay: '2026-12-30' })]])
+    const report = buildAiReport(input({ attempts, cards, questions: [choice], pool: [choice] }), { today: day(33), days: null })
+    expect(report.text).toContain('学習した34日のうち、新しい31日だけ')
+    expect(report.text.match(/^- \d+\/\d+：/gm)).toHaveLength(31)
+    expect(report.text).toMatch(/^- 復習箱：習得$/m)
+    expect(report.text).toContain('- 1日の目安：全部の問題を、一度は正解しました')
   })
 })

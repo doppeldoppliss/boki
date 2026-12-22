@@ -194,6 +194,21 @@ describe('dueForecast（明日以降の復習）', () => {
     )
     expect(dueForecast(pool, cards, '2026-12-10')).toEqual({ tomorrow: 1, week: 2 })
   })
+
+  it('直前の総ざらいの期間は、明日から復習に入る習得済みの問題も数える（予告と翌日の数を合わせる）', () => {
+    // 総ざらいは受験日の14日前（2027-02-27）から。習得済みで長く解いていない問題が入る
+    const mastered = [makeQuestion('A'), makeQuestion('B')]
+    const cards = new Map(
+      [
+        makeCard('A', { box: 5, mastered: true, dueDay: '2027-01-10', lastAnsweredAt: '2027-01-10T03:00:00.000Z' }),
+        makeCard('B', { box: 5, mastered: true, dueDay: '2027-02-20', lastAnsweredAt: '2027-02-20T03:00:00.000Z' }),
+      ].map((c) => [c.questionId, c]),
+    )
+    expect(dueForecast(mastered, cards, '2027-02-26')).toEqual({ tomorrow: summarizeBoxes(mastered, cards, '2027-02-27').due, week: 1 })
+    expect(dueForecast(mastered, cards, '2027-02-26').tomorrow).toBe(1)
+    // 総ざらいの前は、習得済みを数えない
+    expect(dueForecast(mastered, cards, '2027-02-10')).toEqual({ tomorrow: 0, week: 0 })
+  })
 })
 
 describe('studyStreak（続けた日数）', () => {

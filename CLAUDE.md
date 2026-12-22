@@ -83,7 +83,7 @@
 - `src/data/`：問題データの読み込み口
 - `src/storage/`：学習記録の保存。画面は `repo`（`StudyRepo` インターフェース）だけを使う。実装は `dexieRepo.ts`。画面の設定は `uiPrefs.ts`、保存が消えにくくする処理は `protection.ts`。`gistSync.ts` は iPhone と PC の記録をそろえる仮の同期（本公開で外す。方針書6章50）。`keypadLog.ts` は、スマホの金額のキーで打たなかった押しの記録（不具合の調べ用。記録の画面の「開発用」で見る。方針書6章79）
 - `src/hooks/`：記録をまとめて読み込むフック
-- `src/screens/`、`src/components/`：画面（端末と欄の見分けは `components/device.ts`）。`components/testing/` は、画面を出さずに欄とキーを試すテストの土台（テスト専用。アプリには入らない）
+- `src/screens/`、`src/components/`：画面（端末と欄の見分けは `components/device.ts`）。`components/testing/` は、画面を出さずに欄とキーを試すテストの土台と、記録のまね（テスト専用。アプリには入らない）。一問一答・大問の画面を本物の問題で動かすテストは `screens/*.test.tsx`（方針書6章90）
 - `scripts/`：validate・blind-export・blind-compare（中身のロジックは `scripts/lib/` の純粋関数＋テスト）
 - `.github/workflows/deploy.yml`：main への push で GitHub Pages へ自動公開（テスト → build → 公開）
 

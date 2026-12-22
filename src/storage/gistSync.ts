@@ -61,12 +61,16 @@ export function mergeRemovals(a: Removals, b: Removals): Removals {
   return { flags, exams }
 }
 
-/** 消した印より前の記録を取り除く（消したあとで付け直した疑義の印・保存し直した記録は残す） */
+/**
+ * 消した印より前の記録を取り除く（消したあとで付け直した疑義の印・保存し直した記録は残す）。
+ * 提出した模試・大問は、消した印があっても残す。消すのは「はじめから解く」の途中の記録だけなので、もう一方の端末で提出していたことを
+ * 知らずに「はじめから解く」を押すと、提出した結果が両方の端末から消えていた（2026-12-22。docs/plan.md 6章90）
+ */
 export function applyRemovals(records: RecordSet, removed: Removals): RecordSet {
   return {
     ...records,
     flags: records.flags.filter((f) => !(removed.flags[f.questionId] !== undefined && removed.flags[f.questionId]! >= f.flaggedAt)),
-    examAttempts: (records.examAttempts ?? []).filter((e) => !(removed.exams[e.uid] !== undefined && removed.exams[e.uid]! >= e.updatedAt)),
+    examAttempts: (records.examAttempts ?? []).filter((e) => e.finishedAt !== undefined || !(removed.exams[e.uid] !== undefined && removed.exams[e.uid]! >= e.updatedAt)),
   }
 }
 
@@ -140,7 +144,34 @@ function headers(token: string): HeadersInit {
   return { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
 }
 
-async function call(fetchFn: Fetch, token: string, path: string, init: RequestInit = {}): Promise<unknown> {
+/**
+ * 通信を待つ時間の上限。iPhone が通信中のアプリを止めると、戻ったあとも返事が来ないままになることがある。
+ * 待ち続けると「そろえています…」のまま、開き直すまで同期が止まる（2026-12-22。docs/plan.md 6章90）
+ */
+const CALL_TIMEOUT_MS = 60_000
+
+/** 時間切れの付いた通信。返事の中身を読み終えるまでを数える */
+async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new SyncError('通信の返事がありませんでした。電波のよい所で、そろえ直してください。'))
+      controller.abort()
+    }, CALL_TIMEOUT_MS)
+  })
+  try {
+    return await Promise.race([run(controller.signal), timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function call(fetchFn: Fetch, token: string, path: string, init: RequestInit = {}): Promise<unknown> {
+  return withTimeout((signal) => callOnce(fetchFn, token, path, { ...init, signal }))
+}
+
+async function callOnce(fetchFn: Fetch, token: string, path: string, init: RequestInit = {}): Promise<unknown> {
   let res: Response
   try {
     // ブラウザの控え（GitHub の返事は60秒とっておかれる）を使うと、ほかの端末が送った記録に気づくのが遅れるので使わない
@@ -188,9 +219,13 @@ async function readGist(fetchFn: Fetch, token: string, gistId: string): Promise<
   if (!file.truncated) return { text: file.content ?? '', version }
   if (!file.raw_url) throw new SyncError('Gist の記録ファイルを読めませんでした。')
   try {
-    const res = await fetchFn(file.raw_url, { cache: 'no-store' })
-    if (!res.ok) throw new Error()
-    return { text: await res.text(), version }
+    const url = file.raw_url
+    const text = await withTimeout(async (signal) => {
+      const res = await fetchFn(url, { cache: 'no-store', signal })
+      if (!res.ok) throw new Error()
+      return res.text()
+    })
+    return { text, version }
   } catch {
     throw new SyncError('Gist の記録ファイルを読めませんでした。')
   }
@@ -243,6 +278,8 @@ export async function syncWithGist(deps: {
   token: string
   gistId: string
   removed: Removals
+  /** いまの「消した印」。通信しているあいだに消した分を、戻さないように読み直す（なければ removed のまま） */
+  latestRemoved?: () => Removals
   now: () => Date
   /** 前にそろえたときの Gist。なければ必ず読む */
   known?: KnownRemote | null
@@ -251,6 +288,7 @@ export async function syncWithGist(deps: {
   /** Gist に送るとき、圧縮するか（なければ、日付で決める：packsAt） */
   pack?: boolean
 }): Promise<{ changedLocal: boolean; pushed: boolean; read: boolean; removed: Removals; known: KnownRemote | null }> {
+  const currentRemoved = () => (deps.latestRemoved ? mergeRemovals(deps.removed, deps.latestRemoved()) : deps.removed)
   const known = deps.known ?? null
   const pack = deps.pack ?? packsAt(deps.now())
   if (known) {
@@ -259,13 +297,14 @@ export async function syncWithGist(deps: {
       if (!deps.dirty) return { changedLocal: false, pushed: false, read: false, removed: deps.removed, known }
       const local = await deps.lock(() => deps.base.exportRecords())
       if (local.attempts.length >= known.attempts) {
-        const records = applyRemovals(local, deps.removed)
-        const next = await writeGist(deps.fetch, deps.token, deps.gistId, await encodeSyncFile(buildSyncFile(records, deps.removed, deps.now()), pack))
+        const removed = currentRemoved()
+        const records = applyRemovals(local, removed)
+        const next = await writeGist(deps.fetch, deps.token, deps.gistId, await encodeSyncFile(buildSyncFile(records, removed, deps.now()), pack))
         return {
           changedLocal: false,
           pushed: true,
           read: false,
-          removed: deps.removed,
+          removed,
           known: next === undefined ? null : { version: next, attempts: records.attempts.length },
         }
       }
@@ -275,13 +314,13 @@ export async function syncWithGist(deps: {
   const { text, version } = await readGist(deps.fetch, deps.token, deps.gistId)
   const remote = parseSyncFile(await decodeSyncFile(text))
   if (typeof remote === 'string') throw new SyncError(remote)
-  const removed = mergeRemovals(deps.removed, remote.removed)
-  const { merged, changedLocal } = await deps.lock(async () => {
+  const { merged, changedLocal, removed } = await deps.lock(async () => {
     const local = await deps.base.exportRecords()
+    const removed = mergeRemovals(currentRemoved(), remote.removed)
     const merged = applyRemovals(mergeRecords(local, remote.records), removed)
     const changedLocal = !sameRecords(merged, local)
     if (changedLocal) await deps.base.replaceRecords(merged)
-    return { merged, changedLocal }
+    return { merged, changedLocal, removed }
   })
   const pushed = !sameRecords(merged, remote.records) || !sameRemovals(removed, remote.removed)
   const next = pushed ? await writeGist(deps.fetch, deps.token, deps.gistId, await encodeSyncFile(buildSyncFile(merged, removed, deps.now()), pack)) : version
@@ -356,10 +395,12 @@ export function createGistSync(base: StudyRepo, env: { storage: Storage | null; 
   const listeners = new Set<() => void>()
   const notify = () => listeners.forEach((l) => l())
 
-  // 端末の記録を読んでから書き戻すまで、ほかの書き込みを待たせる
+  // 端末の記録を読んでから書き戻すまで、ほかの書き込みを待たせる。atomically は、別のタブで開いた同じアプリの書き込みも待たせる
+  // （PCで2つ開いて、片方がそろえている瞬間にもう片方で解いた1問が消えることがあった。2026-12-22。docs/plan.md 6章90）
   let chain: Promise<unknown> = Promise.resolve()
   const lock = <T>(fn: () => Promise<T>): Promise<T> => {
-    const run = chain.then(fn, fn)
+    const locked = () => base.atomically(fn)
+    const run = chain.then(locked, locked)
     chain = run.catch(() => undefined)
     return run
   }
@@ -392,6 +433,7 @@ export function createGistSync(base: StudyRepo, env: { storage: Storage | null; 
         token: config.token,
         gistId: config.gistId,
         removed: removals(),
+        latestRemoved: removals,
         now: () => new Date(),
         known: config.known ?? null,
         dirty: wasDirty,

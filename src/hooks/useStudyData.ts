@@ -1,5 +1,6 @@
 // 学習記録をまとめて読み込む。画面はこのフックと repo だけを通して記録に触る。
 import { useCallback, useEffect, useState } from 'react'
+import { studyDay } from '../domain/leitner'
 import type { CardState } from '../domain/leitner'
 import type { Attempt, ExamAttempt, Flag, SessionState, StudySettings } from '../domain/records'
 import { allQuestions, sisterUnits } from '../data'
@@ -64,6 +65,22 @@ export function useStudyData(): { data: StudyData | null; error: string | null; 
   useEffect(() => {
     window.addEventListener(SYNCED_EVENT, reload)
     return () => window.removeEventListener(SYNCED_EVENT, reload)
+  }, [reload])
+  // 開いたまま日付（午前4時）をまたいだら、画面に戻ったときに読み直す（「今日」の数字が前の日のまま残らないように。docs/plan.md 6章90）
+  useEffect(() => {
+    let day = studyDay(new Date())
+    const onReturn = () => {
+      const today = studyDay(new Date())
+      if (document.visibilityState !== 'visible' || today === day) return
+      day = today
+      reload()
+    }
+    document.addEventListener('visibilitychange', onReturn)
+    window.addEventListener('focus', onReturn)
+    return () => {
+      document.removeEventListener('visibilitychange', onReturn)
+      window.removeEventListener('focus', onReturn)
+    }
   }, [reload])
   return { data, error, reload }
 }

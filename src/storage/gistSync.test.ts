@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { CardState } from '../domain/leitner'
-import type { RecordSet } from '../domain/records'
+import type { ExamAttempt, RecordSet } from '../domain/records'
 import { isPacked, unpackText } from '../domain/packed'
 import { makeAttempt, makeCard } from '../domain/testing'
 import { NO_REMOVALS, SYNC_FILE, SYNC_PACK_FROM, applyRemovals, buildSyncFile, createGistSync, mergeRemovals, packsAt, parseSyncFile, sameRecords, syncWithGist } from './gistSync'
@@ -111,6 +111,7 @@ function memoryRepo(initial: RecordSet = empty()): StudyRepo & { data: RecordSet
     getSettings: async () => ({ includeDraft: false }),
     saveSettings: async () => undefined,
     exportRecords: async () => ({ attempts: [...data.attempts], cards: [...data.cards], flags: [...data.flags], examAttempts: [...(data.examAttempts ?? [])] }),
+    atomically: (fn) => fn(),
     async replaceRecords(r) {
       data.attempts = [...r.attempts]
       data.cards = [...r.cards]
@@ -437,6 +438,89 @@ describe('createGistSync', () => {
     const pc = createGistSync(pcBase, { storage: memoryStorage(), fetch: gh.fetch, autoStart: false })
     await pc.connect(TOKEN)
     expect(pcBase.data.attempts.map((x) => x.questionId)).toEqual(['A'])
+  })
+
+  it('提出した大問・模試は、もう一方の端末の「はじめから解く」で消えない（docs/plan.md 6章90）', async () => {
+    const exam: ExamAttempt = {
+      uid: 'e1', kind: 'drill', targetId: 'S1-001', revs: {}, attemptNo: 1, startedAt: '2026-12-20T00:00:00.000Z',
+      updatedAt: '2026-12-20T00:10:00.000Z', elapsedMs: 600_000, pauses: 0, responses: {},
+    }
+    const gh = fakeGitHub()
+    const pcBase = memoryRepo({ ...empty(), examAttempts: [exam] })
+    const phoneBase = memoryRepo()
+    const pc = createGistSync(pcBase, { storage: memoryStorage(), fetch: gh.fetch, autoStart: false })
+    const phone = createGistSync(phoneBase, { storage: memoryStorage(), fetch: gh.fetch, autoStart: false })
+    await pc.connect(TOKEN)
+    await phone.connect(TOKEN)
+    expect(phoneBase.data.examAttempts).toHaveLength(1)
+
+    // PCで提出し、スマホはそれを受け取らないうちに、途中の記録を消す（消した印のほうが新しい）
+    const done = '2026-12-20T00:20:00.000Z'
+    await pc.repo.saveExamAttempt({ ...exam, updatedAt: done, finishedAt: done })
+    await pc.syncNow()
+    await phone.repo.removeExamAttempt('e1')
+    await phone.syncNow()
+    await pc.syncNow()
+    expect(pcBase.data.examAttempts?.map((e) => e.finishedAt)).toEqual([done])
+    expect(phoneBase.data.examAttempts?.map((e) => e.finishedAt)).toEqual([done])
+    expect((await stored(gh, [...gh.gists.keys()][0]!)).examAttempts).toHaveLength(1)
+  })
+
+  it('通信しているあいだに外した疑義の印は、戻ってこない（docs/plan.md 6章90）', async () => {
+    const gh = fakeGitHub()
+    const pcBase = memoryRepo({ ...empty(), flags: [flag('A', '2026-12-08T00:00:00.000Z')] })
+    const phoneBase = memoryRepo()
+    const phoneStorage = memoryStorage()
+    const pc = createGistSync(pcBase, { storage: memoryStorage(), fetch: gh.fetch, autoStart: false })
+    // Gist を読んでいるあいだに、印を外す
+    let during: (() => Promise<void>) | null = null
+    const slow: typeof fetch = async (input, init) => {
+      const res = await gh.fetch(input, init)
+      if (during && /\/gists\/[^/]+$/.test(String(input)) && !init?.method) {
+        const act = during
+        during = null
+        await act()
+      }
+      return res
+    }
+    const phone = createGistSync(phoneBase, { storage: phoneStorage, fetch: slow, autoStart: false })
+    await pc.connect(TOKEN)
+    await phone.connect(TOKEN)
+    await pc.repo.recordAnswer(makeAttempt('B', 'correct'), makeCard('B'))
+    await pc.syncNow()
+    during = () => phone.repo.removeFlag('A')
+    await phone.syncNow()
+    expect(during).toBeNull()
+    expect(phoneBase.data.flags).toHaveLength(0)
+    await phone.syncNow()
+    await pc.syncNow()
+    expect(pcBase.data.flags).toHaveLength(0)
+  })
+
+  it('返事の来ない通信は、1分で打ち切る。そのあとは、また同期できる（docs/plan.md 6章90）', async () => {
+    vi.useFakeTimers()
+    try {
+      const gh = fakeGitHub()
+      let hang = false
+      const fetchFn: typeof fetch = (input, init) => (hang ? new Promise<Response>(() => {}) : gh.fetch(input, init))
+      const s = createGistSync(memoryRepo(), { storage: memoryStorage(), fetch: fetchFn, autoStart: false })
+      await s.connect(TOKEN)
+      await s.repo.recordAnswer(makeAttempt('A', 'correct'), makeCard('A'))
+      hang = true
+      const stuck = s.syncNow()
+      await vi.advanceTimersByTimeAsync(59_000)
+      expect(s.status().syncing).toBe(true)
+      await vi.advanceTimersByTimeAsync(2_000)
+      await stuck
+      expect(s.status()).toMatchObject({ syncing: false, error: expect.stringContaining('返事がありませんでした') })
+      hang = false
+      const writes = gh.writes()
+      await s.syncNow()
+      expect(gh.writes()).toBe(writes + 1)
+      expect(s.status().error).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('同期をやめると、つないでいない状態にもどる', async () => {

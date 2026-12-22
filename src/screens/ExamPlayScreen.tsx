@@ -20,6 +20,7 @@ import { beginEndless, playable } from '../domain/session'
 import type { ExamSet } from '../domain/types'
 import { loadStudyData } from '../hooks/useStudyData'
 import { repo } from '../storage'
+import { SYNCED_EVENT } from '../storage/gistSync'
 import { closeLayer, isTopLayer, openLayer } from '../components/keyLayers'
 import { afterSettling, settleActiveFormula } from '../components/settleFormula'
 
@@ -125,12 +126,15 @@ export function ExamPlayScreen() {
     const { target, unfinished, attemptNo } = view
     const start = async () => {
       const now = new Date().toISOString()
+      // 説明の画面を開いているあいだに、もう一方の端末で提出した記録が同期で入ることがあるので、何回目かを数え直す（docs/plan.md 6章90）
+      const latest = await repo.getExamAttempts()
+      const submitted = unfinished !== null && latest.some((a) => a.uid === unfinished.uid && a.finishedAt !== undefined)
       const attempt: ExamAttempt = {
         uid: crypto.randomUUID(),
         kind: target.kind,
         targetId: target.id,
         revs: Object.fromEntries(target.sets.map((s) => [s.id, s.meta.rev])),
-        attemptNo,
+        attemptNo: submitted ? nextAttemptNo(latest, target.kind, target.id) : attemptNo,
         startedAt: now,
         updatedAt: now,
         elapsedMs: 0,
@@ -142,22 +146,32 @@ export function ExamPlayScreen() {
       await repo.saveExamAttempt(attempt)
       setView({ phase: 'playing', target, attempt })
     }
+    /**
+     * 続きから解く。説明の画面を開いたときの記録ではなく、いま保存してある記録から始める。
+     * 開いているあいだに、もう一方の端末で進めた答え・提出した結果が同期で入ると、古い答えで上書きしていた（2026-12-22。docs/plan.md 6章90）
+     */
+    const resume = async () => {
+      if (!unfinished) return
+      const latest = (await repo.getExamAttempts().catch(() => [])).find((a) => a.uid === unfinished.uid) ?? unfinished
+      setView({ phase: latest.finishedAt ? 'result' : 'playing', target, attempt: latest })
+    }
     return (
       <Intro
         target={target}
         attemptNo={unfinished?.attemptNo ?? attemptNo}
         unfinished={unfinished}
         onStart={start}
-        onResume={() => unfinished && setView({ phase: 'playing', target, attempt: unfinished })}
+        onResume={() => void resume()}
       />
     )
   }
   if (view.phase === 'playing') {
     return (
       <Runner
-        key={view.attempt.uid}
+        key={`${view.attempt.uid}:${view.attempt.updatedAt}`}
         target={view.target}
         initial={view.attempt}
+        onReplace={(attempt) => setView({ phase: 'playing', target: view.target, attempt })}
         onFinish={(attempt) => {
           // 結果は記録のURLで開き直す（「もう一度解く」で ?kind=…&id=… に戻れるように）
           navigate(`/exam/play?uid=${encodeURIComponent(attempt.uid)}`, { replace: true })
@@ -289,7 +303,18 @@ function progressOf(set: ExamSet, responses: Responses): { answered: number; uni
   return { answered: score.answered, units: score.units.length }
 }
 
-function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAttempt; onFinish: (a: ExamAttempt) => void }) {
+function Runner({
+  target,
+  initial,
+  onFinish,
+  onReplace,
+}: {
+  target: Target
+  initial: ExamAttempt
+  onFinish: (a: ExamAttempt) => void
+  /** まだ何も入れないうちに、もう一方の端末で進めた記録が同期で入った（その記録から解き直す） */
+  onReplace: (a: ExamAttempt) => void
+}) {
   const navigate = useNavigate()
   const [responses, setResponses] = useState<Responses>(initial.responses)
   const [atLimit, setAtLimit] = useState<Responses | undefined>(initial.atLimit)
@@ -344,6 +369,8 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
     if (id) result[id] = Math.round((result[id] ?? 0) + Math.max(0, elapsed - partStart.current))
     return result
   }, [target])
+  /** この画面で答えを変えたか */
+  const touched = useCallback(() => responsesRef.current !== initial.responses || atLimitRef.current !== initial.atLimit, [initial])
   const snapshot = useCallback(
     (extra: Partial<ExamAttempt> = {}): ExamAttempt => {
       const t = timer.current
@@ -353,24 +380,53 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
         responses: responsesRef.current,
         elapsedMs: elapsed,
         pauses: t.pauses,
-        updatedAt: new Date().toISOString(),
+        // 答えを変えるまでは、保存した日時を変えない（開いただけの古い記録が、もう一方の端末で進めた答えより「新しい」ことにならないように。
+        // 2026-12-22。docs/plan.md 6章90）
+        updatedAt: touched() || extra.finishedAt !== undefined ? new Date().toISOString() : initial.updatedAt,
         partMs: currentPartMs(elapsed),
         ...extra,
       }
       if (atLimitRef.current) base.atLimit = atLimitRef.current
       return base
     },
-    [initial, currentPartMs],
+    [initial, currentPartMs, touched],
   )
   // 保存に失敗したら知らせる（答えが残らないまま解き進めないように）
   const [saveError, setSaveError] = useState(false)
-  const persist = useCallback(() => {
+  const persist = useCallback(async (): Promise<void> => {
     if (finished.current) return
-    repo.saveExamAttempt(snapshot()).then(
-      () => setSaveError(false),
-      () => setSaveError(true),
-    )
-  }, [snapshot])
+    const attempt = snapshot()
+    try {
+      if (!touched()) {
+        // 時計だけが進んだ記録は、そのあいだに同期で入った新しい記録・もう一方の端末で消した記録には重ねない
+        const stored = (await repo.getExamAttempts()).find((a) => a.uid === attempt.uid)
+        if (!stored || stored.updatedAt > attempt.updatedAt) return
+      }
+      await repo.saveExamAttempt(attempt)
+      setSaveError(false)
+    } catch {
+      setSaveError(true)
+    }
+  }, [snapshot, touched])
+
+  // 解いている最中に、もう一方の端末の記録が同期で入ったとき：提出していたら結果へ。まだ何も入れていなければ、進んでいるほうから続ける
+  const onSynced = useRef(async () => {})
+  onSynced.current = async () => {
+    const stored = (await repo.getExamAttempts().catch(() => [])).find((a) => a.uid === initial.uid)
+    if (!stored || finished.current) return
+    if (stored.finishedAt !== undefined) {
+      finished.current = true
+      onFinish(stored)
+    } else if (!touched() && stored.updatedAt > initial.updatedAt) {
+      finished.current = true
+      onReplace(stored)
+    }
+  }
+  useEffect(() => {
+    const listener = () => void onSynced.current()
+    window.addEventListener(SYNCED_EVENT, listener)
+    return () => window.removeEventListener(SYNCED_EVENT, listener)
+  }, [])
 
   // 時計：画面が見えているあいだだけ進める。隠れたら止めて（中断に数える）すぐ保存する
   useEffect(() => {
@@ -378,12 +434,12 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
         timer.current = pauseTimer(timer.current, Date.now())
-        persist()
+        void persist()
       } else {
         timer.current = resumeTimer(timer.current, Date.now())
       }
     }
-    const onPageHide = () => persist()
+    const onPageHide = () => void persist()
     document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('pagehide', onPageHide)
     const tick = window.setInterval(() => setNow(Date.now()), 1000)
@@ -392,15 +448,16 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
       window.removeEventListener('pagehide', onPageHide)
       window.clearInterval(tick)
       timer.current = stopTimer(timer.current, Date.now())
-      persist()
+      void persist()
     }
   }, [persist])
 
   // 入力は0.5秒ごとにまとめて保存する
   useEffect(() => {
-    const t = window.setTimeout(persist, 500)
+    if (!touched()) return
+    const t = window.setTimeout(() => void persist(), 500)
     return () => window.clearTimeout(t)
-  }, [responses, persist])
+  }, [responses, persist, touched])
 
   // 制限時間になったら、その時点の答えを残す（点はこの答えで出す）
   const remaining = target.minutes !== null ? remainingOf(timer.current, now, target.minutes) : null
@@ -412,7 +469,7 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
         atLimitRef.current = responsesRef.current
         setAtLimit(responsesRef.current)
         setLimitNotice(true)
-        persist()
+        void persist()
       }
       if (settleActiveFormula() === 'committed') window.setTimeout(take, 0)
       else take()
@@ -483,8 +540,8 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
 
   const leave = () => {
     timer.current = pauseTimer(timer.current, Date.now())
-    persist()
-    navigate('/exam')
+    // 保存し終えてから移る（新しい版が届いていると、移ったとたんに読み込み直すので、直前の答えが落ちないように）
+    void persist().then(() => navigate('/exam'))
   }
 
   /** 提出前の確認に出す、大問ごとの未入力の欄と、入れ忘れらしい所 */
@@ -529,7 +586,7 @@ function Runner({ target, initial, onFinish }: { target: Target; initial: ExamAt
         className="sticky top-[env(safe-area-inset-top)] z-20 -mx-4 -mt-4 border-b border-slate-200 bg-white/95 px-4 pb-2 pt-2 backdrop-blur"
       >
         <div className="flex items-center gap-2">
-          <button type="button" onClick={leave} className="h-10 shrink-0 rounded-lg px-2 text-sm text-slate-600 underline">
+          <button type="button" onClick={() => afterSettling(leave)} className="h-10 shrink-0 rounded-lg px-2 text-sm text-slate-600 underline">
             中断
           </button>
           <div className="min-w-0 flex-1 text-center" aria-live="off">

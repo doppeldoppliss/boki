@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { formatAmount } from '../domain/amount'
 import { isBlankLine, pressCross, undoCross } from '../domain/journalEdit'
 import type { CrossUndo } from '../domain/journalEdit'
@@ -106,8 +107,13 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
   const cross = (side: Side, index: number) => {
     setPicking(null)
     const result = pressCross(value[side], index, removed?.side === side ? removed : null)
-    setRemoved(result.undo ? { ...result.undo, side } : null)
-    onChange({ ...value, [side]: result.lines })
+    // 消したあとの欄を描いてから、PCでは金額の欄にカーソルを移す（「×」に残ると、続けて打った数字が入らず、Enter で行ごと消えた。
+    // docs/plan.md 6章90）。スマホでは、キーが勝手に出るので移さない
+    flushSync(() => {
+      setRemoved(result.undo ? { ...result.undo, side } : null)
+      onChange({ ...value, [side]: result.lines })
+    })
+    if (result.undo?.kind === 'amount' && usesKeyboard()) focusAmount(side, index)
   }
   const undoRemove = () => {
     if (!removed) return
@@ -297,6 +303,7 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
           <AccountSheet
             title={`${SIDE_NAMES[picking.side]}${picking.index + 1}行目の勘定科目を選ぶ`}
             scroll={!picking.auto}
+            opened={picking}
             choices={choices}
             selected={pickingLine?.account ?? null}
             onSelect={(account) => {
@@ -308,8 +315,11 @@ export function JournalInput({ choices, value, onChange, maxRows, marks, correct
                 ;(document.activeElement as HTMLElement | null)?.blur()
                 return
               }
-              updateLine(side, index, { account })
-              setPicking(null)
+              // 先に描き直す：「仕訳なし」から別の科目に変えたときは、金額の欄がここで初めて出る（docs/plan.md 6章90）
+              flushSync(() => {
+                updateLine(side, index, { account })
+                setPicking(null)
+              })
               // 押した操作の中で入力欄に移すと、スマホでも数字のキーボードが出る
               if (account !== null && (value[side][index]?.amount ?? null) === null) focusAmount(side, index)
               else restoreFocus(side, index, account !== null ? 'amount' : 'account')
