@@ -14,7 +14,7 @@ export { EXAM_DAY, EXAM_DAY_TENTATIVE, GOAL_DAY }
 export const LAP_DAYS_BEFORE_EXAM = 21
 /**
  * 全問を一度は正解する期限：受験日の3週間前（3月13日に受けるなら2月20日）。受験日（EXAM_DAY）を書きかえると、この日も動く。
- * 2026-12-22 までは1月31日で、過ぎたらこの日に延びる2段だった。工業簿記を講義と並行して進めるため、はじめからこの日にした
+ * 2026-12-22 までは1月31日で、過ぎたらこの日に延びる2段だった。工業簿記を座学と並行して進めるため、はじめからこの日にした
  * （docs/plan.md 6章91）
  */
 export const LAP_DAY = addDays(EXAM_DAY, -LAP_DAYS_BEFORE_EXAM)

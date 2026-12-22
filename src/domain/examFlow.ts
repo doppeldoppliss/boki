@@ -118,7 +118,7 @@ export function choiceOrder(choices: readonly string[], attemptUid: string, ques
 
 /**
  * 大問まるごとを1週間に解く目安（docs/plan.md 1章「学習のマイルストーン」）。from はその本数にする最初の週の月曜日。新しいものから並べる。
- * 1月は休日を工業簿記の講義にあてるので週1本、2月から週3本（2026-12-22。6章91。それまでは12月14日の週から週3本）
+ * 1月は休日を工業簿記の座学にあてるので週1本、2月から週3本（2026-12-22。6章91。それまでは12月14日の週から週3本）
  */
 export const DRILL_WEEKLY_TARGETS: readonly { from: string; target: number }[] = [
   { from: '2027-02-01', target: 3 },
