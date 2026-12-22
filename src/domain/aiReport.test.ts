@@ -128,7 +128,7 @@ describe('AI に読ませる記録のまとめ', () => {
     expect(report.text).toContain('- 選べた科目：備品、現金、買掛金')
     expect(report.text).toContain('| 大問 | 内容 | 通算 | 直近7日 |')
     expect(report.text).toContain('- 学習した日の平均：1日 1回')
-    expect(report.text).toContain('- 1日の目安：まだ一度も正解していない問題が3問。1/31までに全部を一度は正解する計算で、1日に新しく1問を正解する（今日は2問）')
+    expect(report.text).toContain('- 1日の目安：まだ一度も正解していない問題が3問。2/20までに全部を一度は正解する計算で、1日に新しく1問を正解する（今日は2問）')
     expect(report.text).not.toContain('### C-FIXED-003')
     expect(report.text).not.toContain('### I-STD-001')
     // 全体の数字は、期間の外もふくめて数える

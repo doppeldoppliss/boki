@@ -41,6 +41,14 @@ export function dueQuestions(
 }
 
 /**
+ * 「今日の復習」に数える・出す問題：前回「範囲を選ぶ」で選んだ範囲（「すぐ始める」と同じ）。
+ * 講義をまだ見ていない論点の復習が混ざらないようにする。範囲の外の復習は消えず、範囲に戻すとまた出る（docs/plan.md 6章91）
+ */
+export function reviewPool(pool: readonly Question[], last?: SetupOptions): Question[] {
+  return matchSetup(pool, initialSetup(pool, last))
+}
+
+/**
  * 「今日の復習」：上限まで選び、順番は混ぜる。
  * 上限を超えるときは、箱の小さい問題（直前にまちがえた問題＝箱1）を先に、同じ箱なら期日の古い問題を先に選ぶ
  * （成績画面の「まちがえた問題は明日の復習に出ます」のとおり、前の日のまちがいが古い問題に押し出されないように）

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DRILL_WEEKLY_TARGET,
   availableMocks,
   choiceOrder,
   drillSets,
@@ -130,7 +129,7 @@ describe('weeklyDrills（今週解いた大問まるごとの本数。docs/plan.
       attempt({ uid: 'd', finishedAt: at(12, 13, 20) }), // 先週の日曜
     ]
     // 2026年12月17日は木曜
-    expect(weeklyDrills(attempts, '2026-12-17')).toEqual({ weekStart: '2026-12-14', drills: 2, mocks: 0, target: DRILL_WEEKLY_TARGET })
+    expect(weeklyDrills(attempts, '2026-12-17')).toEqual({ weekStart: '2026-12-14', drills: 2, mocks: 0, target: null })
   })
 
   it('同じセットの2回目も1本。模試は別に数える', () => {
@@ -148,9 +147,11 @@ describe('weeklyDrills（今週解いた大問まるごとの本数。docs/plan.
     expect(weeklyDrills(attempts, '2026-12-20')).toMatchObject({ weekStart: '2026-12-14', drills: 1 })
   })
 
-  it('週3本の目安は12月14日の週から3月31日まで', () => {
-    expect(weeklyDrills([], '2026-12-13').target).toBeNull()
-    expect(weeklyDrills([], '2026-12-14').target).toBe(3)
+  it('目安は1月4日の週から週1本、2月1日の週から3月31日まで週3本（docs/plan.md 6章91）', () => {
+    expect(weeklyDrills([], '2027-01-03').target).toBeNull()
+    expect(weeklyDrills([], '2027-01-04').target).toBe(1)
+    expect(weeklyDrills([], '2027-01-31').target).toBe(1)
+    expect(weeklyDrills([], '2027-02-01').target).toBe(3)
     expect(weeklyDrills([], '2027-03-31').target).toBe(3)
     expect(weeklyDrills([], '2027-04-05').target).toBeNull()
   })

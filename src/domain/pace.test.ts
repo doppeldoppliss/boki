@@ -1,23 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { CATCH_UP_DAY, EXAM_DAY, GOAL_DAY, LAP_DAY, dailyPace, dayMilestone, firstCorrectDays, firstSolveDay, paceDeadline, paceForecast, progressAfter, progressLine, solvedUnitKeys } from './pace'
+import { EXAM_DAY, GOAL_DAY, LAP_DAY, dailyPace, dayMilestone, firstCorrectDays, firstSolveDay, paceDeadline, paceForecast, progressAfter, progressLine, solvedUnitKeys } from './pace'
 import { makeAttempt, makeCard, makeQuestion } from './testing'
 
 const pool = Array.from({ length: 10 }, (_, i) => makeQuestion(`Q${i}`))
 
 describe('paceDeadline', () => {
-  it('一巡の期限は1月31日（2月を大問まるごと・模試にあてる）', () => {
+  it('一巡の期限は、受験日の3週間前（残りを復習と大問まるごと・模試にあてる。docs/plan.md 6章91）', () => {
     // 1回目は3月8日〜13日に予約する。予約までは幅の最後の日を仮に置く
     expect(EXAM_DAY).toBe('2027-03-13')
-    expect(LAP_DAY).toBe('2027-01-31')
+    expect(LAP_DAY).toBe('2027-02-20')
   })
 
-  it('1月31日までは1月31日、過ぎたら受験日の3週間前、それを過ぎたら受験日、それも過ぎたら3月31日、その後は null', () => {
+  it('過ぎたら受験日、それも過ぎたら3月31日、その後は null', () => {
     expect(paceDeadline('2026-12-07')).toBe(LAP_DAY)
-    expect(paceDeadline('2027-01-31')).toBe(LAP_DAY)
-    // 1月31日を過ぎたら、受験日の3週間前までに追いつく（受験日そのものにはしない。docs/plan.md 6章63）
-    expect(CATCH_UP_DAY).toBe('2027-02-20')
-    expect(paceDeadline('2027-02-01')).toBe(CATCH_UP_DAY)
-    expect(paceDeadline('2027-02-20')).toBe(CATCH_UP_DAY)
+    expect(paceDeadline('2027-02-20')).toBe(LAP_DAY)
     expect(paceDeadline('2027-02-21')).toBe(EXAM_DAY)
     expect(paceDeadline('2027-03-13')).toBe(EXAM_DAY)
     expect(paceDeadline('2027-03-14')).toBe(GOAL_DAY)
@@ -28,54 +24,54 @@ describe('paceDeadline', () => {
 
 describe('dailyPace（一度でも正解した問題で数える）', () => {
   it('まだ正解していない問題を、期限までの日数（今日と期限の日をふくむ）で割って切り上げる', () => {
-    // 1月27日〜31日の5日で10問 → 1日2問
-    expect(dailyPace(pool, [], '2027-01-27')).toEqual({ target: 2, done: 0, unsolved: 10, deadline: LAP_DAY })
-    // 1月29日〜31日の3日で10問 → 4問（切り上げ）
-    expect(dailyPace(pool, [], '2027-01-29')?.target).toBe(4)
+    // 2月16日〜20日の5日で10問 → 1日2問
+    expect(dailyPace(pool, [], '2027-02-16')).toEqual({ target: 2, done: 0, unsolved: 10, deadline: LAP_DAY })
+    // 2月18日〜20日の3日で10問 → 4問（切り上げ）
+    expect(dailyPace(pool, [], '2027-02-18')?.target).toBe(4)
   })
 
   it('まちがえた・わからなかっただけの問題は、まだ正解していない問題に数える', () => {
     const attempts = [makeAttempt('Q0', 'wrong', { day: '2027-01-20' }), makeAttempt('Q1', 'unknown', { day: '2027-01-20' })]
-    expect(dailyPace(pool, attempts, '2027-01-27')?.unsolved).toBe(10)
+    expect(dailyPace(pool, attempts, '2027-02-16')?.unsolved).toBe(10)
   })
 
   it('今日はじめて正解した問題は、今日の始まりには未正解だったとして数える（正解するたびに目安が減らない）', () => {
     const attempts = [
       makeAttempt('Q0', 'correct', { day: '2027-01-20' }), // 前の日に正解した
-      makeAttempt('Q0', 'correct', { day: '2027-01-27' }), // 今日は復習
-      makeAttempt('Q1', 'correct', { day: '2027-01-27', answeredAt: '2027-01-27T01:00:00.000Z' }),
-      makeAttempt('Q1', 'correct', { day: '2027-01-27', answeredAt: '2027-01-27T02:00:00.000Z' }), // 同じ問題を2回正解しても1問
-      makeAttempt('Q2', 'correct', { day: '2027-01-27' }),
+      makeAttempt('Q0', 'correct', { day: '2027-02-16' }), // 今日は復習
+      makeAttempt('Q1', 'correct', { day: '2027-02-16', answeredAt: '2027-02-16T01:00:00.000Z' }),
+      makeAttempt('Q1', 'correct', { day: '2027-02-16', answeredAt: '2027-02-16T02:00:00.000Z' }), // 同じ問題を2回正解しても1問
+      makeAttempt('Q2', 'correct', { day: '2027-02-16' }),
       makeAttempt('Q3', 'wrong', { day: '2027-01-20' }), // 前にまちがえて、今日の復習で正解した
-      makeAttempt('Q3', 'correct', { day: '2027-01-27' }),
-      makeAttempt('Q4', 'wrong', { day: '2027-01-27' }), // 今日まちがえただけ
+      makeAttempt('Q3', 'correct', { day: '2027-02-16' }),
+      makeAttempt('Q4', 'wrong', { day: '2027-02-16' }), // 今日まちがえただけ
     ]
     // 今日の始まりの未正解は 6＋3＝9 問 → 5日で 2問
-    expect(dailyPace(pool, attempts, '2027-01-27')).toEqual({ target: 2, done: 3, unsolved: 6, deadline: LAP_DAY })
+    expect(dailyPace(pool, attempts, '2027-02-16')).toEqual({ target: 2, done: 3, unsolved: 6, deadline: LAP_DAY })
     // 今日まちがえたあとに正解した問題は、今日は数えない
-    const retried = [makeAttempt('Q5', 'wrong', { day: '2027-01-27', answeredAt: '2027-01-27T01:00:00.000Z' }), makeAttempt('Q5', 'correct', { day: '2027-01-27', answeredAt: '2027-01-27T02:00:00.000Z' })]
-    expect(dailyPace(pool, [...attempts, ...retried], '2027-01-27')?.done).toBe(3)
+    const retried = [makeAttempt('Q5', 'wrong', { day: '2027-02-16', answeredAt: '2027-02-16T01:00:00.000Z' }), makeAttempt('Q5', 'correct', { day: '2027-02-16', answeredAt: '2027-02-16T02:00:00.000Z' })]
+    expect(dailyPace(pool, [...attempts, ...retried], '2027-02-16')?.done).toBe(3)
   })
 
   it('一度正解した問題をあとでまちがえても、未正解には戻さない', () => {
     const attempts = [makeAttempt('Q0', 'correct', { day: '2027-01-20' }), makeAttempt('Q0', 'wrong', { day: '2027-01-25' })]
-    expect(dailyPace(pool, attempts, '2027-01-27')?.unsolved).toBe(9)
+    expect(dailyPace(pool, attempts, '2027-02-16')?.unsolved).toBe(9)
     expect(firstCorrectDays(pool, attempts)).toEqual(new Map([['Q0', '2027-01-20']]))
   })
 
   it('範囲にない問題（検証待ち・出題をやめた問題）の記録は数えない', () => {
-    const attempts = [makeAttempt('GONE', 'correct', { day: '2027-01-27' })]
-    expect(dailyPace(pool, attempts, '2027-01-27')?.done).toBe(0)
+    const attempts = [makeAttempt('GONE', 'correct', { day: '2027-02-16' })]
+    expect(dailyPace(pool, attempts, '2027-02-16')?.done).toBe(0)
   })
 
   it('全問を一度は正解していれば目安は 0', () => {
     const attempts = pool.map((q) => makeAttempt(q.id, 'correct', { day: '2027-01-05' }))
-    expect(dailyPace(pool, attempts, '2027-01-27')?.target).toBe(0)
+    expect(dailyPace(pool, attempts, '2027-02-16')?.target).toBe(0)
   })
 
-  it('1月31日に間に合わなかったら、受験日の3週間前までに追いつく目安になる（受験日までで割ってゆるめない）', () => {
-    // 2月16日に10問残っている：2月20日まで5日 → 1日2問（受験日の3月13日までの26日で割ると1問になり、遅れるほどゆるんでいた）
-    expect(dailyPace(pool, [], '2027-02-16')).toEqual({ target: 2, done: 0, unsolved: 10, deadline: CATCH_UP_DAY })
+  it('期限を過ぎて残っていたら、受験日までに割りふる', () => {
+    // 3月9日に10問残っている：3月13日まで5日 → 1日2問
+    expect(dailyPace(pool, [], '2027-03-09')).toEqual({ target: 2, done: 0, unsolved: 10, deadline: EXAM_DAY })
   })
 
   it('期限の日はその日のうちに残りをすべて', () => {
@@ -136,6 +132,8 @@ describe('progressAfter・dayMilestone（解く画面の今日の進み具合）
     // 前にまちがえた問題を、復習で正解した：復習の残りも正解の数も動く
     const wrongBefore = makeCard('D', { dueDay: today, box: 1 })
     expect(progressAfter(start, wrongBefore, makeCard('D', { dueDay: '2026-12-12', box: 2 }), today, 1, true)).toEqual({ dueLeft: 0, done: 2, target: 2 })
+    // 範囲の外の問題は「今日の復習」に数えていないので、期日の来た問題を解いても残りは減らない（docs/plan.md 6章91）
+    expect(progressAfter(start, wrongBefore, makeCard('D', { dueDay: '2026-12-12', box: 2 }), today, 1, true, false)).toEqual({ dueLeft: 1, done: 2, target: 2 })
     // 期日前の問題を解いても変わらない
     const early = makeCard('C', { dueDay: '2026-12-20', box: 3 })
     expect(progressAfter(start, early, early, today, 1, false)).toEqual(start)
@@ -177,15 +175,15 @@ describe('paceForecast（直近のペースで間に合うかの見込み。docs
     Array.from({ length: n }, (_, i) => makeAttempt(`F${from + i}`, 'correct', { day }))
 
   it('きのうまでの7日にはじめて正解した数を1日あたりにならし、期限の日までの残りを見込む', () => {
-    // 1月18日〜24日に14問（1日2問）。1月25日の始まりに残り86問、期限の1月31日まで7日 → 14問進んで72問残る
-    const attempts = [...solveOn('2027-01-18', 0, 7), ...solveOn('2027-01-24', 7, 7)]
-    expect(paceForecast(big, attempts, '2027-01-25')).toEqual({
+    // 2月7日〜13日に14問（1日2問）。2月14日の始まりに残り86問、期限の2月20日まで7日 → 14問進んで72問残る
+    const attempts = [...solveOn('2027-02-07', 0, 7), ...solveOn('2027-02-13', 7, 7)]
+    expect(paceForecast(big, attempts, '2027-02-14')).toEqual({
       days: 7,
       solved: 14,
       deadline: LAP_DAY,
       left: 72,
-      // 86問÷1日2問＝43日 → 1月25日から数えて43日目
-      finishDay: '2027-03-08',
+      // 86問÷1日2問＝43日 → 2月14日から数えて43日目
+      finishDay: '2027-03-28',
     })
   })
 
@@ -198,15 +196,15 @@ describe('paceForecast（直近のペースで間に合うかの見込み。docs
 
   it('8日より前の正解と、今日の正解はペースに入れない（今日の正解は、今日の始まりの残りに数える）', () => {
     const attempts = [
-      ...solveOn('2026-12-01', 0, 20), // 8日前：ペースには入れないが、残りからは引く
-      ...solveOn('2026-12-08', 20, 7), // きのう：7日で7問
-      ...solveOn('2026-12-09', 27, 30), // 今日
+      ...solveOn('2026-12-21', 0, 20), // 8日前：ペースには入れないが、残りからは引く
+      ...solveOn('2026-12-28', 20, 7), // きのう：7日で7問
+      ...solveOn('2026-12-29', 27, 30), // 今日
     ]
-    const f = paceForecast(big, attempts, '2026-12-09')
-    // 残りは 100−27＝73問。1日1問で、12月9日〜1月31日の54日 → 19問残る
+    const f = paceForecast(big, attempts, '2026-12-29')
+    // 残りは 100−27＝73問。1日1問で、12月29日〜2月20日の54日 → 19問残る
     expect(f).toMatchObject({ days: 7, solved: 7, left: 19 })
     // 今日どれだけ解いても、見込みは変わらない
-    expect(paceForecast(big, attempts.slice(0, 27), '2026-12-09')).toEqual(f)
+    expect(paceForecast(big, attempts.slice(0, 27), '2026-12-29')).toEqual(f)
   })
 
   it('始めて7日たっていなければ、始めた日からきのうまでで見る。今日が初日なら出さない', () => {
@@ -222,10 +220,10 @@ describe('paceForecast（直近のペースで間に合うかの見込み。docs
     expect(paceForecast(big, attempts, '2026-12-20')).toMatchObject({ days: 7, solved: 0, left: 90, finishDay: null })
   })
 
-  it('1月31日を過ぎたら、追いつく期限（受験日の3週間前）で見込む', () => {
-    const attempts = [makeAttempt('F99', 'wrong', { day: '2027-01-10' }), ...solveOn('2027-02-01', 0, 7)]
-    // 2月2日に見ると、7日で7問（1日1問）。残り93問、2月20日まで19日 → 74問残る
-    expect(paceForecast(big, attempts, '2027-02-02')).toMatchObject({ deadline: CATCH_UP_DAY, left: 74 })
+  it('期限を過ぎたら、受験日までで見込む', () => {
+    const attempts = [makeAttempt('F99', 'wrong', { day: '2027-01-10' }), ...solveOn('2027-02-20', 0, 7)]
+    // 2月21日に見ると、7日で7問（1日1問）。残り93問、3月13日まで21日 → 72問残る
+    expect(paceForecast(big, attempts, '2027-02-21')).toMatchObject({ deadline: EXAM_DAY, left: 72 })
   })
 
   it('全問を一度は正解している・3月31日を過ぎたら null', () => {

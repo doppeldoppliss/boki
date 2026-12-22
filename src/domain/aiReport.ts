@@ -228,7 +228,7 @@ export function buildAiReport(input: AiReportInput, options: AiReportOptions): A
     )
     out.push(
       `- 問題の進み：全${unitQuestions.length}問のうち、解いた ${unitQuestions.length - boxes.unseen}問、習得 ${boxes.mastered}問（${boxes.boxes.map((n, i) => `箱${i + 1}：${n}`).join('、')}）`,
-      `- 今日の復習の対象：${boxes.due}問`,
+      `- 期日の来た復習（全論点）：${boxes.due}問`,
       ...(pace === null ? [] : [
             pace.unsolved === 0
               ? '- 1日の目安：全部の問題を、一度は正解しました（ここからは復習と大問が中心）'

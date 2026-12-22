@@ -17,7 +17,7 @@ import type { DayProgress } from '../domain/pace'
 import type { Attempt, AttemptResult, SessionState, StudySettings } from '../domain/records'
 import { attemptOutcome, hasDuplicatedAccount, hasInput, isSwapped, journalCorrections, markJournal, markNumeric, matchesWhenMerged, submitBlockReason, withoutBlankLines } from '../domain/scoring'
 import type { JournalResponse, NumericInput as NumericInputValue, QuestionResponse, ScoreResult } from '../domain/scoring'
-import { chooseNext, dueQuestions, lapNumber, matchSetup, missedIds, pickForReview, playable, shuffle, startRetry } from '../domain/session'
+import { chooseNext, dueQuestions, lapNumber, matchSetup, missedIds, pickForReview, playable, reviewPool, shuffle, startRetry } from '../domain/session'
 import { unitAttempts, unitKey, unitPool } from '../domain/sisters'
 import { pastRecordText, summarizeBoxes } from '../domain/stats'
 import type { Question } from '../domain/types'
@@ -41,11 +41,13 @@ interface Outcome {
 }
 
 /** 今日の分の進み具合を、保存してある記録から数える */
-function countProgress(pool: readonly Question[], cards: ReadonlyMap<string, CardState>, attempts: readonly Attempt[], today: string): DayProgress {
-  // 姉妹問題の組は1問と数える。復習の残りは、範囲をしぼっていてもホームの数と合うよう全体で数える（docs/plan.md 6章81）
+function countProgress(settings: StudySettings, cards: ReadonlyMap<string, CardState>, attempts: readonly Attempt[], today: string): DayProgress {
+  const pool = playable(allQuestions, settings.includeDraft)
+  // 姉妹問題の組は1問と数える。復習の残りは、ホームの数と合うよう、前回選んだ範囲で数える（docs/plan.md 6章81・91）
   const units = unitPool(pool, sisterUnits)
   const pace = dailyPace(units, unitAttempts(attempts, pool, sisterUnits), today)
-  return { dueLeft: summarizeBoxes(units, cards, today).due, done: pace?.done ?? 0, target: pace?.target ?? 0 }
+  const dueLeft = summarizeBoxes(unitPool(reviewPool(pool, settings.lastSetup), sisterUnits), cards, today).due
+  return { dueLeft, done: pace?.done ?? 0, target: pace?.target ?? 0 }
 }
 
 export function PlayScreen() {
@@ -63,7 +65,7 @@ export function PlayScreen() {
     const today = studyDay(now)
     if (settings === null || progressDay.current === '' || progressDay.current === today) return null
     progressDay.current = today
-    const counted = countProgress(playable(allQuestions, settings.includeDraft), await loadCards(), await repo.getAttempts(), today)
+    const counted = countProgress(settings, await loadCards(), await repo.getAttempts(), today)
     setProgress(counted)
     return counted
   }
@@ -90,7 +92,6 @@ export function PlayScreen() {
   useEffect(() => {
     Promise.all([repo.getSession(), repo.getSettings(), loadCards(), repo.getAttempts()])
       .then(([loadedSession, loadedSettings, cards, attempts]) => {
-        const pool = playable(allQuestions, loadedSettings.includeDraft)
         const today = studyDay(new Date())
         const byQuestion = new Map<string, Attempt[]>()
         for (const a of attempts) {
@@ -99,7 +100,7 @@ export function PlayScreen() {
         }
         history.current = byQuestion
         progressDay.current = today
-        setProgress(countProgress(pool, cards, attempts, today))
+        setProgress(countProgress(loadedSettings, cards, attempts, today))
         setSettings(loadedSettings)
         setSession(loadedSession)
       })
@@ -141,11 +142,11 @@ export function PlayScreen() {
         onClose={() => {
           void repo.clearSession().then(() => navigate('/'))
         }}
-        includeDraft={settings.includeDraft}
+        settings={settings}
         onReviewMore={async () => {
           // 「今日の復習だけ」は1回50問まで。残りがあれば、続けて次の回を始める
           const cards = await loadCards()
-          const picked = pickForReview(playable(allQuestions, settings.includeDraft), cards, studyDay(new Date()), Math.random, sisterUnits)
+          const picked = pickForReview(reviewPool(playable(allQuestions, settings.includeDraft), settings.lastSetup), cards, studyDay(new Date()), Math.random, sisterUnits)
           if (picked.length === 0) return
           const next: SessionState = { mode: 'review', questionIds: picked.map((q) => q.id), index: 0, results: [], startedAt: new Date().toISOString() }
           await repo.saveSession(next)
@@ -230,7 +231,9 @@ export function PlayScreen() {
       if (before) {
         // はじめて正解したと数えるか（姉妹問題は組で1問。今日まちがえた・「わからない」にしたあとの正解は数えない）
         const firstSolve = firstSolveDay(pastAttempts) === null && firstSolveDay([...pastAttempts, attempt]) !== null
-        const after = progressAfter(before, prev, card, studyDay(now), question.meta.rev, firstSolve)
+        // 前回選んだ範囲の外の問題（苦手な論点の「解く」など）は、「今日の復習」の残りに数えていない
+        const inReview = reviewPool(playable(allQuestions, settings.includeDraft), settings.lastSetup).some((q) => unitKey(sisterUnits, q.id) === historyKey)
+        const after = progressAfter(before, prev, card, studyDay(now), question.meta.rev, firstSolve, inReview)
         // まちがえた問題の解き直しでは知らせない（今日の分とは別の練習のため）
         if (session.mode !== 'retry') milestone = dayMilestone(before, after)
         setProgress(after)
@@ -992,7 +995,7 @@ function Summary({
   session,
   endless,
   onClose,
-  includeDraft,
+  settings,
   onReviewMore,
   onRetry,
 }: {
@@ -1000,7 +1003,7 @@ function Summary({
   /** 問数を決めない出題か */
   endless: boolean
   onClose: () => void
-  includeDraft: boolean
+  settings: StudySettings
   /** 今日の復習を、続けて次の回で解く */
   onReviewMore: () => Promise<void>
   /** 今回まちがえた問題だけを解き直す */
@@ -1015,9 +1018,9 @@ function Summary({
   useEffect(() => {
     if (!reviewDone) return
     void loadCards().then((cards) => {
-      setRemaining(dueQuestions(unitPool(playable(allQuestions, includeDraft), sisterUnits), cards, studyDay(new Date())).length)
+      setRemaining(dueQuestions(unitPool(reviewPool(playable(allQuestions, settings.includeDraft), settings.lastSetup), sisterUnits), cards, studyDay(new Date())).length)
     })
-  }, [reviewDone, includeDraft])
+  }, [reviewDone, settings])
   return (
     <div className="space-y-4">
       <section className="rounded-xl bg-white p-4 text-center shadow-sm">

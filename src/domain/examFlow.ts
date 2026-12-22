@@ -116,10 +116,20 @@ export function choiceOrder(choices: readonly string[], attemptUid: string, ques
   return shuffle(choices, seededRandom(`${attemptUid}:${questionId}`))
 }
 
-/** 大問まるごとを1週間に解く目安（docs/plan.md 1章「学習のマイルストーン」・6章64） */
-export const DRILL_WEEKLY_TARGET = 3
-/** 週3本の目安を出しはじめる週（12月後半から。月曜日） */
-export const DRILL_WEEKLY_FROM = '2026-12-14'
+/**
+ * 大問まるごとを1週間に解く目安（docs/plan.md 1章「学習のマイルストーン」）。from はその本数にする最初の週の月曜日。新しいものから並べる。
+ * 1月は休日を工業簿記の講義にあてるので週1本、2月から週3本（2026-12-22。6章91。それまでは12月14日の週から週3本）
+ */
+export const DRILL_WEEKLY_TARGETS: readonly { from: string; target: number }[] = [
+  { from: '2027-02-01', target: 3 },
+  { from: '2027-01-04', target: 1 },
+]
+
+/** その週（月曜日）の目安の本数。目安を出す前の週と、3月31日を過ぎた週は null */
+function drillTarget(weekStart: string): number | null {
+  if (weekStart > GOAL_DAY) return null
+  return DRILL_WEEKLY_TARGETS.find((t) => weekStart >= t.from)?.target ?? null
+}
 
 export interface WeeklyDrills {
   /** 今週の月曜日（学習日） */
@@ -148,6 +158,6 @@ export function weeklyDrills(attempts: readonly ExamAttempt[], today: string): W
     weekStart,
     drills: thisWeek.filter((a) => a.kind === 'drill').length,
     mocks: thisWeek.filter((a) => a.kind === 'mock').length,
-    target: weekStart >= DRILL_WEEKLY_FROM && weekStart <= GOAL_DAY ? DRILL_WEEKLY_TARGET : null,
+    target: drillTarget(weekStart),
   }
 }

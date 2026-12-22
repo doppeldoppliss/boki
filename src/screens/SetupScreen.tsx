@@ -218,7 +218,7 @@ export function SetupScreen() {
       <section className="rounded-xl bg-white p-4 shadow-sm">
         <h2 className="mb-2 font-bold">出題のしかた</h2>
         <p className="text-sm leading-relaxed text-slate-600">
-          問数は決めません。選んだ範囲からランダムに1問ずつ出し続けます（やめたいときは、上の題名でホームへ）。{options.order === 'topic' && 'まだ解いていない問題を、上の論点から順に先に出します。'}今日すでに解いた問題はあとに回し、全問を一巡したら2周目に入ります。復習の期日が来た問題をまとめて解くときは、ホームの「今日の復習だけ」を使います。
+          問数は決めません。選んだ範囲からランダムに1問ずつ出し続けます（やめたいときは、上の題名でホームへ）。{options.order === 'topic' && 'まだ解いていない問題を、上の論点から順に先に出します。'}今日すでに解いた問題はあとに回し、全問を一巡したら2周目に入ります。復習の期日が来た問題をまとめて解くときは、ホームの「今日の復習だけ」を使います（ここで選んだ範囲の分が出ます）。
         </p>
         <label className="mt-2 flex min-h-12 items-center gap-3 text-sm">
           <input

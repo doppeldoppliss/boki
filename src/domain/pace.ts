@@ -10,18 +10,14 @@ import type { Question } from './types'
 
 // 受験日・目標の期限は examDay.ts に置く（復習箱の「直前の総ざらい」も使うため）
 export { EXAM_DAY, EXAM_DAY_TENTATIVE, GOAL_DAY }
+/** 全問を一度は正解する期限を、受験日の何日前に置くか（残りの3週間は、復習と大問まるごと・模試にあてる） */
+export const LAP_DAYS_BEFORE_EXAM = 21
 /**
- * 全問を一度解き終える期限。2月は一問一答の復習を軽くして、大問まるごと・模試（2/7・2/21・3/1ごろ）に時間を回す
- * （docs/plan.md 6章 #15。2026-12-07 に2月14日から前倒し）
+ * 全問を一度は正解する期限：受験日の3週間前（3月13日に受けるなら2月20日）。受験日（EXAM_DAY）を書きかえると、この日も動く。
+ * 2026-12-22 までは1月31日で、過ぎたらこの日に延びる2段だった。工業簿記を講義と並行して進めるため、はじめからこの日にした
+ * （docs/plan.md 6章91）
  */
-export const LAP_DAY = '2027-01-31'
-/**
- * 1月31日までに一巡できなかったときに、追いつく期限：受験日の3週間前（3月13日に受けるなら2月20日）。
- * 以前は1月31日を過ぎると期限が受験日そのものになり、遅れているほど1日の目安がゆるんで、未正解を残したまま受験日になった
- * （2026-12-12。docs/plan.md 6章63）。受験日（EXAM_DAY）を書きかえると、この日も動く
- */
-export const CATCH_UP_DAYS_BEFORE_EXAM = 21
-export const CATCH_UP_DAY = addDays(EXAM_DAY, -CATCH_UP_DAYS_BEFORE_EXAM)
+export const LAP_DAY = addDays(EXAM_DAY, -LAP_DAYS_BEFORE_EXAM)
 
 export interface DailyPace {
   /** 今日はじめて正解する問題の目安（全問を一度は正解していれば 0） */
@@ -30,13 +26,13 @@ export interface DailyPace {
   done: number
   /** まだ一度も正解していない問題の数（まだ解いていない問題もふくむ） */
   unsolved: number
-  /** 一巡の期限にしている日（1月31日を過ぎたら受験日の3週間前、それを過ぎたら受験日、それも過ぎたら3月31日） */
+  /** 一巡の期限にしている日（受験日の3週間前。それを過ぎたら受験日、それも過ぎたら3月31日） */
   deadline: string
 }
 
 /** 期限に使う日。3月31日を過ぎたら null */
 export function paceDeadline(today: string): string | null {
-  for (const day of [LAP_DAY, CATCH_UP_DAY, EXAM_DAY, GOAL_DAY]) {
+  for (const day of [LAP_DAY, EXAM_DAY, GOAL_DAY]) {
     if (today <= day) return day
   }
   return null
@@ -114,6 +110,8 @@ export interface DayProgress {
  * firstSolve は、この1問ではじめて正解したか（新しい問題を正解した・前にまちがえた問題を正解した）。
  * - 期日の来ていた問題を解いて期日が先に延びたら、復習の残りを1つ減らす（まちがえても翌日に延びるので減る）
  * - はじめて正解したら、今日の正解を1つ増やす
+ * inReview は、その問題が「今日の復習」に数える範囲（前回選んだ範囲）にあるか。範囲の外の問題（苦手な論点の「解く」など）を
+ * 解いても、復習の残りは減らさない（docs/plan.md 6章91）
  */
 export function progressAfter(
   progress: DayProgress,
@@ -122,9 +120,10 @@ export function progressAfter(
   today: string,
   rev: number,
   firstSolve: boolean,
+  inReview = true,
 ): DayProgress {
   const done = firstSolve ? progress.done + 1 : progress.done
-  const dueLeft = prev && isDue(prev, today, rev) && !isDue(card, today, rev) ? Math.max(0, progress.dueLeft - 1) : progress.dueLeft
+  const dueLeft = inReview && prev && isDue(prev, today, rev) && !isDue(card, today, rev) ? Math.max(0, progress.dueLeft - 1) : progress.dueLeft
   return { ...progress, done, dueLeft }
 }
 

@@ -4,10 +4,10 @@ import { allQuestions, questionById, sisterUnits, topicById } from '../data'
 import { weeklyDrills } from '../domain/examFlow'
 import { EXAM_PARTS, normalizeParts, partNames } from '../domain/examPart'
 import { daysBetween, studyDay, sweepStaleDay } from '../domain/leitner'
-import { CATCH_UP_DAY, EXAM_DAY, EXAM_DAY_TENTATIVE, GOAL_DAY, LAP_DAY, dailyPace, firstCorrectDays, paceForecast } from '../domain/pace'
+import { EXAM_DAY, EXAM_DAY_TENTATIVE, GOAL_DAY, LAP_DAY, dailyPace, firstCorrectDays, paceForecast } from '../domain/pace'
 import type { PaceForecast } from '../domain/pace'
 import type { SessionState, SetupOptions } from '../domain/records'
-import { REVIEW_LIMIT, beginEndless, initialSetup, matchSetup, nextNewTopic, pickForReview, playable } from '../domain/session'
+import { REVIEW_LIMIT, beginEndless, initialSetup, matchSetup, nextNewTopic, pickForReview, playable, reviewPool } from '../domain/session'
 import {
   RECENT_LIMIT,
   accuracyByTopic,
@@ -74,7 +74,10 @@ export function HomeScreen() {
   const pool = playable(allQuestions, data.settings.includeDraft)
   // 数えるときは、姉妹問題の組を1問とする（docs/plan.md 6章41）。出題には pool と sisterUnits を渡す
   const units = unitPool(pool, sisterUnits)
-  const boxes = summarizeBoxes(units, data.cards, today)
+  // 「今日の復習」は、「すぐ始める」と同じ範囲（前回選んだ範囲）だけを数えて出す（docs/plan.md 6章91）。範囲の外の分は、数だけを添える
+  const reviewQuestions = reviewPool(pool, data.settings.lastSetup)
+  const reviewDue = summarizeBoxes(unitPool(reviewQuestions, sisterUnits), data.cards, today).due
+  const dueOutside = summarizeBoxes(units, data.cards, today).due - reviewDue
   // 正答率は直近の解答で出す（はじめのころのまちがいが、いつまでも残らないように）。初見はいちばん本番に近い数字
   const recent = recentAttempts(data.attempts, questionById)
   const first = firstAttempts(unitAttempts(data.attempts, allQuestions, sisterUnits), questionById)
@@ -101,11 +104,11 @@ export function HomeScreen() {
   const pace = dailyPace(units, attemptsByUnit, today)
   // 直近のペースで期限に間に合うか（目安は毎日出し直すので、遅れは目安からは見えない。docs/plan.md 6章71）
   const forecast = paceForecast(units, attemptsByUnit, today)
-  // 今週解いた大問まるごとの本数（目安は週3本。docs/plan.md 6章71）
+  // 今週解いた大問まるごとの本数（週の目安は examFlow.ts。docs/plan.md 6章71・91）
   const drills = weeklyDrills(data.examAttempts, today)
   const solvedToday = pace?.done ?? 0
   const solveLeft = pace ? Math.max(0, pace.target - pace.done) : 0
-  const dayDone = boxes.due === 0 && solveLeft === 0
+  const dayDone = reviewDue === 0 && solveLeft === 0
   const streak = studyStreak(new Set(data.attempts.map((a) => a.day)), today)
   const calendar = studyCalendar(data.attempts, today)
   // 一度でも正解した問題の割合（全問を一度は自力で解けたか）
@@ -123,7 +126,7 @@ export function HomeScreen() {
   const startTopic = (topic: string) => startWith({ topics: [topic], excludeRevised })
 
   const startReview = async () => {
-    const picked = pickForReview(pool, data.cards, today, Math.random, sisterUnits)
+    const picked = pickForReview(reviewQuestions, data.cards, today, Math.random, sisterUnits)
     if (picked.length === 0) return
     const next: SessionState = {
       mode: 'review',
@@ -143,8 +146,8 @@ export function HomeScreen() {
         {/* 今日の目安は、ノルマに見えないよう1行で控えめに出す（過去問道場のように、主役は「解き始める」ボタン） */}
         <p className="mb-2 text-sm text-slate-500 tabular-nums">
           {pace === null || pace.target === 0 ? (
-            boxes.due > 0 ? (
-              <>今日の復習 {boxes.due}問</>
+            reviewDue > 0 ? (
+              <>今日の復習 {reviewDue}問</>
             ) : (
               '今日の復習はありません'
             )
@@ -152,7 +155,7 @@ export function HomeScreen() {
             <span className="text-emerald-700">今日の目安は済みました（新しく正解 {solvedToday}問）</span>
           ) : (
             <>
-              今日の目安：{boxes.due > 0 && <>復習 {boxes.due}問・</>}新しく正解 {solvedToday}／{pace.target}問
+              今日の目安：{reviewDue > 0 && <>復習 {reviewDue}問・</>}新しく正解 {solvedToday}／{pace.target}問
             </>
           )}
         </p>
@@ -173,8 +176,9 @@ export function HomeScreen() {
             {/* 出す順の説明は、ふだんと違う「論点の順」のときだけ */}
             {nextTopic !== null && <>新しい問題は論点の順に出します（次は「{topicById.get(nextTopic)?.name ?? nextTopic}」）。</>}
             {/* 「すぐ始める」は範囲の中からランダムに出す。期日の来た問題をまとめて出すのは「今日の復習だけ」（方針書6章40） */}
-            {boxes.due > 0 && '期日の来た復習は「今日の復習だけ」で出ます。'}
-            {boxes.due > REVIEW_LIMIT && `「今日の復習だけ」は1回${REVIEW_LIMIT}問までです。`}
+            {reviewDue > 0 && '期日の来た復習は「今日の復習だけ」で出ます。'}
+            {reviewDue > REVIEW_LIMIT && `「今日の復習だけ」は1回${REVIEW_LIMIT}問までです。`}
+            {dueOutside > 0 && `選んだ範囲の外に、期日の来た復習が${dueOutside}問あります（範囲に入れると出ます）。`}
             {/* 直前の総ざらい（方針書6章64）：ふだんは出ない習得済みの問題が復習に入るので、わけを書く */}
             {sweepStaleDay(today) !== null && '試験が近いので、習得済みでしばらく解いていない問題も、復習に少しずつ入ります。'}
           </p>
@@ -182,7 +186,7 @@ export function HomeScreen() {
             <button
               type="button"
               onClick={() => void startReview()}
-              disabled={boxes.due === 0}
+              disabled={reviewDue === 0}
               className="rounded-lg border border-brand-700 py-3 text-center font-bold text-brand-700 disabled:border-0 disabled:bg-slate-200 disabled:text-slate-500"
             >
               今日の復習だけ
@@ -269,10 +273,8 @@ export function HomeScreen() {
           <p className="mt-2 text-xs text-slate-500">
             「新しく正解」は、まだ一度も正解していない問題を正解した数です（新しい問題でも、前にまちがえた問題の復習でも数えます）。目安は、
             {pace.deadline === LAP_DAY
-              ? `${monthDay(EXAM_DAY)}に受けるとして、${monthDay(LAP_DAY)}までに全問（あと${pace.unsolved}問）を一度は正解するペースです。2月からは一問一答を復習だけにして、大問まるごと・模試に時間を回します。`
-              : pace.deadline === CATCH_UP_DAY
-                ? `${monthDay(CATCH_UP_DAY)}（受験日の3週間前）までに、まだ正解していない問題（あと${pace.unsolved}問）を一度は正解するペースです。残りの3週間は、復習と大問まるごと・模試にあてます。`
-                : `${monthDay(pace.deadline)}までに、まだ正解していない問題（あと${pace.unsolved}問）を一度は正解するペースです。`}
+              ? `${monthDay(EXAM_DAY)}に受けるとして、${monthDay(LAP_DAY)}（受験日の3週間前）までに全問（あと${pace.unsolved}問）を一度は正解するペースです。残りの3週間は、復習と大問まるごと・模試にあてます。`
+              : `${monthDay(pace.deadline)}までに、まだ正解していない問題（あと${pace.unsolved}問）を一度は正解するペースです。`}
           </p>
         )}
         <div className="mt-3">

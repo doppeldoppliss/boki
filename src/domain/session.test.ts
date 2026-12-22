@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { CardState } from './leitner'
 import { buildSisterUnits } from './sisters'
 import type { PickSource } from './session'
+import type { Question } from './types'
 import {
   beginEndless,
   chooseNext,
@@ -15,6 +16,7 @@ import {
   pickNext,
   playable,
   REVIEW_LIMIT,
+  reviewPool,
   shuffle,
   spreadGroups,
   startEndless,
@@ -410,6 +412,22 @@ describe('initialSetup（出題設定の初期値）', () => {
     expect(initialSetup(pool, { topics: ['lease'], excludeRevised: false, parts: ['1'] })).toEqual({ topics: ['lease'], excludeRevised: false, parts: ['1'] })
     expect(initialSetup(pool, { topics: ['lease'], excludeRevised: false, parts: [] })).toEqual({ topics: ['lease'], excludeRevised: false })
     expect(initialSetup(pool, { topics: ['lease'], excludeRevised: false, parts: ['5'] })).toEqual({ topics: ['fixed-assets', 'lease'], excludeRevised: false })
+  })
+})
+
+describe('reviewPool（今日の復習に数える・出す範囲。docs/plan.md 6章91）', () => {
+  const pool = [makeQuestion('A', { topic: 'fixed-assets' }), makeQuestion('B', { topic: 'process' }), makeQuestion('C', { topic: 'process' })]
+  const ids = (list: Question[]) => list.map((q) => q.id)
+
+  it('前回選んだ範囲の問題だけ。範囲の外で期日の来た問題は、範囲に戻すとまた出る', () => {
+    const cards = cardsOf(makeCard('A', { dueDay: '2026-12-10' }), makeCard('B', { dueDay: '2026-12-10' }))
+    const due = (topics: string[]) => ids(dueQuestions(reviewPool(pool, { topics, excludeRevised: false }), cards, '2026-12-10'))
+    expect(due(['fixed-assets'])).toEqual(['A'])
+    expect(due(['fixed-assets', 'process'])).toEqual(['A', 'B'])
+  })
+
+  it('範囲を選んだことがなければ、すべての問題', () => {
+    expect(ids(reviewPool(pool))).toEqual(['A', 'B', 'C'])
   })
 })
 
