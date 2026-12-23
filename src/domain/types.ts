@@ -44,9 +44,9 @@ interface QuestionBase {
   /** 関連論点のメモ */
   note: string
   meta: QuestionMeta
-  /** 任意：1つの資料から複数問を解く形（第2問・第3問）のグループID。MVPでは未使用 */
+  /** 任意：もとの資料が同じ問いのグループID。続けて出さないために使う（docs/plan.md 6章51） */
   groupId?: string
-  /** 任意：グループ内で共通の資料。MVPでは未使用 */
+  /** 任意：資料。その問いに関わる所と、引っかけだけを書く（グループの中でちがってよい。docs/plan.md 6章93） */
   context?: string
 }
 

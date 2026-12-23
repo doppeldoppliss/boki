@@ -544,7 +544,7 @@ describe('ファイル', () => {
   })
 })
 
-describe('共通の資料を使うグループ（groupId / context）', () => {
+describe('もとの資料が同じ問いのグループ（groupId / context）', () => {
   const inGroup = (questions: Json[]) =>
     validateData({ accounts, topics, files: [{ path: PATHS['fixed-assets'] as string, data: questions }] })
   const group = { groupId: 'G-FIXED-001', context: '［資料］備品の取得原価は600,000円である。' }
@@ -553,14 +553,14 @@ describe('共通の資料を使うグループ（groupId / context）', () => {
     expect(inGroup([journal(group), choice(group)])).toEqual([])
   })
 
-  it('資料がそろっていないとエラー', () => {
-    const issues = inGroup([journal(group), choice({ ...group, context: '［資料］別の資料。' })])
-    expect(errors(issues).some((m) => m.includes('そろっていない'))).toBe(true)
+  it('資料は、その問いに関わる所だけにしてよい（問いごとにちがっても、なくても何も出ない。6章93）', () => {
+    expect(inGroup([journal(group), choice({ ...group, context: '［資料］別の行だけ。' })])).toEqual([])
+    expect(inGroup([journal(group), choice({ groupId: group.groupId })])).toEqual([])
   })
 
-  it('groupId があるのに context がないとエラー', () => {
-    const issues = inGroup([journal({ groupId: 'G-FIXED-001' })])
-    expect(errors(issues).some((m) => m.includes('context（共通の資料）がない'))).toBe(true)
+  it('資料が空の文字ならエラー', () => {
+    const issues = inGroup([journal(group), choice({ ...group, context: '' })])
+    expect(errors(issues).some((m) => m.includes('context が空'))).toBe(true)
   })
 
   it('別の論点にまたがるとエラー', () => {

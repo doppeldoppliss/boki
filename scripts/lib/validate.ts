@@ -261,8 +261,8 @@ export function validateData(input: ValidateInput): Issue[] {
   const topicsByAbbr = new Map<string, Set<string>>()
   /** 論点 → 使っている略号 */
   const abbrsByTopic = new Map<string, Set<string>>()
-  /** groupId → そのグループで最初に出てきた問題の資料と論点、問題数 */
-  const groups = new Map<string, { context: string; topic: string; file: string; count: number }>()
+  /** groupId → そのグループで最初に出てきた問題の論点と、問題数 */
+  const groups = new Map<string, { topic: string; file: string; count: number }>()
 
   for (const file of input.files) {
     const pathMatch = FILE_PATTERN.exec(file.path)
@@ -331,22 +331,15 @@ export function validateData(input: ValidateInput): Issue[] {
       if (!STATUSES.includes(q.status as string)) error(`status が正しくない（${String(q.status)}）`)
       if (q.groupId !== undefined && !isNonEmptyString(q.groupId)) error('groupId が空')
       if (q.context !== undefined && !isNonEmptyString(q.context)) error('context が空')
-      // --- 共通の資料を使うグループ：どの順で出題されても解けるよう、資料は全問で同じにする ---
+      // --- もとの資料が同じ問いのグループ：context は、その問いに関わる所だけにしてよい（問いごとにちがってよい。docs/plan.md 6章93） ---
       if (isNonEmptyString(q.groupId)) {
-        if (!isNonEmptyString(q.context)) {
-          error('groupId があるのに context（共通の資料）がない')
+        const group = groups.get(q.groupId)
+        if (!group) {
+          groups.set(q.groupId, { topic: String(q.topic), file: file.path, count: 1 })
         } else {
-          const group = groups.get(q.groupId)
-          if (!group) {
-            groups.set(q.groupId, { context: q.context, topic: String(q.topic), file: file.path, count: 1 })
-          } else {
-            group.count += 1
-            if (group.context !== q.context) {
-              error(`グループ ${q.groupId} の中で context（共通の資料）がそろっていない`)
-            }
-            if (group.topic !== String(q.topic)) {
-              error(`グループ ${q.groupId} が複数の論点にまたがっている`)
-            }
+          group.count += 1
+          if (group.topic !== String(q.topic)) {
+            error(`グループ ${q.groupId} が複数の論点にまたがっている`)
           }
         }
         for (const field of ['question', 'explanation', 'note'] as const) {
